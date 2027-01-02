@@ -9,9 +9,9 @@ import { type ApiResult, type RequestId } from '../../api';
 import { invalidatePlaceQueries } from './place-query-keys';
 
 /**
- * Story 5.1 — mutation hook for staging a Place metadata write.
+ * Mutation hook for staging a Place metadata write.
  *
- * Pattern mirrors `useUpdateSourceMetadata` (Story 3.4): partial-frontmatter
+ * Partial-frontmatter
  * REPLACE-semantics, staged-write per FR60, narrow invalidation.
  *
  * `retry: 0` — surface failures via `ProblemDetailsDisplay`.

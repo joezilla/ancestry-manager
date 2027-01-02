@@ -17,20 +17,20 @@ export interface SmartGroupEmbedProps {
 }
 
 /**
- * Story 8.5 — inline Smart Group embed for entity body markdown.
+ * Inline Smart Group embed for entity body markdown.
  *
  * Resolves the slug via `useSmartGroupBySlug` (Task 3) and renders one of:
  *   - `<Skeleton>` rectangle while the slug lookup is in flight
  *   - `<ProblemDetailsDisplay>` on 5xx / network error (not collapsed into
  *     not_found per Rule 7 — no silent autocorrect)
- *   - "Embed not found: <slug>" Alert (AC #6 not_found)
- *   - "Embed ambiguous: <slug> matches N Smart Groups" Alert (AC #6 ambiguous)
+ *   - "Embed not found: <slug>" Alert (not_found)
+ *   - "Embed ambiguous: <slug> matches N Smart Groups" Alert (ambiguous)
  *   - The Smart Group's name + live FTS5 results when the slug resolves
  *     uniquely (matches `SmartGroupView`'s results-list rendering — uses the
  *     same `useSearchQuery` hook + `<SearchResultItem>` component).
  *
  * Multiple embeds with the same slug share a TanStack Query cache entry
- * (deduplication); independent slugs render independently (AC #7).
+ * (deduplication); independent slugs render independently.
  */
 export function SmartGroupEmbed({ slug }: SmartGroupEmbedProps) {
   const lookup = useSmartGroupBySlug(slug);

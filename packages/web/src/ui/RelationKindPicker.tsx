@@ -3,7 +3,7 @@ import type { RelationKind } from '../api/entities';
 import { Icon } from './Icon';
 
 /**
- * Story 12.6 AC5 — `<RelationKindPicker>`: 9-kind segmented control for
+ * `<RelationKindPicker>`: 9-kind segmented control for
  * choosing a relation kind. Mirrors the design's `REL_KINDS` array
  * (PersonRelationshipsEdit.jsx:8-18).
  *
@@ -66,7 +66,7 @@ export function RelationKindPicker({
         const isActive = value === k.id;
         const isLocked = lockedTo !== undefined && !lockedTo.includes(k.id);
         const isClickable = !disabled && !isLocked;
-        // Review patch (LOW-P16): single-tabstop roving-tabindex pattern
+        // Single-tabstop roving-tabindex pattern
         // for radiogroup — only the active radio is tabbable. Arrow keys
         // (handled below) move focus across the unlocked siblings.
         const isTabbable = isClickable && isActive;

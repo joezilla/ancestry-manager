@@ -1,5 +1,5 @@
 /**
- * Story 29.7 — the branch review item's logic, kept pure so it is tested on
+ * The branch review item's logic, kept pure so it is tested on
  * its own: the order records are reviewed in, the summary by type, which
  * conflicts can take an edited value, and the merge request built from the
  * reviewer's decisions (git-refs-spec §9 as built 29.6: `decisions[]`, `all`,
@@ -82,7 +82,7 @@ export interface MergeRequestPlan {
   rejected: number;
   /** Undecided records without conflicts: approved by `all`. */
   implicit: number;
-  /** Review 29.7 — those records by name (deletions first), so the merge dialog shows what `all` approves. */
+  /** Those records by name (deletions first), so the merge dialog shows what `all` approves. */
   implicitEntries: MergePlanEntry[];
   /** Undecided records with conflicts: they block the merge (decide them first). */
   blocking: MergePlanEntry[];
@@ -90,7 +90,7 @@ export interface MergeRequestPlan {
   unresolved: MergePlanEntry[];
 }
 
-/** Build the merge from the reviewer's decisions (AC6). */
+/** Build the merge from the reviewer's decisions. */
 export function buildMergeRequest(plan: Pick<MergePlan, 'entries'>, decisions: Decisions, resolutions: Resolutions): MergeRequestPlan {
   const out: MergeDecisionInput[] = [];
   let approved = 0;

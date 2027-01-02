@@ -11,15 +11,15 @@ import {
 } from '@ancestry-manager/core';
 
 /**
- * Story 13.6 review P3: cap staged-frontmatter reads to 1 MB. Staging files
+ * Cap staged-frontmatter reads to 1 MB. Staging files
  * carry a small frontmatter block + an empty body; a multi-MB file is either
  * malformed or attempting a YAML-bomb / OOM attack.
  */
 const STAGED_FRONTMATTER_MAX_BYTES = 1024 * 1024;
 
 /**
- * Story 13.6 review P1: a `local_path` we'll `unlink()` must match the same
- * shape as Story 13.1's attachment.schema.json `local_path` regex — strictly
+ * A `local_path` we'll `unlink()` must match the same
+ * shape as the attachment.schema.json `local_path` regex — strictly
  * `attachments/<kind>/<basename>.<ext>` with no traversal, no nested dirs,
  * no path separators in the basename. Manually-crafted staging files or
  * future schema-drift could insert `../` segments; this is the defensive
@@ -64,13 +64,13 @@ import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
 import { flushBatchesOf } from './flush-batch.js';
 
 /**
- * Story 13.6 — outcome of best-effort binary unlink for a rejected create_attachment.
- * Story 26.4 — `'not_applicable'`: a blob upload. Rejecting never deletes a blob
+ * Outcome of best-effort binary unlink for a rejected create_attachment.
+ * `'not_applicable'`: a blob upload. Rejecting never deletes a blob
  * (another record may share it; GC removes unreferenced blobs, ADR-P1 d).
  */
 export type BinaryUnlinkOutcome = true | false | 'missing' | 'not_applicable';
 
-/** Story 13.6 — server-augmented per-item shape with the optional `binary_unlinked` field. */
+/** Server-augmented per-item shape with the optional `binary_unlinked` field. */
 export interface BulkRejectPerItemAugmented {
   staged_request_id: string;
   status: 'rejected' | 'failed' | 'skipped_terminal';
@@ -79,7 +79,7 @@ export interface BulkRejectPerItemAugmented {
   binary_unlinked?: BinaryUnlinkOutcome;
 }
 
-/** Story 13.6 — augmented result that includes per-item binary_unlinked field. */
+/** Augmented result that includes per-item binary_unlinked field. */
 export interface BulkRejectResultAugmented extends Omit<BulkRejectResult, 'per_item'> {
   per_item: BulkRejectPerItemAugmented[];
 }
@@ -138,7 +138,7 @@ export function parseBulkRejectArgs(
     );
   }
 
-  // Required reasoning per AC8 / AC10. Trimmed-non-empty check matches the
+  // Required reasoning. Trimmed-non-empty check matches the
   // BulkRejectDialog client-side enforcement.
   if (typeof v.human_reasoning !== 'string' || v.human_reasoning.trim().length === 0) {
     return validationProblem(
@@ -179,14 +179,14 @@ export async function executeBulkRejectStagedWrites(
   void requestId;
   const bulkRequestId = args.bulk_request_id ?? newRequestId();
 
-  // Story 13.6 AC #5: PRE-scan for create_attachment ops. Build a map from
+  // PRE-scan for create_attachment ops. Build a map from
   // staged_request_id → {batch_id, local_path, proposed_attachment_id} so we
   // can post-process binary cleanup after the rejection commit AND skip a
-  // duplicate read in the orphan-risk loop (Story 13.6 review P5).
-  // Story 13.6 review P1: validate `local_path` matches the safe regex before
+  // duplicate read in the orphan-risk loop (review P5).
+  // Validate `local_path` matches the safe regex before
   // recording it. A staged frontmatter with a traversal segment is skipped
   // entirely — the path is too dangerous to unlink even with realpath defense.
-  // Story 26.4 — rejected blob uploads (reported as not_applicable, never unlinked).
+  // Rejected blob uploads (reported as not_applicable, never unlinked).
   const blobRejects = new Set<string>();
   const cleanupTargets = new Map<
     string,
@@ -194,7 +194,7 @@ export async function executeBulkRejectStagedWrites(
   >();
   for (const stagedId of args.staged_request_ids) {
     const row = getStagedWriteRow(ctx.index, stagedId);
-    // Story 26.9: a decided write has no staged file to scan (and is skipped
+    // A decided write has no staged file to scan (and is skipped
     // as terminal by core anyway).
     if (!row || row.operation !== 'create_attachment' || row.status !== 'proposed') continue;
     const fm = await readStagedFrontmatterSafe(
@@ -211,7 +211,7 @@ export async function executeBulkRejectStagedWrites(
       );
       continue;
     }
-    // Story 26.4 — blob uploads are never unlinked on reject (`storage: blob`,
+    // Blob uploads are never unlinked on reject (`storage: blob`,
     // or no local_path at all: there is no repo file to unlink).
     if (fm.payload['storage'] === 'blob' || fm.payload['local_path'] === undefined) {
       blobRejects.add(stagedId);
@@ -237,7 +237,7 @@ export async function executeBulkRejectStagedWrites(
     });
   }
 
-  // 27.3 review: commit the proposals' waiting batches as their proposers first.
+  // Commit the proposals' waiting batches as their proposers first.
   await flushBatchesOf(ctx, args.staged_request_ids.map((id) => getStagedWriteRow(ctx.index, id)?.batch_id));
   const result = await coreBulkReject({
     dataRepoRoot: ctx.dataRepoRoot,
@@ -253,15 +253,15 @@ export async function executeBulkRejectStagedWrites(
     },
   });
 
-  // Story 13.6 AC #5: POST-process — unlink the binary for each successfully
+  // POST-process — unlink the binary for each successfully
   // rejected create_attachment. Best-effort: failures are logged but do not
   // block the rejection (it's already committed).
-  // Story 13.6 review P2: realpath the data root + per-path so a symlinked
+  // Realpath the data root + per-path so a symlinked
   // `attachments/<kind>/` directory cannot redirect the unlink outside the
-  // data repo (defense-in-depth — the upload route's Story 13.3 realpath
+  // data repo (defense-in-depth — the upload route's realpath
   // guard should prevent this, but the bulk-reject side is the final
   // backstop before deletion).
-  // Story 13.6 review P7: dedup unlinked paths. Two rejected create_attachment
+  // Dedup unlinked paths. Two rejected create_attachment
   // ops referencing the same on-disk binary should both report `true` (not
   // `'missing'` on the second).
   let realDataRoot: string;
@@ -360,13 +360,13 @@ export async function executeBulkRejectStagedWrites(
     }
   }
 
-  // Story 13.6 AC #8: partial-reject orphan-risk detection. If we rejected
+  // Partial-reject orphan-risk detection. If we rejected
   // any create_attachment, check whether the same batch contains a
   // non-rejected (still `proposed`) attach_to_entity referencing one of the
   // rejected AT-ULIDs. If so, log a warn.
-  // Story 13.6 review P5: reuse the pre-scan's captured `proposed_attachment_id`
+  // Reuse the pre-scan's captured `proposed_attachment_id`
   // instead of re-reading the staging file. Saves N file reads per bulk-reject.
-  // Story 13.6 review P6: dedup the proposed AT-IDs so a batch with two rejects
+  // Dedup the proposed AT-IDs so a batch with two rejects
   // pointing at the same Attachment only logs ONE orphan warn line.
   const seenAttachmentIds = new Set<string>();
   for (const stagedId of rejectedAttachmentIds) {
@@ -374,7 +374,7 @@ export async function executeBulkRejectStagedWrites(
     if (!target || !target.proposedAttachmentId) continue;
     if (seenAttachmentIds.has(target.proposedAttachmentId)) continue;
     seenAttachmentIds.add(target.proposedAttachmentId);
-    // Story 13.6 review P8: push proposed-status filter into SQL.
+    // Push proposed-status filter into SQL.
     const attachOps = getStagedWritesByBatchAndOperation(
       ctx.index,
       target.batchId,

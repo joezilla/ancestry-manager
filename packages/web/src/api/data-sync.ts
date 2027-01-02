@@ -1,7 +1,7 @@
 import { apiGet, apiPost, type ApiOptions } from './client';
 
 /**
- * Story 32.8 — this copy of the data repo against GitHub, and a full sync
+ * This copy of the data repo against GitHub, and a full sync
  * (fetch, fast-forward or merge, push). Mirrors the server's DataSyncStatus.
  */
 export interface DataSyncStatus {
@@ -18,14 +18,14 @@ export interface DataSyncStatus {
   last_sync: { at: string; outcome: SyncOutcome; pulled: number; pushed: boolean; error?: string; refs?: RefsSyncCounts } | null;
 }
 
-/** Story 29.10 — the branches and snapshots step of a sync (counts only; names are never sent). */
+/** The branches and snapshots step of a sync (counts only; names are never sent). */
 export interface RefsSyncCounts {
   pushed: number;
   deleted: number;
   fetched: number;
   kept: number;
   failed: number;
-  /** Review 29.10 — the same name on GitHub with other history (never overwritten; absent from older servers). */
+  /** The same name on GitHub with other history (never overwritten; absent from older servers). */
   conflicted?: number;
   error?: string;
 }
@@ -43,7 +43,7 @@ export async function syncWithGitHub(): Promise<DataSyncStatus> {
   return (await apiPost<Record<string, never>, DataSyncStatus>('/api/sync', {})).data;
 }
 
-/** Story 29.10 — a sentence about branches and snapshots, or '' when there is nothing to say. */
+/** A sentence about branches and snapshots, or '' when there is nothing to say. */
 export function refsSyncText(r: RefsSyncCounts | undefined): string {
   if (!r) return '';
   const parts: string[] = [];

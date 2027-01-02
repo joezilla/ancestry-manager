@@ -7,10 +7,10 @@ import type { EntityChange, FieldChange } from '../api/diff';
 import { isItemId, isRecordId } from './record-ids';
 
 /**
- * Story 29.3 — one record's changes, field by field (git-refs-spec §8),
- * generalised from the staged-write `ProposedDiff` (Story 7.4): the same
- * two-column rows, used by the staged-write detail and, later, branch review
- * (29.7), snapshot compare (29.2) and hypothesis compare (29.8).
+ * One record's changes, field by field (git-refs-spec §8),
+ * generalised from the staged-write `ProposedDiff`: the same
+ * two-column rows, used by the staged-write detail and, later, branch review,
+ * snapshot compare and hypothesis compare.
  */
 
 /** Names for record IDs inside a diff (Rootline 2.0: names first, docs/ui/ui-rules.md §3). */

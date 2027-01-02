@@ -8,7 +8,7 @@ import { finishSetup, getServerSetup, saveServerSettings, testGit, type GitTest,
 import { BasicsForm, BlobStoreForm, DeployKeyBox } from './ServerForms';
 
 /**
- * Story 28.6 — `/setup/server`: steps 3–6 of the first-run setup (the setup
+ * `/setup/server`: steps 3–6 of the first-run setup (the setup
  * code and the owner account are steps 1–2, on `/setup`). Owner only; shown
  * while a server-mode install has no data repo yet (UX spec "v1.5 server setup").
  */

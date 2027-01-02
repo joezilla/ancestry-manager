@@ -4,7 +4,7 @@ import { extractYear } from './extract-year';
 import type { DateValue } from './types';
 
 /**
- * Story 12.1 — Resolve a `Place`'s contemporaneous name for a given year.
+ * Resolve a `Place`'s contemporaneous name for a given year.
  *
  * **The schema field is `Place.names[]`, NOT `Place.historical[]`** —
  * the design package's terminology drift was caught here. The schema
@@ -26,10 +26,9 @@ export interface UsePlaceHistoricalNameResult {
   /** Canonical present-day display name from the Place entity. */
   displayName: string | null;
   /**
-   * Story 12.1 P-LOW4 (review): retained even though spec docs only
+   * Retained even though spec docs only
    * `{name, displayName}` — consumers (PlacePill) need to know whether
-   * to show the year tag and the "now <displayName>" tooltip. AC7 was
-   * updated to acknowledge this field.
+   * to show the year tag and the "now <displayName>" tooltip.
    */
   isHistorical: boolean;
   /** True while the underlying place query is in flight. */
@@ -37,7 +36,7 @@ export interface UsePlaceHistoricalNameResult {
 }
 
 /**
- * Story 12.1 P3 (review): conservative bound resolver.
+ * Conservative bound resolver.
  *
  * For a `from` (lower-edge) bound: use the LATEST possible year covered
  *   by the precision so we don't include years before the entry could

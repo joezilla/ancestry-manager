@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { IdCopy } from './IdCopy';
 
 /**
- * Story 35.13 — the page title row (Rootline design system, PageTitleRow):
+ * The page title row (Rootline design system, PageTitleRow):
  * a serif title with its facts line, the filter button and one main action;
  * on phones the title opens the screen's list and the main action is a FAB.
  * Used by Albums, Sources and History.

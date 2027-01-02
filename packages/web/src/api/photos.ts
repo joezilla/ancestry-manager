@@ -11,10 +11,10 @@ export type AlbumKind = 'personal' | 'family-history' | 'other';
 
 export interface ImageRef {
   attachment_id: string;
-  /** Story 26.4 — `blob` records have no `local_path`. */
+  /** `blob` records have no `local_path`. */
   storage?: 'blob' | 'git' | undefined;
   local_path?: string;
-  /** Story 26.4b — for the "waiting to upload" badge. */
+  /** For the "waiting to upload" badge. */
   sha256?: string | undefined;
   mime?: string;
   width_px?: number;
@@ -22,7 +22,7 @@ export interface ImageRef {
 }
 
 /**
- * Story 26.4b — the bytes URL of an album/photo image, by id (blob records
+ * The bytes URL of an album/photo image, by id (blob records
  * have no local_path). Null when there is no image or its record could not be
  * read (the server then sends the id alone, without `storage`).
  */
@@ -196,7 +196,7 @@ export const updatePhoto = (patch: PhotoPatch) => direct('update_photo', patch);
 /** Upload one image and register it as an Attachment at once (your own upload). */
 export async function uploadImage(file: File, signal?: AbortSignal): Promise<UploadAttachmentResponse> {
   const up = (await uploadAttachment(file, undefined, undefined, signal)).data;
-  // Story 26.4b — `storage: 'blob'` for a blob upload; the same request as before otherwise.
+  // `storage: 'blob'` for a blob upload; the same request as before otherwise.
   await direct('create_attachment', { ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename });
   return up;
 }

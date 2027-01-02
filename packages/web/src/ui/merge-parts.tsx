@@ -7,7 +7,7 @@ import { conflictLabel } from './merge-conflict';
 import { unknownLabel } from './record-labels';
 
 /**
- * Story 35.13 — the pieces History's *Merge into main…* and *Update from main*
+ * The pieces History's *Merge into main…* and *Update from main*
  * and the branch review's merge dialog share: the records of a plan by name,
  * a refusal's problems named by record, the keep-the-branch choice, and the
  * refusals after which a reviewed plan is out of date.
@@ -137,7 +137,7 @@ export function KeepBranchField({ keep, onChange, hypothesis, lead, testId }: { 
   );
 }
 
-/** Story 35.13 — the branch left the list while a dialog about it was open (discarded or merged elsewhere). */
+/** The branch left the list while a dialog about it was open (discarded or merged elsewhere). */
 export function BranchGoneAlert({ hypothesis = false }: { hypothesis?: boolean }) {
   return (
     <Alert severity="warning" data-testid="branch-gone">

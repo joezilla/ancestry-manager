@@ -42,7 +42,7 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /**
- * Story 12.1 — Overview pillar. 3 prioritised family chips + jump CTA.
+ * Overview pillar. 3 prioritised family chips + jump CTA.
  */
 export function MiniRelations({ relations, onJumpToFamily }: MiniRelationsProps) {
   const sorted = [...(relations ?? [])].sort((a, b) => {
@@ -64,7 +64,7 @@ export function MiniRelations({ relations, onJumpToFamily }: MiniRelationsProps)
               No relations recorded yet.
             </Typography>
           ) : (
-            // Story 12.1 P-MED3 (review): composite key `kind:other_id`
+            // Composite key `kind:other_id`
             // so duplicate-otherId rows (e.g. partner+spouse to same
             // person) don't produce React duplicate-key warnings.
             top.map((rel) => (
@@ -99,7 +99,7 @@ function FamilyMiniChip({ otherId, kind }: { otherId: string; kind: string }) {
   const label = KIND_LABEL[kind] ?? kind;
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      {/* Story 12.1 P-AC4 (review): per AC4 §3, each chip has avatar
+      {/* Each chip has avatar
           (initials) + display_name + kind kicker. */}
       <Avatar
         sx={{

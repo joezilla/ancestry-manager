@@ -2,11 +2,10 @@ import type { DateValue } from '../features/person/types';
 import { formatDateText } from './format-date-text';
 
 /**
- * Story 5.2 — single canonical formatter for `DateValue` values.
+ * Single canonical formatter for `DateValue` values.
  *
- * Two existing places in the codebase format DateValues today (`FactsPanel`'s
- * `formatValue`, `SourceMetadata`'s `formatDateValue`); both render slightly
- * different strings for the same input. This module consolidates the rules
+ * Earlier screens formatted DateValues in their own ways and rendered
+ * slightly different strings for the same input. This module consolidates the rules
  * so every surface displays the same date the same way.
  *
  * The shape mirrors `packages/schema/spec/json-schema/date-value.schema.json`
@@ -54,7 +53,7 @@ export function formatPreciseDate(dv: DateValue | null | undefined, opts: Format
       return f(dv.value);
     case 'circa': {
       const prefix = compact ? 'c.' : 'circa';
-      // Story 3.1 review P11 lesson: `tolerance_years: 0` is a legitimate
+      // Lesson: `tolerance_years: 0` is a legitimate
       // "exact year, expressed as circa" semantic. Don't drop the suffix
       // via a truthy-check; explicit `!== undefined`.
       const suffix = dv.tolerance_years !== undefined ? ` (±${dv.tolerance_years}y)` : '';

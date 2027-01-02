@@ -13,8 +13,8 @@ export interface PendingReviewChipProps {
   /** The staged write's request_id (ULID minted server-side at staging time). */
   requestId: string;
   /**
-   * Story 3.2 review D1: entity scope drives cache invalidation. Pass
-   * `{ entityType: 'person', entityId: 'P-...' }` from FactsPanel, or
+   * Entity scope drives cache invalidation. Pass
+   * `{ entityType: 'person', entityId: 'P-...' }` from a person screen, or
    * `{ entityType: 'source', entityId: 'S-...' }` from SourceView. Future
    * entity types extend the union in `use-staged-write-resolution.ts`.
    */
@@ -22,7 +22,7 @@ export interface PendingReviewChipProps {
   /** The proposed value (rendered when the user expands the chip). */
   proposedReasoning: string;
   /**
-   * Story 2.6 review patch P4: called after approve OR reject mutation
+   * Called after approve OR reject mutation
    * resolves successfully. Used by callers to clear local pending state so
    * the chip unmounts rather than lingering as a zombie.
    */
@@ -30,18 +30,18 @@ export interface PendingReviewChipProps {
 }
 
 /**
- * Story 2.6 — inline pending-review affordance. Renders a Chip "Pending review"
+ * Inline pending-review affordance. Renders a Chip "Pending review"
  * that, when clicked, expands to show the proposed change + Approve/Reject
  * buttons.
  *
- * Story 3.2 review D1: scope-aware cache invalidation (see prop docs).
- * Story 3.2 review D2: per-chip-mount approval/rejection ULIDs for
+ * Scope-aware cache invalidation (see prop docs).
+ * Per-chip-mount approval/rejection ULIDs for
  * retry-after-disconnect idempotency — refs allocated once, reused on any
  * subsequent click. A failed Approve followed by a successful Approve hits
  * the server's `processed_requests` dedupe table; the second call returns
  * the original write's result rather than a terminal-state error.
  *
- * The full Review Queue surface is Epic 7 (Story 7.3-7.5); this is the
+ * The full Review Queue surface is the review-queue feature; this is the
  * minimal v0.5 per-item approve/reject.
  */
 export function PendingReviewChip({
@@ -64,14 +64,14 @@ export function PendingReviewChip({
   const rejectionRequestIdRef = useRef<string | null>(null);
 
   const isPending = approve.isPending || reject.isPending;
-  // Story 2.6 review patch P5: track which mutation was LAST invoked and
+  // Track which mutation was LAST invoked and
   // surface only its error.
   const [lastAction, setLastAction] = useState<'approve' | 'reject' | null>(null);
   const lastError =
     lastAction === 'approve' ? approve.error : lastAction === 'reject' ? reject.error : null;
 
-  // Story 2.6 review patch P12: stop click bubbling to the parent
-  // ListItemButton (FactsPanel row toggle).
+  // Stop click bubbling to the parent
+  // row (e.g. A ListItemButton toggle).
   const toggleOpen = (e: MouseEvent): void => {
     e.stopPropagation();
     setOpen((v) => !v);
@@ -140,7 +140,7 @@ export function PendingReviewChip({
             borderRadius: 1,
             maxWidth: 480,
           }}
-          // Story 2.6 review patch P12: also stop bubbling on the expanded
+          // Also stop bubbling on the expanded
           // panel — buttons inside fire their own handlers; we don't want
           // clicks-around-the-buttons closing/expanding the parent row.
           onClick={(e) => e.stopPropagation()}

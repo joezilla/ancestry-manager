@@ -1,5 +1,5 @@
 /**
- * v0.1 Acceptance Gate orchestrator (Story 1.10 AC6).
+ * v0.1 Acceptance Gate orchestrator.
  *
  * Runs Path A + Path B verifier (each optionally skippable) and emits a
  * PII-free public acceptance report to `docs/operating/v0.1-acceptance-<ISO-date>.md`

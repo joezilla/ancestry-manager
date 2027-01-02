@@ -5,7 +5,7 @@ import type { ApiError } from '../../api';
 const STALE_TIME_MS = 30_000;
 
 /**
- * Story 8.3 — fetch the distinct `category:` tags currently in use.
+ * Fetch the distinct `category:` tags currently in use.
  * Powers the `<CategorySidebar>` and `/categories` index page.
  */
 export function useCategories(): UseQueryResult<CategoriesResponse, ApiError> {

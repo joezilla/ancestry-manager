@@ -10,7 +10,7 @@ export interface UseSourceDetailResult {
 }
 
 /**
- * Story 3.1 — Source detail page data.
+ * Source detail page data.
  *
  * Two parallel queries (mirrors usePersonDetail):
  *   - `get_entity` for the Source frontmatter + body. The image renders the

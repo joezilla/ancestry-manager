@@ -1,5 +1,5 @@
 /**
- * Story 26.7 — `migrate:blobs`: the one-time migration to the blob store and
+ * `migrate:blobs`: the one-time migration to the blob store and
  * the new layout, one stage per run (docs/operating/migration-26-7.md).
  *
  *   pnpm migrate:blobs <A|B|C|D> --repo <data repo> [--dry-run] [--export <dir>]

@@ -1,5 +1,5 @@
 /**
- * Stories 23.2–23.6 — what the quality page, the person page and the MCP tool
+ * What the quality page, the person page and the MCP tool
  * ask for, built from the cached analysis (compute.ts).
  */
 import { countByType, listTodos, openTodoIndex, type Provenance } from '@ancestry-manager/core';
@@ -212,7 +212,7 @@ export async function repositoryStats(ctx: ServerContext, home?: string | null) 
   };
 }
 
-/** Story 23.4 — turn one check's issues into to-dos, skipping people who already have one open for it. */
+/** Turn one check's issues into to-dos, skipping people who already have one open for it. */
 export async function createTodosFromIssues(
   ctx: ServerContext,
   requestId: string,
@@ -225,7 +225,7 @@ export async function createTodosFromIssues(
   const todos = openTodoIndex(ctx.index);
   const created: Array<{ person_id: string; todo_id: string }> = [];
   const skipped: Array<{ person_id: string; reason: string }> = [];
-  // Story 35.5 review: the same ref rule as add_todo (artifacts AR- or A-).
+  // The same ref rule as add_todo (artifacts AR- or A-).
   const REF = TODO_REF;
   for (const [n, pid] of [...new Set(args.person_ids)].entries()) {
     const p = result.persons.get(pid);

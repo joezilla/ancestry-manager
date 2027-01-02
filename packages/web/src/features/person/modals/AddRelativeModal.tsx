@@ -29,10 +29,10 @@ import { AutoMirrorCheckbox } from '../edit/AutoMirrorCheckbox';
 import { ModalShell } from './ModalShell';
 
 /**
- * Story 12.7 AC4 — `<AddRelativeModal>`: parameterized by `kind`
+ * `<AddRelativeModal>`: parameterized by `kind`
  * quick-add for one relation, with two modes:
  *
- *   - "From your tree": embeds `<PersonPicker>` (Story 12.6) → fires
+ *   - "From your tree": embeds `<PersonPicker>` → fires
  *     `updatePersonRelations({action:'add', kind, other_id, auto_mirror})`.
  *   - "Create new": mini Person form → `createPerson({direct_execute: true})`
  *     → chains `updatePersonRelations({action:'add', kind, other_id: <new id>})`.
@@ -119,7 +119,7 @@ export interface AddRelativeModalProps {
   focalPersonName?: string | null;
   kind: RelationKind;
   /**
-   * Story 12.7 review patch (AC15) — when set, the RelationKindPicker
+   * When set, the RelationKindPicker
    * inside the modal locks to this subset. FamilyTab's primary sections
    * pass single-kind locks; the Spouses & partners section passes
    * `['spouse', 'partner']`; the Extended section passes the 4 extended
@@ -137,7 +137,7 @@ export function AddRelativeModal({
   lockedTo,
 }: AddRelativeModalProps) {
   const queryClient = useQueryClient();
-  // Review patch (HIGH-AC15): kind is now in-modal state seeded from the
+  // Kind is now in-modal state seeded from the
   // prop, editable via RelationKindPicker (constrained by lockedTo).
   const [kind, setKind] = useState<RelationKind>(initialKind);
   const cfg = ADD_REL_CONFIG[kind] ?? ADD_REL_CONFIG.parent!;
@@ -161,7 +161,7 @@ export function AddRelativeModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
-  // Review patch (HIGH-P6): idempotency tracking for the new-mode chain.
+  // Idempotency tracking for the new-mode chain.
   // Without this, retry-after-failure of updatePersonRelations would
   // re-fire createPerson(direct_execute) → duplicate Person records.
   const stagedOpsRef = useRef<Set<string>>(new Set());
@@ -204,12 +204,12 @@ export function AddRelativeModal({
       if (mode === 'existing') {
         otherId = selectedId!;
       } else {
-        // Review patch (HIGH-P6): persist the createdPersonId across
+        // Persist the createdPersonId across
         // retries so a retry-after-updatePersonRelations-failure doesn't
         // duplicate the Person. createPerson(direct_execute) is an
         // IMMEDIATE write; duplicates are real new entries on disk.
         if (createdPersonIdRef.current === null && !stagedOpsRef.current.has('createPerson')) {
-          // Review patch (LOW-AC4-displayName): compose as natural
+          // Compose as natural
           // "Given Surname" to match the codebase's display_name
           // convention (e.g., "Otto Reppot" in test fixtures), not the
           // phonebook "Surname, Given" order. Trim + filter empties.
@@ -223,7 +223,7 @@ export function AddRelativeModal({
             },
             newRequestId(),
           );
-          // Review patch (LOW-P32): type-guard instead of `as` cast.
+          // Type-guard instead of `as` cast.
           const data = personResult.data as Partial<CreatedPersonResponse>;
           if (data.status !== 'created' || typeof data.person_id !== 'string') {
             throw new Error('createPerson direct_execute did not return person_id');
@@ -487,7 +487,7 @@ export function AddRelativeModal({
           </Box>
         </Box>
 
-        {/* Review patch (HIGH-AC15): RelationKindPicker locked-to-section.
+        {/* RelationKindPicker locked-to-section.
             Shows when lockedTo allows >1 kind (e.g., Spouses & partners
             section: ['spouse', 'partner']; Extended section: 4 kinds).
             Single-kind locks (Parents/Children/Siblings) hide the picker. */}

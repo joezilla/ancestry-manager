@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — `/settings/users` (owner): users and the activity log.
+ * `/settings/users` (owner): users and the activity log.
  * Temporary passwords are shown once, in component state only.
  */
 import { useState } from 'react';
@@ -117,7 +117,7 @@ export function UsersTable() {
     setShown(p);
     setPending(p);
   };
-  // Review patch 17: the activity log reflects the owner's own actions too.
+  // The activity log reflects the owner's own actions too.
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: USERS_KEY }), qc.invalidateQueries({ queryKey: AUDIT_KEY })]);
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -138,7 +138,7 @@ export function UsersTable() {
           Add user
         </Button>
       </Box>
-      {/* Story 29.9 — the wider table scrolls inside its frame on phones (ui-rules §4.1). */}
+      {/* The wider table scrolls inside its frame on phones (ui-rules §4.1). */}
       <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}>
       <Table size="small" aria-label="Users">
         <TableHead>
@@ -183,13 +183,13 @@ export function UsersTable() {
                 </Stack>
               </TableCell>
               <TableCell>
-                {/* Story 29.9 — an editor's changes can go to their own workspace, reviewed before main. */}
+                {/* An editor's changes can go to their own workspace, reviewed before main. */}
                 {u.role === 'editor' ? (
                   <Switch
                     checked={!!u.default_branch}
                     onChange={(e) => void run(() => updateUser(u.id, { default_branch: e.target.checked ? `work/${u.username}/main` : null }))}
                     slotProps={{ input: { 'aria-label': `Workspace for ${u.username}` } }}
-                    // Review 29.9 — a 40 × 40 px touch target (ui-rules §4.5); the track keeps its size.
+                    // A 40 × 40 px touch target (ui-rules §4.5); the track keeps its size.
                     sx={{ width: 60, height: 40, p: '13px', '& .MuiSwitch-switchBase': { p: '10px' } }}
                     data-testid={`workspace-${u.username}`}
                   />
@@ -294,7 +294,7 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
     clear();
     onClose();
   };
-  // Review patch 4: a direct call, not useMutation — the temporary password
+  // A direct call, not useMutation — the temporary password
   // must not stay in the react-query mutation cache.
   const add = async () => {
     setBusy(true);

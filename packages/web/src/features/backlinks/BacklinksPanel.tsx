@@ -15,7 +15,7 @@ export interface BacklinksPanelProps {
   backlinks: Backlink[] | undefined;
   isLoading?: boolean;
   /**
-   * Story 2.4: widened from `ApiError | null` to `unknown` so any error shape
+   * Widened from `ApiError | null` to `unknown` so any error shape
    * passes cleanly to ProblemDetailsDisplay (which normalizes them).
    */
   error?: unknown;

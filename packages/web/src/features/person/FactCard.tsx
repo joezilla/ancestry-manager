@@ -9,7 +9,7 @@ import { CitationPill } from './CitationPill';
 import type { Conclusion, DateValue, Surety } from './types';
 
 /**
- * Story 12.2 — `<FactCard>`.
+ * `<FactCard>`.
  *
  * Renders one Conclusion as a paper-surface card with:
  *   - Surety-tinted 3px left edge
@@ -20,7 +20,7 @@ import type { Conclusion, DateValue, Surety } from './types';
  *   - Family-event variant when conclusion.family === true (forward-prep)
  *
  * Emits `data-conclusion-id={conclusion.id}` so the existing `<ConflictPair>`
- * (Story 3.5.4) wrapper can apply preferred-emphasis CSS.
+ * wrapper can apply preferred-emphasis CSS.
  */
 
 const SURETY_EDGE_COLOR: Record<Surety, string> = {
@@ -76,7 +76,7 @@ function isAiStaged(c: Conclusion): boolean {
 }
 
 function isFamilyEvent(c: Conclusion): boolean {
-  // Story 12.2 P-Edge (review): drop the redundant `'family' in c`
+  // Drop the redundant `'family' in c`
   // guard — property access alone returns undefined safely.
   return (c as unknown as { family?: boolean }).family === true;
 }
@@ -89,7 +89,7 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
   const aiStaged = isAiStaged(conclusion);
   const familyEvent = isFamilyEvent(conclusion);
 
-  // Story 12.2 P-Edge (review): when the value carries only a place
+  // When the value carries only a place
   // (GEDCOM `{place_ref, place_text}` with no `date`), render '—' for
   // the text so we don't leak `{"place_ref":...,"place_text":...}`
   // JSON next to a correctly-rendered PlacePill. The place info is
@@ -100,7 +100,7 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
     (conclusion.value &&
       typeof conclusion.value === 'object' &&
       'precision' in conclusion.value);
-  // Story 21.5 — the rest of a structured value, as ancestry.com shows it.
+  // The rest of a structured value, as ancestry.com shows it.
   const plainValue = str(conclusion.value, 'value');
   const placeText = placeRef ? undefined : str(conclusion.value, 'place_text');
   const spouseRef = str(conclusion.value, 'spouse_ref');
@@ -228,7 +228,7 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
   );
 }
 
-// Story 12.2 P-Blind (review): no JSON.stringify leak of raw object
+// No JSON.stringify leak of raw object
 // payloads into the user-facing value slot — render a dash instead.
 function valueFallback(value: Conclusion['value']): string {
   if (typeof value === 'string') return value;

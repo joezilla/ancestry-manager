@@ -1,7 +1,7 @@
 import type { Principal, Role } from '@ancestry-manager/core';
 
 /**
- * Story 27.3 — the one permission table (ADR-P4 decision 4, spec §4).
+ * The one permission table (ADR-P4 decision 4, spec §4).
  *
  * Every HTTP route (method + Fastify route PATTERN, HEAD follows GET) and every
  * MCP tool has exactly one capability. A route without an entry stops the
@@ -161,28 +161,28 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/blobs/delete_unreferenced': 'maintenance',
   'POST /api/perf_reset': 'maintenance',
   // settings
-  // Story 31.2 — the working branch (local mode only).
+  // The working branch (local mode only).
   'GET /api/branches': 'read',
   'POST /api/branches': 'write',
-  // Story 29.5 — your own branch with write; anyone else's needs approve (checked in the handler).
+  // Your own branch with write; anyone else's needs approve (checked in the handler).
   'POST /api/branches/discard': 'write',
-  // Story 29.8 — discarded tips (abandoned hypotheses) with their reasoning.
+  // Discarded tips (abandoned hypotheses) with their reasoning.
   'GET /api/branches/discarded': 'read',
   'POST /api/branches/review': 'write',
-  // Story 29.9 — open the caller's workspace (work/<username>/main) when it is missing
+  // Open the caller's workspace (work/<username>/main) when it is missing
   'POST /api/branches/workspace': 'write',
-  // Story 29.6 — merging into main and undoing a merge need approve; updating a branch from main is
+  // Merging into main and undoing a merge need approve; updating a branch from main is
   // like a write on it (your own branch, else approve: checked in the handler).
   'POST /api/branches/merge': 'approve',
   'POST /api/branches/update': 'write',
   'POST /api/branches/undo-merge': 'approve',
   'GET /api/branches/merges': 'read',
-  // Review 29.7 — the merge plan alone (a dry run) for every reader: the review page is read only without approve.
+  // The merge plan alone (a dry run) for every reader: the review page is read only without approve.
   'GET /api/branches/merge-plan': 'read',
-  // Story 29.3 — per-record diff (main-only: refs are explicit).
+  // Per-record diff (main-only: refs are explicit).
   'GET /api/branches/changes': 'read',
   'GET /api/diff': 'read',
-  // Story 29.2 — snapshots (main-only; deleting is the owner's, web only).
+  // Snapshots (main-only; deleting is the owner's, web only).
   'GET /api/snapshots': 'read',
   'GET /api/snapshots/changes': 'read',
   'POST /api/snapshots': 'write',
@@ -196,7 +196,7 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/server/sync': 'settings',
   'POST /api/server/sync': 'settings',
   'POST /api/server/sync/resume': 'settings',
-  // Story 32.8 — sync with GitHub from the app (local and server mode).
+  // Sync with GitHub from the app (local and server mode).
   'GET /api/sync/status': 'settings',
   'POST /api/sync': 'settings',
   'DELETE /api/settings/mcp/token': 'settings',
@@ -229,11 +229,11 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'get_photo': 'read',
   'list_albums': 'read',
   'list_branches': 'read',
-  // Story 29.5 — an agent's branch: open, ask for review, discard (own branch; approve for others).
+  // An agent's branch: open, ask for review, discard (own branch; approve for others).
   'open_branch': 'write',
   'request_branch_review': 'write',
   'discard_branch': 'write',
-  // Story 29.6 — merge per record (approve), bring main into a branch (own branch), undo, list.
+  // Merge per record (approve), bring main into a branch (own branch), undo, list.
   'merge_branch': 'approve',
   'update_branch_from_main': 'write',
   'undo_merge': 'approve',
@@ -319,9 +319,9 @@ export function allowed(principal: Principal | undefined, capability: Capability
     case 'user':
       return ROLE_CAPS[principal.role]?.has(capability) ?? false;
     case 'token': {
-      // Tokens (27.4): only read, review, write and approve, by scope; never
+      // Tokens: only read, review, write and approve, by scope; never
       // export, self, users, shares, settings or maintenance. The scope must
-      // also be within the user's CURRENT role (27.3 review: a second line of
+      // also be within the user's CURRENT role (a second line of
       // defence behind 27.4's per-request cap).
       const roleCaps = ROLE_CAPS[principal.role];
       if (!roleCaps || !Array.isArray(principal.scopes)) return false;

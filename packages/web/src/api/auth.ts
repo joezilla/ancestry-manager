@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — auth mode API (server: packages/server/src/auth/routes.ts).
+ * Auth mode API (server: packages/server/src/auth/routes.ts).
  * In local mode the server has no auth routes: `GET /api/auth/session` is 404.
  */
 import { apiDelete, apiGet, apiPatch, apiPost, type ApiResult } from './client';
@@ -14,7 +14,7 @@ export interface SessionUser {
   display_name: string;
   role: Role;
   must_change_password: boolean;
-  /** Story 29.9 — the user's workspace (`work/<username>/main`), viewed by default; null or absent: main. */
+  /** The user's workspace (`work/<username>/main`), viewed by default; null or absent: main. */
   default_branch?: string | null;
 }
 
@@ -50,7 +50,7 @@ export interface PublicUser {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
-  /** Story 29.9 — the workspace the owner turned on (`work/<username>/main`), else null. Acts for editors only. */
+  /** The workspace the owner turned on (`work/<username>/main`), else null. Acts for editors only. */
   default_branch?: string | null;
 }
 

@@ -1,7 +1,7 @@
 import { apiGet, type ApiOptions, type ApiResult } from './client';
 
 /**
- * Story 8.1 — typed wrapper for `GET /api/search`.
+ * Typed wrapper for `GET /api/search`.
  *
  * Mirrors the core/index-db/search.ts return shape verbatim — `displayName`
  * is camelCase on the wire (pre-snake_case-discipline; see Dev Notes /
@@ -22,7 +22,7 @@ export interface SearchHit {
 }
 
 /**
- * Story 14.6 — single AttachmentHit enriched with parent-entity attribution
+ * Single AttachmentHit enriched with parent-entity attribution
  * and Attachment-entity metadata. Returned only when the search request
  * carries `include_attachments=true` (opt-in; Epic 8 back-compat default).
  */
@@ -53,7 +53,7 @@ export interface AttachmentHitWithParent {
 export interface SearchHitsResponse {
   hits: SearchHit[];
   /**
-   * Story 14.6 — present only when the request set `include_attachments=true`.
+   * Present only when the request set `include_attachments=true`.
    * When the toggle is off, the field is omitted entirely (Epic 8 back-compat).
    */
   attachmentHits?: AttachmentHitWithParent[];
@@ -62,13 +62,13 @@ export interface SearchHitsResponse {
 export interface SearchArgs {
   text: string;
   limit?: number | undefined;
-  /** Story 14.6 — opt-in toggle for attachment-content matches. */
+  /** Opt-in toggle for attachment-content matches. */
   include_attachments?: boolean | undefined;
 }
 
 /**
  * Fire one search request. `opts.signal` is plumbed through to `apiGet` so
- * TanStack Query's stale-query cancellation (Story 8.1 AC11) actually aborts
+ * TanStack Query's stale-query cancellation actually aborts
  * the underlying `fetch`.
  */
 export function searchEntities(

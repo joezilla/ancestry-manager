@@ -14,7 +14,7 @@ import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from '../../ui/record-ids';
 
 /**
- * Story 7.4 — Reject dialog (AC10, AC11, AC12).
+ * Reject dialog.
  *
  * Reasoning is REQUIRED — Save is disabled while the field is empty or
  * whitespace-only. Per UX 9.7: "a bulk-reject with reason confirms once
@@ -91,7 +91,7 @@ export function RejectDialog({
           },
         };
       });
-      // AC11: optimistically flip the matching row in any cached
+      // Optimistically flip the matching row in any cached
       // `['review-queue', ...]` list. Snapshot for rollback.
       const previousLists: Array<[readonly unknown[], unknown]> = [];
       const listEntries = queryClient.getQueriesData({ queryKey: ['review-queue'] });
@@ -123,7 +123,7 @@ export function RejectDialog({
       }
     },
     onSuccess: () => {
-      // AC12: invalidate review queue + this detail. Do NOT invalidate the
+      // Invalidate review queue + this detail. Do NOT invalidate the
       // entity cache (canonical record didn't change). DO still invalidate
       // Person staged-writes panel if target is a Person — the reject is
       // visible there.

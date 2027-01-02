@@ -4,7 +4,7 @@ import { mayWriteMainDirectly, TOKEN_DIRECT_STAGED_DETAIL } from './direct-write
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 
 /**
- * Story 35.3 (review 2027-01-01 Top 10 #3, I-3, I-17, C-1) — the one branch-write policy.
+ * I-3, I-17, C-1: the one branch-write policy.
  *
  * Who may change what, on which ref, decided in one function (`decideBranchWrite`)
  * that every transport calls in one place:
@@ -21,14 +21,14 @@ import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js
  *   - the capability (permissions.ts) comes first;
  *   - a read-only ref (snapshot, discarded/merged tag) takes no change: 409 `read_only_ref`;
  *   - main: merge, discard, update and review name a branch, not main (400); a
- *     workspace user (29.9) doesn't change main directly — approvals, deletes and
+ *     workspace user doesn't change main directly — approvals, deletes and
  *     direct writes are 403 `workspace_only`, writes with a staged form are staged
  *     (HTTP and MCP alike), a session's `direct_execute` is 403 `workspace_only`; a
  *     token that can't change main directly (35.2, and a workspace user's token) has
- *     its `direct_execute` staged; a write-only token can't delete records (35.2);
+ *     its `direct_execute` staged; a write-only token can't delete records;
  *   - `work/<user>/…`: that account (session or its own tokens) and an owner; merged
- *     by an owner only (29.9);
- *   - `ai/…`: its opener (by `opened_by_id`, review 29.5) or someone who may approve
+ *     by an owner only;
+ *   - `ai/…`: its opener (by `opened_by_id`) or someone who may approve
  *     and has no workspace;
  *   - `hypo/…` and plain branches: written with `write`; discarded, updated or sent
  *     for review by their opener or someone who may approve and has no workspace.
@@ -42,7 +42,7 @@ export type PolicyAction = 'write' | 'approve' | 'delete' | 'merge' | 'discard' 
  *   - `direct`: it changes main at once (to-dos, saved views, smart groups, approvals);
  *   - `support`: it changes no record by itself, or only adds a file (the GEDCOM
  *     export, read-only maintenance tools; uploads and batches over MCP — over
- *     HTTP they are `direct`, as 29.9's allowlist had them, review 35.3).
+ *     HTTP they are `direct`, as 29.9's allowlist had them).
  */
 export type MainEffect = 'stage' | 'direct' | 'support';
 
@@ -100,7 +100,7 @@ export function workspaceOfPrincipal(p: Principal | null | undefined): string | 
 }
 
 /**
- * Review 29.5 — the stable key recorded as a branch's `opened_by_id` and compared
+ * The stable key recorded as a branch's `opened_by_id` and compared
  * for ownership: `token:<id>`, `user:<id>`, or `owner` (local mode, stdio, the shared /mcp token).
  */
 export function principalKey(p: Principal | null | undefined): string {
@@ -128,11 +128,11 @@ export function isOwnWorkspaceBranch(name: string, p: Principal | null | undefin
 
 /**
  * Is branch `name` the principal's own? A workspace belongs to the account its
- * name says; otherwise the open commit's `opened_by_id` decides (review 29.5);
+ * name says; otherwise the open commit's `opened_by_id` decides;
  * an open commit without it compares `opened_by`; a branch read with no open
  * commit (made before 29.5) is yours under your `ai/<principal>/`. Facts that
- * were not read (`meta` null: the read failed) own nothing — fail closed
- * (review 35.3), never the name-prefix rule.
+ * were not read (`meta` null: the read failed) own nothing — fail closed,
+ * never the name-prefix rule.
  */
 export function ownsBranch(p: Principal | null | undefined, name: string, meta: PolicyTarget['meta']): boolean {
   if (workspaceUserOf(name) !== null) return isOwnWorkspaceBranch(name, p);
@@ -224,7 +224,7 @@ export function decideBranchWrite(input: PolicyInput): PolicyDecision {
   const name = target.name;
 
   // A write takes the route's or tool's capability (export, maintenance); every other action
-  // needs its own capability as well (review 35.3: an `approve` entry on a `write` route still needs approve).
+  // needs its own capability as well (an `approve` entry on a `write` route still needs approve).
   const base = BASE_CAPABILITY[action];
   const caps = action === 'write' ? [input.capability ?? base] : input.capability && input.capability !== base ? [base, input.capability] : [base];
   const missing = caps.find((c) => !allowed(p, c));
@@ -334,7 +334,7 @@ const STAGED_OPERATIONS = [
 
 export const HTTP_WRITE_POLICY: Readonly<Record<string, WriteEntry>> = {
   ...Object.fromEntries(STAGED_OPERATIONS.map((op) => [`POST /api/${op}`, stage])),
-  // Review 35.3 — over HTTP a workspace user's uploads and batches on main stay refused, as
+  // Over HTTP a workspace user's uploads and batches on main stay refused, as
   // 29.9's allowlist had it (`direct`: refused for them on main, open to everyone else and on branches);
   // over MCP they stay open (MCP_WRITE_POLICY), as before.
   'POST /api/upload_attachment': direct,
@@ -444,14 +444,14 @@ export function writePolicyForTool(name: string): WriteEntry | undefined {
 }
 
 /**
- * Review 35.2 — `DELETE` routes with the `write` capability that delete a list
+ * `DELETE` routes with the `write` capability that delete a list
  * (saved views, smart groups), not records: open to `write` like their create
  * and update routes. Every other one is a record delete (`del`).
  */
 export const LIST_DELETE_ROUTES: ReadonlySet<string> = new Set(['DELETE /api/saved_views/:id', 'DELETE /api/smart_groups/:id']);
 
 /**
- * Review 35.3 — what an entry must be, checked at startup (not only by a test):
+ * What an entry must be, checked at startup (not only by a test):
  * `ref` exactly when the route or tool acts on the call's ref (`refScoped`), so
  * a wrong scope can't skip the policy; a `DELETE` with `write` is a record
  * delete (`del`) unless it is a list delete (`LIST_DELETE_ROUTES`).
@@ -486,7 +486,7 @@ export function assertToolWritePolicyListed(name: string, capability: string | u
 }
 
 /**
- * Review 35.3 — the capability and entry of a route registered for several
+ * The capability and entry of a route registered for several
  * methods: the wrapper decides once per route, so every method must agree
  * (else startup stops), never the first method's answer for all of them.
  */
@@ -509,9 +509,9 @@ export interface RefContext {
   readOnly: boolean;
 }
 
-// Review 29.5 ownership is read once per open branch context: the open commit never
+// Ownership is read once per open branch context: the open commit never
 // changes, and a discard or merge closes the context (a new branch of that name gets a new one).
-// Review 35.3 — a failed read is not kept (the next call reads again) and owns nothing (fail closed).
+// A failed read is not kept (the next call reads again) and owns nothing (fail closed).
 const metaCache = new WeakMap<object, Promise<BranchMeta>>();
 
 async function metaOf(mainRoot: string, name: string, cacheKey?: object): Promise<PolicyTarget['meta']> {
@@ -595,11 +595,11 @@ export function writeModeOf(decision: PolicyDecision | null | undefined, wantsDi
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** Story 35.3 — the branch-write policy's decision for this request (ref writes only), set by the app.ts wrapper. */
+    /** The branch-write policy's decision for this request (ref writes only), set by the app.ts wrapper. */
     writeDecision: PolicyDecision | null;
   }
   interface FastifyContextConfig {
-    /** Story 35.3 — the route accepts `direct_execute: true` (Epic 24 / Story 35.2). */
+    /** The route accepts `direct_execute: true` (Epic 24; direct-write-policy.ts). */
     allowDirect?: boolean;
   }
 }

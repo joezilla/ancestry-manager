@@ -4,7 +4,7 @@
  * One 60 px header for the whole app: logo, the branch switcher, the section
  * tabs, global search, and inbox / review queue / user. No app-wide sidebar:
  * the left column belongs to each screen. Below `md` the tabs and the actions
- * that no longer fit move into a menu drawer (Rootline 2.0, Story 32.2;
+ * that no longer fit move into a menu drawer (Rootline 2.0;
  * docs/ui/ui-rules.md §1). Every destination appears in exactly one place.
  *
  * Routing: real routes, not the spec's hash routes (the user's brief wins).
@@ -86,7 +86,7 @@ export const MENU_GROUPS: Array<{
   {
     label: 'App',
     pages: [
-      // Story 29.2: listed only while the switcher (whose last item opens it) is hidden.
+      // Listed only while the switcher (whose last item opens it) is hidden.
       { label: 'Branches and snapshots', to: '/history', icon: 'history', whenNoSwitcher: true },
       { label: 'Settings', to: '/settings', icon: 'settings' },
     ],
@@ -95,7 +95,7 @@ export const MENU_GROUPS: Array<{
 
 /**
  * Items waiting in the review queue (the bell's badge). Live updates refresh
- * it as proposals arrive (Story 21.3); the 5-minute poll is only a fallback.
+ * it as proposals arrive; the 5-minute poll is only a fallback.
  */
 function useReviewCount(): number | null {
   const q = useQuery({
@@ -104,7 +104,7 @@ function useReviewCount(): number | null {
     refetchInterval: 5 * 60_000,
     staleTime: 30_000,
   });
-  // Story 29.7 — branches waiting for review are in the same queue, so in the same count. Review 29.7: the
+  // Branches waiting for review are in the same queue, so in the same count. The
   // shared branches query polls here as the proposals do (review requests come with no live event).
   const branchesQ = useQuery({ queryKey: branchesKey, queryFn: ({ signal }) => getBranches({ signal }), retry: false, staleTime: 30_000, refetchInterval: 5 * 60_000 });
   const branches = branchesQ.isError || !Array.isArray(branchesQ.data?.data?.branches) ? null : branchesQ.data.data;
@@ -117,7 +117,7 @@ const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);
 /** Screens that lay out and scroll their own columns, edge to edge (the Albums panel). */
 const isFlushPath = (p: string) => /^\/(albums|collections)(\/[^/]+)?\/?$/.test(p) || /^\/history\/?$/.test(p);
 
-/** Story 27.7 — auth mode only: the owner's extra page. */
+/** Auth mode only: the owner's extra page. */
 const OWNER_PAGES = [
   { label: 'Users and activity', to: '/settings/users', icon: 'manage_accounts' },
 ];
@@ -125,7 +125,7 @@ const OWNER_PAGES = [
 export function RootlineShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  // Story 27.7 — auth mode: the account group and role-filtered pages. In local
+  // Auth mode: the account group and role-filtered pages. In local
   // mode `account` is null and everything below renders exactly as before.
   const mode = useSession((s) => s.mode);
   const sessionUser = useSession((s) => s.user);
@@ -133,7 +133,7 @@ export function RootlineShell() {
   const viewed = useViewedBranch();
   const can = (cap?: Capability) => !cap || canOnBranch(account?.role, mode, cap, viewed);
   const switcherShown = useSwitcherShown();
-  // Story 32.8 — local mode: a cue when GitHub has changes this copy hasn't got.
+  // Local mode: a cue when GitHub has changes this copy hasn't got.
   const behind = useSyncCue(mode !== 'auth' && can('settings'));
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -141,7 +141,7 @@ export function RootlineShell() {
   const toggleColorMode = useColorMode((s) => s.toggle);
   const qc = useQueryClient();
   const doLogout = async (all: boolean) => {
-    // Review patch 1: if the server didn't end the session(s), say so and stay
+    // If the server didn't end the session(s), say so and stay
     // signed in, rather than pretending (the cookie would still work).
     try {
       await (all ? logoutAll() : logout());
@@ -446,14 +446,14 @@ export function RootlineShell() {
         {/* Tree stays mounted once visited, so switching tabs keeps your place. */}
         {treeVisited && (
           <section className="sh-screen sh-tree-screen" hidden={!onTree} aria-label="Tree">
-            {/* Review 29.2 (AC21) — the read-only / branch notice on the tree too, as a thin strip above the chart. */}
+            {/* The read-only / branch notice on the tree too, as a thin strip above the chart. */}
             <BranchBanner compact />
             <ErrorBoundary>
               <TreeExplorer embedded />
             </ErrorBoundary>
           </section>
         )}
-        {/* Story 35.14 review — the page section (and its <Suspense>) stays
+        {/* The page section (and its <Suspense>) stays
             mounted, hidden on the tree, so leaving the tree for a screen whose
             code is not loaded yet is a transition on an already shown boundary:
             the tree stays until the screen is ready (no skeleton flash). A new
@@ -484,7 +484,7 @@ export function RootlineShell() {
           <ErrorBoundary resetKey={location.pathname}>
             {!onTree && <BranchBanner />}
             {!onTree && <SyncBanner />}
-            {/* Story 35.14 — screens load on demand; the shell stays while one does. */}
+            {/* Screens load on demand; the shell stays while one does. */}
             <Suspense fallback={<RouteFallback />}>
               <Outlet />
             </Suspense>

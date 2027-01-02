@@ -27,14 +27,14 @@ import {
 } from './use-edit-relations-state';
 
 /**
- * Story 12.6 — `EditRelationshipsPage`: full edit-relationships experience.
+ * `EditRelationshipsPage`: full edit-relationships experience.
  *
  * Page structure (top → bottom):
  *   1. Sticky EditHeader (breadcrumb back + "Edit relationships" label + dirty/saved pill)
  *   2. 5 RelEditSections: Parents, Spouses & partners, Children, Siblings, Extended
  *   3. Sticky SaveBar (Preview / Discard / Save)
  *
- * Edit semantics mirror Story 12.5's "preserve shape" convention. See
+ * Edit semantics mirror the "preserve shape" convention. See
  * `use-edit-relations-state.ts` for the save/dirty/hydration logic and
  * `RelationEditCard.tsx` for per-card editing.
  */
@@ -105,7 +105,7 @@ export default function EditRelationshipsPage() {
   const queryClient = useQueryClient();
   const { entityQuery } = usePersonDetail(id);
 
-  // Review patch (LOW-P24): module-stable detection function (was an
+  // Module-stable detection function (was an
   // inline arrow recreated each render, churning the hook's useEffect
   // dep array). The actual `pageState === null` guard kept it safe but
   // the identity instability is a smell.
@@ -119,7 +119,7 @@ export default function EditRelationshipsPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
-  // Review patch (MED-P13): also block navigation while saving. A back-
+  // Also block navigation while saving. A back-
   // button click mid-save would otherwise unmount the page and lose any
   // partial-failure error pill the user needed to see.
   const navGuard = useNavigationGuard(state.dirty || state.saveStatus === 'saving');
@@ -141,12 +141,12 @@ export default function EditRelationshipsPage() {
     });
   }, [state.pageState]);
 
-  // Review patch (HIGH-P5): wrap the post-save state commit + navigate
+  // Wrap the post-save state commit + navigate
   // in flushSync so react-router's blocker predicate sees the cleared
   // dirty flag BEFORE navigate is observed. Without flushSync, the
   // microtask boundary between `state.save()` resolve and `navigate()`
   // lets the blocker re-read dirty=true on the next render and pop the
-  // discard dialog after a successful save (Story 12.5 H12 regression).
+  // discard dialog after a successful save (regression).
   const handleSaveAndNavigate = useCallback(async () => {
     const result = await state.save();
     if (result.ok) {

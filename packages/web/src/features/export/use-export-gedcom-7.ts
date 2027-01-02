@@ -8,7 +8,7 @@ import type { ApiError} from '../../api';
 import { type ApiResult } from '../../api';
 
 /**
- * Story 7.7 — fire one GEDCOM 7 export.
+ * Fire one GEDCOM 7 export.
  *
  * v0.5 contract: mutation function takes `void` (no args; body always `{}`).
  * Future stories that add a path-picker UI will widen the signature.

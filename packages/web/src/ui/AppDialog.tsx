@@ -4,12 +4,12 @@ import type { CSSProperties } from 'react';
 /** ui-rules §4.4 — dialogs go full screen below `sm` (600 px). */
 export function useFullScreenDialog(): boolean {
   const theme = useTheme();
-  // Review 35.13 — noSsr: the first paint on a phone is already full screen (no centred flash, no replayed transition).
+  // noSsr: the first paint on a phone is already full screen (no centred flash, no replayed transition).
   return useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
 }
 
 /**
- * Review 35.13 — a `<form>` between the dialog's paper and its title, content
+ * A `<form>` between the dialog's paper and its title, content
  * and actions: a flex column, so the content scrolls on its own and the
  * actions stay pinned at the bottom (full screen on phones), as without a form.
  */

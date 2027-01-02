@@ -20,8 +20,8 @@ import {
 } from './review-queue-filter';
 
 /**
- * Story 7.3 — filter bar for the review queue page (AC2). Renders the
- * 5 filter controls. Story 35.13 — controlled: the page owns the filter
+ * Filter bar for the review queue page. Renders the
+ * 5 filter controls. Controlled: the page owns the filter
  * (in the URL) and gets each change as a patch. "Clear all" resets.
  *
  * Status is a chip-group (multi-select). batch_id and proposed_by_agent
@@ -30,7 +30,7 @@ import {
  */
 
 /**
- * Story 7.3 review patch P9: debounced flush from a free-text input to a
+ * Debounced flush from a free-text input to a
  * store setter. Returns [localValue, setLocalValue]. The local value
  * updates synchronously; the store setter fires after `delay` ms of idle.
  * If `value` (the store's source-of-truth) changes externally (Clear all,
@@ -44,7 +44,7 @@ function useDebouncedFilterInput(
 ): [string, (v: string) => void] {
   const [local, setLocal] = useState(value);
   // Resync if the external value changes (URL hydrate), and on Clear all even when the URL
-  // never got the typed text (review 35.13: the pending flush is dropped, not replayed).
+  // never got the typed text (the pending flush is dropped, not replayed).
   useEffect(() => {
     setLocal(value);
   }, [value, resetKey]);
@@ -102,7 +102,7 @@ export function ReviewQueueFilterBar({
     const next = current.includes(value)
       ? current.filter((s) => s !== value)
       : [...current, value];
-    // Story 7.3 review patch P2: prevent empty status set. Unselecting
+    // Prevent empty status set. Unselecting
     // the last chip restores the default (`['proposed']`) rather than
     // leaving the UI in an ambiguous "no chips selected" state. The
     // hydrate path applies the same invariant for `?status=` empty/bogus
@@ -110,7 +110,7 @@ export function ReviewQueueFilterBar({
     setStatus(next.length > 0 ? next : DEFAULT_FILTER.status);
   }
 
-  // Story 7.3 review patch P9: debounce free-text inputs so a 13-char
+  // Debounce free-text inputs so a 13-char
   // type doesn't fire 13 HTTP requests + history replaces. Keep a local
   // value for instant UI feedback; flush to the store after 300ms idle.
   const [batchIdLocal, setBatchIdLocal] = useDebouncedFilterInput(

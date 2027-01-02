@@ -4,7 +4,7 @@ import { newRequestId, type StagedWriteEvent } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 
 /**
- * Story 7.6 — Server-Sent Events stream for the review queue.
+ * Server-Sent Events stream for the review queue.
  *
  * `GET /api/staged-writes/stream` subscribes to `ctx.eventHub` and forwards
  * every `staged` / `batch_started` / `batch_finished` event to the connected
@@ -12,17 +12,17 @@ import type { ServerContext } from '../context.js';
  * TanStack Query caches in response, which triggers a refetch of the
  * currently-rendered review-queue filter view.
  *
- * Wire format (per AC2):
+ * Wire format:
  *
  *   event: <type>
  *   data: <JSON-stringified event>
  *   id: <fresh ULID per frame>
  *
- * Heartbeat (per AC3): every 15s, write a comment line `: heartbeat\n\n`
+ * Heartbeat: every 15s, write a comment line `: heartbeat\n\n`
  * to keep intermediaries warm. Comment lines are not delivered to the
  * client's `onEvent` handler — `EventSource` parses and discards them.
  *
- * HTTP-only (per AC8): no MCP tool counterpart. The AI peer that staged a
+ * HTTP-only: no MCP tool counterpart. The AI peer that staged a
  * write already knows it staged the write; SSE is purely for the human's
  * web UI.
  */
@@ -39,7 +39,7 @@ export interface StagedWritesStreamOptions {
 }
 
 /**
- * Module-scoped registry of live SSE writers (AC5). Maps each writer to the
+ * Module-scoped registry of live SSE writers. Maps each writer to the
  * connection's `cleanup` thunk so `closeAllStreams()` can run cleanup
  * synchronously — unsubscribing from the hub and clearing the heartbeat
  * BEFORE `end()` is called. That ordering prevents the TOCTOU window where
@@ -73,7 +73,7 @@ export function activeStreamCount(): number {
 
 /**
  * Format a single `StagedWriteEvent` as one SSE frame. Each frame includes
- * a fresh per-frame ULID id (AC2) — the event's own `request_id` is NOT
+ * a fresh per-frame ULID id — the event's own `request_id` is NOT
  * re-used as the SSE id because (a) `batch_started`/`batch_finished` events
  * have no `request_id`, and (b) sharing the id with the staging row would
  * let EventSource's `Last-Event-ID` reconnect semantics confuse the client.
@@ -92,13 +92,13 @@ export function registerStagedWritesStreamRoute(
   options: StagedWritesStreamOptions = {},
 ): void {
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
-  // Story 21.2: `/api/events` is the general name now that the stream also
+  // `/api/events` is the general name now that the stream also
   // carries `changed` events; the original path stays for compatibility.
   app.get('/api/events', (request: FastifyRequest, reply: FastifyReply) => streamHandler(request, reply));
   app.get('/api/staged-writes/stream', (request: FastifyRequest, reply: FastifyReply) => streamHandler(request, reply));
 
   async function streamHandler(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-    // AC1 + Open-Question #9: `reply.hijack()` must run BEFORE any await.
+    // Open-Question #9: `reply.hijack()` must run BEFORE any await.
     reply.hijack();
 
     const raw = reply.raw;
@@ -118,9 +118,9 @@ export function registerStagedWritesStreamRoute(
     let heartbeatTimer: NodeJS.Timeout | null = null;
     let unsubscribe: () => void = () => {};
 
-    // AC4 + AC6 — cleanup runs at most once: heartbeat-interval cleared,
+    // Cleanup runs at most once: heartbeat-interval cleared,
     // hub subscription dropped, writer removed from the registry, socket
-    // ended. Logged at info to match the AC19 close log shape.
+    // ended. Logged at info, in the stream's close log shape.
     const cleanup = (): void => {
       if (cleanedUp) return;
       cleanedUp = true;
@@ -154,7 +154,7 @@ export function registerStagedWritesStreamRoute(
     raw.on('close', cleanup);
     raw.on('error', cleanup);
 
-    // AC1 — SSE response headers. `x-request-id` mirrors what the
+    // SSE response headers. `x-request-id` mirrors what the
     // request-id plugin would have set on a normal reply.
     raw.writeHead(200, {
       'content-type': 'text/event-stream',
@@ -169,10 +169,10 @@ export function registerStagedWritesStreamRoute(
     // the response until the first body byte otherwise).
     if (typeof raw.flushHeaders === 'function') raw.flushHeaders();
 
-    // Track this writer + its cleanup for closeAllStreams() (AC5).
+    // Track this writer + its cleanup for closeAllStreams().
     activeStreams.set(raw, cleanup);
 
-    // AC7 — hub listener runs synchronously inside `publish()`. Listener
+    // Hub listener runs synchronously inside `publish()`. Listener
     // throws are isolated by the hub (per its JSDoc); we add a local
     // try/catch around `raw.write()` so a broken-pipe error tears down
     // this connection without affecting other subscribers.
@@ -199,8 +199,8 @@ export function registerStagedWritesStreamRoute(
       }
     });
 
-    // AC3 — periodic heartbeat. SSE comment lines start with `:` and are
-    // not delivered to the client's typed listeners (AC16). The interval
+    // Periodic heartbeat. SSE comment lines start with `:` and are
+    // not delivered to the client's typed listeners. The interval
     // is unref()'d so a stuck SSE connection never blocks the Node event
     // loop from exiting in a test that forgot to close.
     heartbeatTimer = setInterval(() => {
@@ -208,7 +208,7 @@ export function registerStagedWritesStreamRoute(
       try {
         raw.write(': heartbeat\n\n');
       } catch (err) {
-        // AC6 — heartbeat write failure tears down the connection.
+        // Heartbeat write failure tears down the connection.
         ctx.logger.debug(
           { err, request_id: requestId },
           'sse_heartbeat_write_failed; tearing down connection',
@@ -219,7 +219,7 @@ export function registerStagedWritesStreamRoute(
     // Unref so the interval doesn't keep Node's event loop alive on its own.
     if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 
-    // AC19 — open log.
+    // Open log.
     ctx.logger.info(
       {
         msg: 'sse_connected',

@@ -2,7 +2,7 @@ import type { DateValue } from './types';
 import { extractYear } from './extract-year';
 
 /**
- * Story 12.1 P2 (review) — shared age helper used by both
+ * Shared age helper used by both
  * `EnrichedIdentityHeader` and `OverviewTab`.
  *
  * Accepts the born and (optional) died `DateValue`s, falling back to
@@ -90,7 +90,7 @@ function parseAgeBoundary(dv: DateValue | null | undefined): AgeBoundary | null 
     const day = iso[3] ? Number.parseInt(iso[3], 10) : null;
     return { year, month, day };
   }
-  // Story 12.1 P-DATA1 (post-review): GEDCOM "DD Mon YYYY" prose
+  // GEDCOM "DD Mon YYYY" prose
   // dates ("13 Aug 1872") need parsing too — otherwise computeAge
   // falls back to year-only and skips the birthday-passed adjustment.
   const prose = /^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})/.exec(raw);

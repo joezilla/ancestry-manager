@@ -27,7 +27,7 @@ import { invalidatePersonQueries } from '../person-query-keys';
 import { ModalShell } from './ModalShell';
 
 /**
- * Story 12.7 AC1 — `<PhotoUploadModal>`: drag-drop or browse a portrait
+ * `<PhotoUploadModal>`: drag-drop or browse a portrait
  * photo, validate MIME + ≤25 MB client-side, optionally fire
  * `attach_portrait_to_person` after `upload_attachment`.
  *
@@ -41,13 +41,13 @@ import { ModalShell } from './ModalShell';
  *   1. `uploadAttachment(file)` → returns `{image_local_path}`.
  *   2. If primary checked: `attachPortraitToPerson({person_id, attachment_id: basename(image_local_path)})`.
  *      NOTE: `attachment_id` is the relative BASENAME, not the full path
- *      (Pitfall 1 in spec).
+ *      (a known pitfall).
  *   3. Invalidate `['person', id]` + `['staged-writes', 'by-target', id, 'proposed']`.
  *   4. Close.
  */
 
 const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
-// Review patch (MED-P13): restrict MIME accept to the set the server
+// Restrict MIME accept to the set the server
 // allows on apply (jpg/png/heic/tiff). Image/* was too permissive; webp,
 // gif, svg etc. would pass client validation but fail at apply time.
 const ALLOWED_PHOTO_MIME = /^image\/(jpeg|png|heic|heif|tiff)$/i;
@@ -79,14 +79,14 @@ export function PhotoUploadModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
-  // Review patch (HIGH-P5): idempotency tracking. Persist uploaded
+  // Idempotency tracking. Persist uploaded
   // imagePath + per-op success across retries so a partial-failure
   // retry doesn't re-upload or re-attach.
   const stagedOpsRef = useRef<Set<string>>(new Set());
   const imagePathRef = useRef<string | null>(null);
-  // Story 26.4b — a blob upload has no path: keep the whole response for retries.
+  // A blob upload has no path: keep the whole response for retries.
   const uploadRef = useRef<UploadAttachmentResponse | null>(null);
-  // Review patch (MED-P12): FileReader cleanup guard.
+  // FileReader cleanup guard.
   const latestReadRef = useRef(0);
   useEffect(() => () => {
     latestReadRef.current = -1;
@@ -116,7 +116,7 @@ export function PhotoUploadModal({
   const handleFile = useCallback((next: File | undefined | null) => {
     if (!next) return;
     if (!ALLOWED_PHOTO_MIME.test(next.type)) {
-      // Review patch (MED-P18): clear previous file + preview on
+      // Clear previous file + preview on
       // validation failure so the user doesn't see stale-preview-plus-
       // error confusion when replacing a good file with a bad one.
       setFile(null);
@@ -157,10 +157,10 @@ export function PhotoUploadModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      // Review patch (HIGH-P5): persist imagePath across retries.
+      // Persist imagePath across retries.
       if (imagePathRef.current === null && !stagedOpsRef.current.has('upload')) {
         const uploadResult = await uploadAttachment(file, newRequestId());
-        // Story 13.3: prefer canonical `local_path` over the optional
+        // Prefer canonical `local_path` over the optional
         // back-compat `image_local_path` alias.
         uploadRef.current = uploadResult.data;
         imagePathRef.current = uploadResult.data.local_path ?? null;
@@ -168,7 +168,7 @@ export function PhotoUploadModal({
       }
       const up = uploadRef.current;
       if (up && isBlobUpload(up)) {
-        // Story 26.4b — a blob image has no file under attachments/img/ for the
+        // A blob image has no file under attachments/img/ for the
         // filename portrait: create its record and add it to the person — as the
         // portrait when "primary" is ticked (the server demotes the old portrait
         // and clears an older filename one), else to the gallery ("Save to
@@ -199,7 +199,7 @@ export function PhotoUploadModal({
       } else if (primary && !stagedOpsRef.current.has('attach')) {
         const imagePath = imagePathRef.current!;
         const attachmentId = imagePath.split('/').pop() ?? imagePath;
-        // Story 12.7 portrait-fix: direct_execute=true so the portrait
+        // Portrait-fix: direct_execute=true so the portrait
         // appears immediately on the page (no review-queue round-trip).
         await attachPortraitToPerson(
           {
@@ -362,7 +362,7 @@ export function PhotoUploadModal({
               <Button
                 size="small"
                 onClick={() => {
-                  // Review patch (LOW-P26): clear stale validation error
+                  // Clear stale validation error
                   // when user explicitly initiates a replace.
                   setValidationError(null);
                   inputRef.current?.click();

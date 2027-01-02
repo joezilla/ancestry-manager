@@ -1,7 +1,7 @@
 import { createTheme, type Theme, type ThemeOptions } from '@mui/material/styles';
 
 /**
- * Story 3.5.2 — Rootline ↔ MUI theme bridge.
+ * Rootline ↔ MUI theme bridge.
  *
  * Maps the Rootline design tokens (`design/colors_and_type.css`, loaded
  * globally in `main.tsx` via `import '@rootline/css'`) to MUI v9's theme
@@ -195,8 +195,8 @@ const LIGHT_OPTIONS: ThemeOptions = {
     },
     MuiDialog: {
       styleOverrides: {
-        // Rootline 2.0, Story 32.5: 16px from the screen edge on phones (docs/ui/ui-rules.md §4).
-        // Review 29.2: not for a full-screen dialog (ui-rules §4.4), which the margin used to shrink.
+        // Rootline 2.0: 16px from the screen edge on phones (docs/ui/ui-rules.md §4).
+        // Not for a full-screen dialog (ui-rules §4.4), which the margin used to shrink.
         paper: ({ ownerState }) =>
           ownerState.fullScreen
             ? { borderRadius: 0, boxShadow: 'none' }

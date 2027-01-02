@@ -1,5 +1,5 @@
 /**
- * Story 18.3 — Saved tree views CRUD. HTTP-only (not an MCP tool); direct-execute.
+ * Saved tree views CRUD. HTTP-only (not an MCP tool); direct-execute.
  *
  *   GET    /api/saved_views          -> { rows: SavedViewDoc[] }   newest first
  *   POST   /api/saved_views          -> 201 { saved_view, commit_sha, replayed }
@@ -97,7 +97,7 @@ export function registerSavedViewsRoutes(app: FastifyInstance, ctx: ServerContex
 }
 
 function internal(request: FastifyRequest, reply: FastifyReply, ctx: ServerContext, op: string, err: unknown): void {
-  if (sendBusyIfBusy(request, reply, err)) return; // Story 25.2 review
+  if (sendBusyIfBusy(request, reply, err)) return;
   const raw = err instanceof Error ? err.message : 'internal error';
   request.log.error({ msg: `${op}_failed`, request_id: request.requestId, err }, `${op}_failed`);
   sendProblem(

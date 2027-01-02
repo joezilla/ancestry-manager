@@ -7,7 +7,7 @@ import { verifyBlob, type AttachmentInfo, type BlobAuditReport, type UsedBy } fr
 import { formatBytes } from './format';
 
 /**
- * Story 32.7 — one card per file that needs attention: the file by name, the
+ * One card per file that needs attention: the file by name, the
  * records that use it by name, the problem in plain words, and the fixes.
  */
 export type Problem =

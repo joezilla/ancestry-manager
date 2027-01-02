@@ -4,7 +4,7 @@ import type { OperationRegistry } from '../operations/registry.js';
 import { registerWriteRoute } from './write-route-helper.js';
 
 /**
- * Story 2.6 — Updates a Person Conclusion's `reasoning` field. The first
+ * Updates a Person Conclusion's `reasoning` field. The first
  * write path through the SPA. The operation goes through the standard
  * `registerWriteRoute` pipeline; the SPA sends "human-shaped" agent
  * provenance headers (`x-ai-model: human-ui`) — see the operation file's

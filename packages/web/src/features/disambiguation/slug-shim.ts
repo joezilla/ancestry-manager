@@ -1,5 +1,5 @@
 /**
- * Story 5.3 — Web-side shim for `slugifyDisplayName`.
+ * Web-side shim for `slugifyDisplayName`.
  *
  * The architecture rule (project-context.md) is that the `web` package has
  * NO runtime dep on `@ancestry-manager/core`. The disambiguation surface

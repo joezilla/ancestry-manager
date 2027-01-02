@@ -30,21 +30,21 @@ export interface UpdateConclusionArgs {
   /** Optional new reasoning text. At least one of `reasoning` / `preferred` must be supplied. */
   reasoning?: string;
   /**
-   * Story 12.5 AC12 — optional preferred toggle. When `true`, atomically
+   * Optional preferred toggle. When `true`, atomically
    * demotes sibling conclusions on the same `fact` to `preferred: false`
-   * in the same write (mirrors Story 12.4's `create_conclusion` atomic-flip).
+   * in the same write (mirrors the `create_conclusion` atomic-flip).
    * When `false`, just patches this conclusion's preferred field.
    */
   preferred?: boolean;
   /**
-   * Story 21.5 — shallow merge into the conclusion's object value: each key
+   * Shallow merge into the conclusion's object value: each key
    * is set; a key set to null is removed. The value must be an object (or
    * absent). e.g. { "description": "…", "title": "Bank founder" }.
    */
   value_patch?: Record<string, unknown>;
-  /** Story 21.5 — media on this fact (AT- ids); replaces the list, [] clears it. */
+  /** Media on this fact (AT- ids); replaces the list, [] clears it. */
   attachment_ids?: string[];
-  /** Story 21.5 — the evidence citations; replaces the list. */
+  /** The evidence citations; replaces the list. */
   evidence_refs?: string[];
 }
 
@@ -56,7 +56,7 @@ export interface UpdateConclusionPayload {
   value_patch?: Record<string, unknown>;
   attachment_ids?: string[];
   evidence_refs?: string[];
-  /** The provenance of the proposer (Story 2.6 sends "human-shaped" agent provenance). */
+  /** The provenance of the proposer (sends "human-shaped" agent provenance). */
   proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   proposed_at: string;
 }
@@ -94,13 +94,13 @@ const argsSchema: JsonSchemaFragment = {
 };
 
 /**
- * Story 2.6 — the FIRST write path through the SPA. Updates a Person
+ * The FIRST write path through the SPA. Updates a Person
  * Conclusion's `reasoning` field. Per FR60 (no silent autocorrect): writes
  * through `core/withTransaction`, stages by default, requires explicit
  * approve via `approve_staged_write`.
  *
- * Story 12.5 AC12 — extended to support an optional `preferred` toggle
- * with atomic-flip semantics. The edit page (Story 12.5) uses this to
+ * Extended to support an optional `preferred` toggle
+ * with atomic-flip semantics. The edit page uses this to
  * mark a sibling conclusion as preferred without going through the
  * create-then-demote-old workflow. At least one of `reasoning` /
  * `preferred` must be supplied per request.
@@ -126,7 +126,7 @@ export const updateConclusionOperation: OperationDefinition<
       return validationProblem(requestId, 'update_conclusion: args must be an object');
     }
     const v = input as Record<string, unknown>;
-    // Story 2.6 review patch P14: reject extra properties (matches the
+    // Reject extra properties (matches the
     // declared `argsSchema.additionalProperties: false`).
     const ALLOWED_KEYS = new Set([
       'entity_id',
@@ -157,7 +157,7 @@ export const updateConclusionOperation: OperationDefinition<
         'update_conclusion: conclusion_id must match CO-<ULID>',
       );
     }
-    // Story 12.5 AC12: at least one of reasoning / preferred must be supplied.
+    // At least one of reasoning / preferred must be supplied.
     const hasReasoning = v.reasoning !== undefined;
     const hasPreferred = v.preferred !== undefined;
     if (
@@ -218,7 +218,7 @@ export const updateConclusionOperation: OperationDefinition<
     if (evidence_refs && !Array.isArray(evidence_refs)) return evidence_refs;
     let reasoning: string | undefined;
     if (hasReasoning) {
-      // Story 2.6 review patch P13: reject whitespace-only reasoning when supplied.
+      // Reject whitespace-only reasoning when supplied.
       if (typeof v.reasoning !== 'string' || v.reasoning.trim().length === 0) {
         return validationProblem(
           requestId,
@@ -311,13 +311,13 @@ export const updateConclusionOperation: OperationDefinition<
     }
     const target = conclusions[idx]!;
     const now = ctx.now();
-    // Story 12.5 AC12 — atomic preferred-flip. When the patch sets
+    // Atomic preferred-flip. When the patch sets
     // preferred:true, demote every sibling conclusion on the same fact
-    // that is currently preferred. Mirrors Story 12.4 create-conclusion's
+    // that is currently preferred. Mirrors create-conclusion's
     // logic at create-conclusion.ts:303-309.
     let updatedConclusions = conclusions.map((c, i) => {
       if (i === idx) {
-        // Story 2.6 review patch P7: bump the Conclusion's own updated/updated_by
+        // Bump the Conclusion's own updated/updated_by
         // so the per-Conclusion audit trail reflects this edit. Conclusion
         // schema lists these as required; without the bump, schema validation
         // could reject the apply step on schema-strict data.
@@ -350,7 +350,7 @@ export const updateConclusionOperation: OperationDefinition<
     });
     if (payload.preferred === true) {
       const targetFact = target.fact;
-      // Review patch (Edge H7) — guard against legacy data that has
+      // Guard against legacy data that has
       // conclusions without a `fact` field. The schema requires fact,
       // but apply-time defense ensures we never silently demote
       // unrelated fact-less siblings when targetFact is undefined.

@@ -9,9 +9,9 @@ import { type ApiResult, type RequestId } from '../../api';
 import { invalidateArtifactQueries } from './artifact-query-keys';
 
 /**
- * Story 4.1 — mutation hook for staging an Artifact metadata write.
+ * Mutation hook for staging an Artifact metadata write.
  *
- * Pattern mirrors `useUpdateSourceMetadata` (Story 3.4): partial-frontmatter
+ * Partial-frontmatter
  * REPLACE-semantics, staged-write per FR60, narrow invalidation.
  */
 export function useUpdateArtifactMetadata(): UseMutationResult<

@@ -1,5 +1,5 @@
 /**
- * Story 8.1 AC3 — sanitize an FTS5 snippet for `dangerouslySetInnerHTML`.
+ * Sanitize an FTS5 snippet for `dangerouslySetInnerHTML`.
  *
  * FTS5's `snippet()` SQL function inserts literal `<mark>` / `</mark>` tags
  * around matches. The body text fed to FTS5, however, comes from user-

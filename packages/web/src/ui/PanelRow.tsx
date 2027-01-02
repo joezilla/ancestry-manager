@@ -5,7 +5,7 @@ import { IdCopy } from './IdCopy';
 import { Link } from './Link';
 
 /**
- * Story 35.13 — the library column's rows (Rootline design system,
+ * The library column's rows (Rootline design system,
  * LibraryPanel): at least 56 px tall, a 40 px tile, the name and a count line;
  * the selected row in the accent with `aria-current="page"`. Used by Albums,
  * Sources and History.
@@ -38,7 +38,7 @@ export function PanelRow({
   drag?: { onDragStart: (e: DragEvent) => void; onDragEnd: () => void } | undefined;
   dropping?: boolean | undefined;
   dropProps?: object | undefined;
-  /** Story 35.13 — the record's id behind a copy icon at the right, outside the link (ui-rules §3.2). */
+  /** The record's id behind a copy icon at the right, outside the link (ui-rules §3.2). */
   idCopy?: string | undefined;
 }) {
   const row = (
@@ -84,7 +84,7 @@ export function PanelRow({
   return (
     <Box sx={{ position: 'relative', '& > a': { pr: 5.5 } }}>
       {row}
-      {/* Review 35.13 — ui-rules §4.5: a 40 px touch target below md (32 px above, as everywhere). */}
+      {/* ui-rules §4.5: a 40 px touch target below md (32 px above, as everywhere). */}
       <Box sx={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', '& .id-copy': { width: { xs: '40px !important', md: '32px !important' }, height: { xs: '40px !important', md: '32px !important' } } }}>
         <IdCopy id={idCopy} />
       </Box>

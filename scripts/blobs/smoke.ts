@@ -1,5 +1,5 @@
 /**
- * Story 26.2 — `blobs:smoke`: an owner-run check of the configured S3/R2 bucket.
+ * `blobs:smoke`: an owner-run check of the configured S3/R2 bucket.
  *
  *   pnpm --filter @ancestry-manager/scripts blobs:smoke
  *
@@ -8,7 +8,7 @@
  * back (whole and a byte range), checks a signed URL, then deletes it.
  * Never run automatically. Prints no secrets.
  *
- * Story 26.5: it also reports (never fails on) whether the bucket's CORS rule
+ * It also reports (never fails on) whether the bucket's CORS rule
  * lets the web app's PDF viewer read signed URLs with Range from an origin
  * (`ANCESTRY_SMOKE_ORIGIN`, default http://localhost:5173). See "R2 CORS" in
  * docs/operating/blob-store.md.
@@ -26,7 +26,7 @@ async function readAll(r: Readable): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-/** Story 26.5 — does a browser at `origin` get the signed URL's bytes and range headers? Informational only. */
+/** Does a browser at `origin` get the signed URL's bytes and range headers? Informational only. */
 async function corsProbe(url: string, origin: string): Promise<Record<string, string>> {
   try {
     const res = await fetch(url, { headers: { origin, range: 'bytes=0-9' } });

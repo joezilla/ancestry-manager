@@ -9,7 +9,7 @@ import {
 } from './review-queue-filter';
 
 /**
- * Story 35.13 — the review queue's filter and page, read from the URL and
+ * The review queue's filter and page, read from the URL and
  * written back to it (ui-rules §2.6: URL state only through useUrlState).
  * Filter tweaks and paging replace the history entry (they don't fill the
  * Back stack); Back and Forward across real navigations rewind the filter
@@ -43,11 +43,11 @@ const FILTER_KEYS = KEYS.filter((k) => k !== 'page');
 
 export function useReviewQueueFilter(): ReviewQueueFilterState {
   const { params, set } = useUrlParams();
-  // Review 35.13 — keyed on the filter keys only, so paging or another parameter keeps the same filter object.
+  // Keyed on the filter keys only, so paging or another parameter keeps the same filter object.
   const key = FILTER_KEYS.map((k) => `${k}=${params.get(k) ?? ''}`).join('&');
   const filter = useMemo(() => parseFilterFromSearchParams(params), [key]);
   const page = parsePageFromSearchParams(params);
-  // Review 35.13 — as the old store did: values that parse to defaults (bogus, empty, page=1) leave the
+  // As the old store did: values that parse to defaults (bogus, empty, page=1) leave the
   // URL once (replace), so a copied link carries what the screen shows.
   const normalized = serializeFilterToSearchParams(filter, page);
   const stray = KEYS.filter((k) => params.get(k) !== normalized.get(k));

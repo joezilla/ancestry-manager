@@ -1,7 +1,7 @@
 import type { RegionRectangle } from '../person/types';
 
 /**
- * Story 3.2 — coordinate-system bridge between Annotorious (pixel coords on
+ * Coordinate-system bridge between Annotorious (pixel coords on
  * the image's natural dimensions) and our schema (normalized 0..1).
  *
  * Annotorious operates in image-pixel space; the schema persists normalized
@@ -30,7 +30,7 @@ export const MIN_REGION_PIXEL_DIMENSION = 4;
 /**
  * Convert a pixel-space rectangle to a normalized-0..1 RegionRectangle shape.
  *
- * Story 3.2 review P1: handles the corner cases that the original clamp
+ * Handles the corner cases that the original clamp
  * stumbled on. Coordinates may arrive negative (leftward drag), past the
  * image edge (overshoot), or zero-width (accidental click). The strategy:
  *

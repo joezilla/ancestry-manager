@@ -1,7 +1,7 @@
 import { lazy, type ComponentType } from 'react';
 
 /**
- * Story 35.14 review — a screen's code that fails to load.
+ * A screen's code that fails to load.
  *
  * Chunk names carry a content hash and a rebuild (a new Docker image, a `main`
  * rebuild, run.sh's watch build) empties `dist/`. A tab opened before it still

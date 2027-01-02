@@ -20,7 +20,7 @@ import type {
 import { PersonPicker } from './PersonPicker';
 
 /**
- * Story 4.3 — single-record editor for `acquisition_records[]`. Used for
+ * Single-record editor for `acquisition_records[]`. Used for
  * both add and edit modes. Optional `custody_chain_link` references one of
  * the artifact's existing `custody_chain[]` entry ids.
  */

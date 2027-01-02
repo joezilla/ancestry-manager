@@ -20,7 +20,7 @@ interface Props {
 }
 
 /**
- * Story 8.2 — "Save as Smart Group" dialog rendered on `/search` results.
+ * "Save as Smart Group" dialog rendered on `/search` results.
  *
  * Pre-fills the active search query into `query.text`. On Save: creates the
  * SG, invalidates the sidebar/list queries, and navigates to the new SG's
@@ -44,7 +44,7 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
       },
       {
         onSuccess: (result) => {
-          // P6 review patch: emit toast through the global store so it
+          // Emit toast through the global store so it
           // survives the navigate-away that follows immediately.
           pushToast('Smart Group saved.');
           onClose();

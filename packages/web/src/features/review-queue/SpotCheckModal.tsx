@@ -29,7 +29,7 @@ const SAMPLE_SIZE = 30;
 const FETCH_LIMIT = 500;
 
 /**
- * Story 7.5 — informational spot-check modal (AC6).
+ * Informational spot-check modal.
  *
  * Samples up to 30 rows from the CURRENT FILTER (not the selection). Marks
  * are per-row local state; closing discards. The parent decides what to do

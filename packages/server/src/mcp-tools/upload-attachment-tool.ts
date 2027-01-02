@@ -6,7 +6,7 @@ import { storeUploadedFile, type UploadAttachmentResult } from '../routes/upload
 import { MCP_UPLOAD_MAX_BYTES } from './limits.js';
 
 /**
- * Story 20.4 — `upload_attachment` as an MCP tool.
+ * `upload_attachment` as an MCP tool.
  *
  * An AI peer on a remote MCP connection (Claude Desktop, claude.ai) cannot
  * make the multipart `POST /api/upload_attachment` side-channel request, so

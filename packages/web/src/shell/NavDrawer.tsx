@@ -7,7 +7,7 @@ import { BranchSwitcher } from './BranchSwitcher';
 import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 
 /**
- * Rootline 2.0, Story 32.2 — the menu drawer on narrow screens (below `md`,
+ * Rootline 2.0 — the menu drawer on narrow screens (below `md`,
  * docs/ui/ui-rules.md §1.4): the branch, every section with its pages, and
  * the header actions that no longer fit. Each destination appears once.
  */

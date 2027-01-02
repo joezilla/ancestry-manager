@@ -20,7 +20,7 @@ interface Props {
 }
 
 /**
- * Story 8.2 — edit dialog. Patches name / description / query.text. Save is
+ * Edit dialog. Patches name / description / query.text. Save is
  * disabled until at least one field differs from the loaded detail (`isDirty`).
  */
 export function EditSmartGroupDialog({ open, detail, onClose }: Props) {

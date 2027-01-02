@@ -3,9 +3,9 @@ import { git, gitAdd, gitStatus, resyncStagedWriteRows, withRepoWriteLock, type 
 import { identityConfigArgs } from '@ancestry-manager/core';
 
 /**
- * Story 7.2 — startup-recovery for orphaned uncommitted staging files.
+ * Startup-recovery for orphaned uncommitted staging files.
  *
- * When the chunked-commit path (Story 7.2) defers a git commit and the
+ * When the chunked-commit path defers a git commit and the
  * server crashes (or is killed) before the flush fires, the staging
  * files exist on disk + are indexed in `staged_writes`, but they are NOT
  * git-committed. The working tree has uncommitted `staging/` files.
@@ -26,7 +26,7 @@ export interface RecoveryResult {
   /** The recovery commit SHA, or `null` if no files needed committing. */
   recoveryCommit: string | null;
   /**
-   * Story 26.9 review — committed staging files found deleted but not
+   * Committed staging files found deleted but not
    * committed (a decision interrupted between its index update and its
    * commit), restored from HEAD: the proposal is open again.
    */
@@ -35,14 +35,14 @@ export interface RecoveryResult {
 
 export interface RecoveryOptions {
   dataRepoRoot: string;
-  /** Story 26.9 review — when given, restored proposals' rows are resynced. */
+  /** When given, restored proposals' rows are resynced. */
   index?: IndexDatabase;
   logger: Logger;
   identity?: { name: string; email: string };
 }
 
 export function recoverOrphanStagingFiles(opts: RecoveryOptions): Promise<RecoveryResult> {
-  // Story 25.2: startup recovery takes the repo write lock like every writer.
+  // Startup recovery takes the repo write lock like every writer.
   return withRepoWriteLock(opts.dataRepoRoot, 'recovery', () => recoverLocked(opts));
 }
 
@@ -62,7 +62,7 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
     return { uncommittedFiles: 0, recoveryCommit: null };
   }
 
-  // Story 26.9 review: a decision deletes its staging file and commits the
+  // A decision deletes its staging file and commits the
   // deletion. A deletion still uncommitted at startup means the decision was
   // interrupted (crash between the index update and the commit): restore
   // the file from HEAD and resync its row, so the proposal is open again.
@@ -81,7 +81,7 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
     }
   }
 
-  // P5 review patch: filter on status codes to only accept additions
+  // Filter on status codes to only accept additions
   // and modifications under `staging/`. Reject `D` (deletion), `R`
   // (rename — the target side flows through the porcelain v1 stream
   // ambiguously). Accept `??` (untracked — the chunked-commit path's
@@ -106,11 +106,11 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
   try {
     await gitAdd(opts.dataRepoRoot, stagingFiles);
     const message = `stage(recovery): ${stagingFiles.length} orphan file${stagingFiles.length === 1 ? '' : 's'} committed on startup\n\nfiles: ${stagingFiles.length}\nrecovery: server-startup`;
-    // Startup: the configured identity, no token (27.4 review: shared helper).
+    // Startup: the configured identity, no token (shared helper).
     const args = [...identityConfigArgs(opts.identity), 'commit', '-m', message];
     args.push('--', ...stagingFiles);
     await git(opts.dataRepoRoot, args);
-    // P6 review patch: trim trailing newline from rev-parse output.
+    // Trim trailing newline from rev-parse output.
     const sha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
     opts.logger.info(
       {

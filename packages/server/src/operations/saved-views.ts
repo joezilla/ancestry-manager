@@ -1,5 +1,5 @@
 /**
- * Story 18.3 — Saved tree views (TREE_VIEW_V4_SPEC §3, §7, §8 "Storage").
+ * Saved tree views (TREE_VIEW_V4_SPEC §3, §7, §8 "Storage").
  *
  * A saved view is a `saved_view` entity (`TV-<ULID>`) in the data repo's
  * `saved-views/` directory, committed to git like every other record:

@@ -2,14 +2,14 @@ import type { Conclusion } from './types';
 import { extractYear } from './extract-year';
 
 /**
- * Story 12.2 — LifeArc bucketing.
+ * LifeArc bucketing.
  *
  * Splits a Person's lifespan into 5-year buckets and aggregates surety
  * + count statistics per bucket. The LifeArcV2 SVG renders one
  * `<rect>` per bucket; opacity is derived from `suretyAvg` per the
  * design's surety-saturation wash formula.
  *
- * Per AC2: empty buckets get opacity 0 (NOT 0.08) so they're
+ * Empty buckets get opacity 0 (NOT 0.08) so they're
  * distinguishable from buckets with only negligible-surety facts. The
  * caller (LifeArcV2) applies `0.08 + 0.7 * (suretyAvg / 5)` ONLY when
  * `factCount > 0`.
@@ -51,12 +51,12 @@ export interface LifeArcSpan {
  * (which handles the GEDCOM `{date}` shape, the structured DateValue
  * precisions, and bare strings via prose fallback).
  *
- * Story 12.2 P7 (review): for between-precision with only one parseable
+ * For between-precision with only one parseable
  * bound (e.g. `to: ''` or `to: 'spring'`), return null rather than
  * silently falling back to extractYear's from-year — the spec contract
  * is "midpoint or skip", not "midpoint or arbitrary".
  *
- * Story 12.2 P1 (review): exported so LifeArcV2's event-dot positioning
+ * Exported so LifeArcV2's event-dot positioning
  * uses the same year-per-conclusion contract as the buckets.
  */
 export function bucketYear(c: Conclusion): number | null {

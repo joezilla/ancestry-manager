@@ -50,7 +50,7 @@ import { BranchGoneAlert } from '../../ui/merge-parts';
 import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, UpdateFromMainDialog } from './HistoryDialogs';
 
 /**
- * Story 29.2 — Branches and snapshots, in the Sources and Albums layout (the
+ * Branches and snapshots, in the Sources and Albums layout (the
  * approved mockup): a hideable History column on the left (main, all
  * snapshots, your branches, your snapshots) and on the right all snapshots by
  * year, one snapshot (what changed on main since, View it read only), or one
@@ -58,8 +58,8 @@ import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, U
  * from the title and the main action as a button at the bottom right.
  *
  * URL: /history (all snapshots), ?snapshot=<slug>, ?branch_name=<name>,
- * ?abandoned=<tag> (Story 29.8: an abandoned hypothesis) (push; the viewed
- * branch stays the `branch` parameter, ui-rules §2.1). Story 29.8: hypotheses
+ * ?abandoned=<tag> (an abandoned hypothesis) (push; the viewed
+ * branch stays the `branch` parameter, ui-rules §2.1). Hypotheses
  * (`hypo/…`) have their own group, open and abandoned.
  * The screen reads main's refs, so it shows the same on any viewed branch.
  */
@@ -69,16 +69,16 @@ export const HISTORY_PANEL_WIDTH = 280;
 
 type View = { kind: 'all' } | { kind: 'snapshot'; slug: string } | { kind: 'branch'; name: string } | { kind: 'abandoned'; tag: string };
 
-/** Review 29.8 — a discard's reasoning, as the server takes it. */
+/** A discard's reasoning, as the server takes it. */
 const REASON_MAX = 2000;
 
-/** Story 29.8 — how many abandoned hypotheses the panel lists. */
+/** How many abandoned hypotheses the panel lists. */
 const ABANDONED_SHOWN = 20;
 
 /**
  * "by you", "by Claude": who took it, in words; null when nobody is recorded
  * (a tag made by hand). An agent is never "you": in local mode its
- * `created_by` is `owner`, so it reads "by an agent" (review 29.2).
+ * `created_by` is `owner`, so it reads "by an agent".
  */
 function byLine(s: SnapshotInfo, me: string | null): string | null {
   if (s.provenance_kind === 'agent') return s.created_by && s.created_by !== 'owner' ? `by ${s.created_by}` : 'by an agent';
@@ -96,13 +96,13 @@ const branchLine = (b: BranchInfo) =>
     : (b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'} of its own` : 'No changes of its own') + (b.behind ? ` · main has ${b.behind} newer` : '');
 
 /**
- * Story 29.5 (ADR-P6 decision 7) — Discard is offered with approve, or with
- * write on your own branch (review 29.5: "your own" as the server decided it).
+ * ADR-P6 decision 7: Discard is offered with approve, or with
+ * write on your own branch ("your own" as the server decided it).
  * No web role has write without approve today; tokens and later roles may.
  */
 export function mayDiscardBranch(b: BranchInfo, me: string | null, can: { approve: boolean; write: boolean; owner?: boolean }): boolean {
   if (b.name === MAIN_BRANCH) return false;
-  // Story 29.9 — a workspace: its person or the owner (approve is not enough).
+  // A workspace: its person or the owner (approve is not enough).
   if (isWorkspace(b)) return !!can.owner || (can.write && isYours(b, me));
   return can.approve || (can.write && isYours(b, me));
 }
@@ -119,20 +119,20 @@ export function HistoryPage() {
   const wide = useMediaQuery(theme.breakpoints.up('sm'));
   const url = useUrlParams();
   const qc = useQueryClient();
-  // Review 29.2 — main-only actions: the role decides, not the viewed branch (they work while a snapshot is viewed).
+  // Main-only actions: the role decides, not the viewed branch (they work while a snapshot is viewed).
   const canWrite = useCanOnMain('write');
   const me = useSession((s) => s.user?.username ?? null);
   const { list: snapshots, error: snapshotsError } = useSnapshotsResult();
   const branchesQ = useQuery({ queryKey: branchesKey, queryFn: ({ signal }) => getBranches({ signal }), retry: false, staleTime: 30_000 });
   const branches = branchesQ.data?.data?.branches ?? [];
-  // Story 29.8 — abandoned hypotheses (discarded hypo/ tips) and why.
+  // Abandoned hypotheses (discarded hypo/ tips) and why.
   const abandonedQ = useQuery({ queryKey: discardedKey('hypo'), queryFn: ({ signal }) => getDiscardedBranches({ kind: 'hypo', limit: 200 }, { signal }), retry: false, staleTime: 30_000 });
   const abandoned = abandonedQ.data?.data?.discarded ?? [];
   const hypotheses = branches.filter((b) => b.name !== MAIN_BRANCH && isHypothesis(b));
   const workspaces = branches.filter((b) => b.name !== MAIN_BRANCH && !isHypothesis(b) && isWorkspace(b));
   const viewed = useViewedBranch();
   const goTo = useGoToBranch();
-  // Review 29.2 — a new snapshot is of what the tab views: a branch, else main (never of a snapshot).
+  // A new snapshot is of what the tab views: a branch, else main (never of a snapshot).
   const snapshotAt = viewed !== MAIN_BRANCH && !isSnapshotName(viewed) ? viewed : null;
 
   const snapParam = url.get('snapshot');
@@ -146,7 +146,7 @@ export function HistoryPage() {
         ? { kind: 'abandoned', tag: abandonedParam }
         : { kind: 'all' };
   const listedAbandoned = view.kind === 'abandoned' ? abandoned.find((x) => x.tag === view.tag) : undefined;
-  // Review 29.8 — a deep link to a tag older than the list: read that one tag.
+  // A deep link to a tag older than the list: read that one tag.
   const abandonedTagQ = useQuery({
     queryKey: [...discardedKey('hypo'), 'tag', abandonedParam ?? ''],
     queryFn: ({ signal }) => getDiscardedBranches({ tag: abandonedParam ?? '' }, { signal }),
@@ -191,9 +191,9 @@ export function HistoryPage() {
             idCopy={branchTitle(b) !== b.name ? b.name : undefined}
           />
         ))}
-      {/* Review 35.9 — only once the list has loaded (an empty list while loading is not "no branches"). */}
+      {/* Only once the list has loaded (an empty list while loading is not "no branches"). */}
       {branchesQ.isSuccess && branches.length - hypotheses.length - workspaces.length <= 1 && <Empty>No other branches.</Empty>}
-      {/* Story 29.9 — people's workspaces, only when there is one (opened by the owner's setting, not from here). */}
+      {/* people's workspaces, only when there is one (opened by the owner's setting, not from here). */}
       {workspaces.length > 0 && <GroupHead title="Workspaces" addLabel={null} onAdd={() => undefined} testId="history-workspaces" />}
       {workspaces.map((b) => (
         <PanelRow
@@ -240,7 +240,7 @@ export function HistoryPage() {
           Show all {abandoned.length} abandoned
         </Button>
       )}
-      {/* Review 29.8 — no false "No hypotheses yet" while the abandoned list loads or after it failed. */}
+      {/* No false "No hypotheses yet" while the abandoned list loads or after it failed. */}
       {abandonedQ.isLoading && <Skeleton variant="rectangular" height={44} sx={{ mx: 1.25, borderRadius: 'var(--radius-md)' }} data-testid="history-abandoned-loading" />}
       {abandonedQ.isError && (
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, px: 1.25 }} data-testid="history-abandoned-error">
@@ -273,14 +273,14 @@ export function HistoryPage() {
 
   let content: ReactNode;
   if (!snapshots && snapshotsError != null && view.kind !== 'branch' && view.kind !== 'abandoned') {
-    // Review 29.2 — the list failed: say so (no endless skeleton, no false "No snapshots yet").
+    // The list failed: say so (no endless skeleton, no false "No snapshots yet").
     content = (
       <Box sx={{ p: 2.5 }} data-testid="history-snapshots-error">
         <ProblemDetailsDisplay error={snapshotsError} />
       </Box>
     );
   } else if (!snapshots && view.kind !== 'branch' && view.kind !== 'abandoned') {
-    // Review 35.9 — still loading, whatever the branch list did (no false "No snapshots yet").
+    // Still loading, whatever the branch list did (no false "No snapshots yet").
     content = <Skeleton variant="rectangular" height={320} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} />;
   } else if (view.kind === 'snapshot') {
     const list = snapshots ?? [];
@@ -314,7 +314,7 @@ export function HistoryPage() {
       );
   } else if (view.kind === 'branch') {
     const listed = branches.find((x) => x.name === view.name);
-    // Story 35.13 — a branch that left the list (discarded or merged elsewhere) while its merge or
+    // A branch that left the list (discarded or merged elsewhere) while its merge or
     // update dialog is open keeps its page, so the dialog stays and says so; closing it shows "not found".
     const b = listed ?? (heldBranch?.name === view.name ? heldBranch : undefined);
     content = !b ? (
@@ -330,11 +330,11 @@ export function HistoryPage() {
         onBack={() => open({})}
         onView={() => goTo(b.name, '/people')}
         onDiscarded={async (tag) => {
-          // Story 29.8 — an abandoned hypothesis opens its page (why it was ruled out).
+          // An abandoned hypothesis opens its page (why it was ruled out).
           const hypo = isHypothesis(b);
           if (hypo) useToastStore.getState().push(`Hypothesis “${b.title || UNTITLED_HYPOTHESIS}” abandoned`);
           const target = hypo ? `/history?abandoned=${encodeURIComponent(tag)}` : '/history';
-          // Story 29.8 — the History screen reads main's refs: refresh main's cache too (this tab may be leaving the branch's).
+          // The History screen reads main's refs: refresh main's cache too (this tab may be leaving the branch's).
           await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
           if (viewed === b.name) goTo(MAIN_BRANCH, target);
           else open(hypo ? { abandoned: tag } : {});
@@ -342,7 +342,7 @@ export function HistoryPage() {
         }}
         onMerged={async (res) => {
           useToastStore.getState().push(isHypothesis(b) ? `“${b.title || UNTITLED_HYPOTHESIS}” promoted into main` : `“${branchTitle(b)}” merged into main`);
-          // Review 29.6 — main's records changed: every query of main's cache is out of date.
+          // main's records changed: every query of main's cache is out of date.
           await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey }), mainQueryClient.invalidateQueries()]);
           if (res.branch_deleted) {
             if (viewed === b.name) goTo(MAIN_BRANCH, '/history?branch_name=main');
@@ -403,7 +403,7 @@ export function HistoryPage() {
           onSubmit={async (title, reasoning) => {
             const res = await createSnapshot(title, reasoning, snapshotAt ?? undefined);
             await qc.invalidateQueries({ queryKey: snapshotsKey });
-            // Review 29.2 — a repeat keeps the first snapshot and its reason: say so.
+            // A repeat keeps the first snapshot and its reason: say so.
             useToastStore
               .getState()
               .push(res.data.status === 'exists' ? `“${res.data.title}” already keeps this point; its first reason was kept` : `Snapshot “${res.data.title}” taken`);
@@ -416,9 +416,9 @@ export function HistoryPage() {
           onClose={() => setMaking(null)}
           onSubmit={async (title, purpose) => {
             const res = await openHypothesis(title, purpose || undefined);
-            // Review 29.8 — main's cache too: the History screen and the switcher read main's refs.
+            // main's cache too: the History screen and the switcher read main's refs.
             await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
-            // Review 29.8 — the same hypothesis again: say so (its first purpose was kept).
+            // The same hypothesis again: say so (its first purpose was kept).
             if (res.data.status === 'exists') useToastStore.getState().push(`“${res.data.title}” is already open; its first purpose was kept`);
             // View the hypothesis on its page: edits go there, Compare a person is at hand.
             goTo(res.data.name, `/history?branch_name=${encodeURIComponent(res.data.name)}`);
@@ -672,11 +672,11 @@ function ChangeList({
   onCompare: (c: EntityChange, name: string) => void;
 }) {
   const first = useQuery({ queryKey, queryFn: ({ signal }) => load(undefined, signal), retry: false });
-  // Review 35.9 — a "Show more" request is aborted when the list unmounts or its first page changes.
+  // A "Show more" request is aborted when the list unmounts or its first page changes.
   const moreAbort = useRef<AbortController | null>(null);
-  // Review 29.2 — "Show more" pages belong to one first page: a refetch or another key starts over.
+  // "Show more" pages belong to one first page: a refetch or another key starts over.
   const stamp = `${JSON.stringify(queryKey)}@${first.dataUpdatedAt}`;
-  // Review 35.9 (AC6) — the cleanup runs on unmount and whenever the first page changes.
+  // The cleanup runs on unmount and whenever the first page changes.
   useEffect(() => () => moreAbort.current?.abort(), [stamp]);
   const [extra, setExtra] = useState<{ stamp: string; pages: (SnapshotChanges | BranchChanges)[] }>({ stamp: '', pages: [] });
   const [moreState, setMore] = useState<{ stamp: string; busy: boolean; error: unknown }>({ stamp: '', busy: false, error: null });
@@ -703,7 +703,7 @@ function ChangeList({
       {changes.length > 0 && (
         <Box sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface)', overflow: 'hidden' }} data-testid="history-changes">
           {changes.map((c, i) => {
-            // Review 35.9 (ui-rules §3.1, §3.2) — the name or a type label, never the bare ID; the ID behind IdCopy.
+            // ui-rules §3.1, §3.2: the name or a type label, never the bare ID; the ID behind IdCopy.
             const name = names[c.id] ?? c.name ?? unknownLabel(c.id);
             return (
               <Box key={c.id + i} sx={{ display: 'flex', alignItems: 'center', borderTop: i ? '1px solid var(--border-2)' : 0, '&:hover': { backgroundColor: 'var(--neutral-96)' } }}>
@@ -793,7 +793,7 @@ function SnapshotDetail({
       label: 'Copy name',
       icon: 'content_copy',
       testId: 'snapshot-copy-name',
-      // Review 29.2 — works over plain http too (copyText), says when the browser refused, and names the snapshot by title.
+      // Works over plain http too (copyText), says when the browser refused, and names the snapshot by title.
       run: () =>
         void copyText(s.name).then((ok) =>
           useToastStore.getState().push(ok ? `Copied the name of “${s.title}”` : `Could not copy; the name is ${s.name}`),
@@ -859,9 +859,9 @@ function BranchDetail({
   b: BranchInfo;
   me: string | null;
   viewing: boolean;
-  /** Story 35.13 — the branch left the list while a dialog was open (the page is held for it). */
+  /** The branch left the list while a dialog was open (the page is held for it). */
   gone?: boolean;
-  /** Story 35.13 — a merge, update or discard dialog opened or closed: hold the page while one is open. */
+  /** A merge, update or discard dialog opened or closed: hold the page while one is open. */
   onHoldChange?: (hold: boolean) => void;
   onBack: () => void;
   onView: () => void;
@@ -869,9 +869,9 @@ function BranchDetail({
   onMerged: (res: MergeResult) => Promise<void>;
 }) {
   const canApprove = useCanOnMain('approve');
-  // Story 29.8 — a hypothesis: promote and abandon in its words, compare a person.
+  // A hypothesis: promote and abandon in its words, compare a person.
   const hypo = isHypothesis(b);
-  // Story 29.9 — a workspace: its person's; review 29.9: only the owner merges it.
+  // A workspace: its person's; only the owner merges it.
   const work = !hypo && isWorkspace(b);
   const isOwner = useCanOnMain('users');
   const mayMerge = work ? canApprove && isOwner : mayMergeBranch(b.name, { approve: canApprove, owner: isOwner });
@@ -884,7 +884,7 @@ function BranchDetail({
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const holdRef = useRef(onHoldChange);
   holdRef.current = onHoldChange;
-  // Review 35.13 — the discard/abandon dialog too, so a typed reason isn't lost when the branch goes meanwhile.
+  // The discard/abandon dialog too, so a typed reason isn't lost when the branch goes meanwhile.
   const holding = merging || updating || discarding;
   useEffect(() => {
     holdRef.current?.(holding);
@@ -893,14 +893,14 @@ function BranchDetail({
     };
   }, [holding]);
   const isMain = b.name === MAIN_BRANCH;
-  // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
+  // Your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
   const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
-  // Story 29.6 — bring main's newer changes in: like a write on the branch (your own, else approve).
-  // Story 35.9 — through a dialog: the dry run first, conflicts settled field by field.
+  // Bring main's newer changes in: like a write on the branch (your own, else approve).
+  // Through a dialog: the dry run first, conflicts settled field by field.
   const onUpdated = async (res: UpdateResult) => {
     useToastStore.getState().push(res.status === 'up_to_date' ? 'The branch already has everything on main' : `Brought main’s changes into “${title}”`);
-    // What the branch changed is now measured from main's newer state. Review 35.9 (#8): the viewed
+    // What the branch changed is now measured from main's newer state. The viewed
     // branch's cache is refreshed in place as a whole (this page's lists included); any other is dropped.
     const lists = [mainQueryClient.invalidateQueries({ queryKey: branchesKey })];
     if (!viewing) lists.push(qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: ['branch-changes', b.name] }));
@@ -1015,7 +1015,7 @@ function BranchDetail({
           titleId="confirm-delete-title"
           maxWidth="xs"
           childrenAs="text"
-          // Review 29.8 — the server's limit, with a counter.
+          // The server's limit, with a counter.
           reason={{ required: true, label: hypo ? 'Why abandon it?' : 'Why?', maxLength: REASON_MAX, counter: true, minRows: 2, size: 'small', autoFocus: false, testId: 'branch-discard-reason' }}
           confirmDisabled={gone}
           after={gone && <BranchGoneAlert hypothesis={hypo} />}
@@ -1052,7 +1052,7 @@ function BranchDetail({
 }
 
 /**
- * Story 29.8 (AC10, AC13) — compare one person side by side: pick a person
+ * Compare one person side by side: pick a person
  * (searched in the viewed branch's index); the compare dialog opens at once
  * and the picker clears when it closes.
  */
@@ -1073,7 +1073,7 @@ function ComparePerson({ person, onPick, dialog, testId, intro }: { person: stri
 }
 
 /**
- * Story 29.8 (AC13) — an abandoned hypothesis: what was tried, why it was
+ * An abandoned hypothesis: what was tried, why it was
  * ruled out, who and when; a person compared between main and its last state
  * (the `discarded/…` tag). Read only.
  */
@@ -1082,7 +1082,7 @@ function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | n
   const [comparing, setComparing] = useState<string | null>(null);
   const title = d.title || UNTITLED_HYPOTHESIS;
   const by = d.discarded_by ? (d.discarded_by === me || (me === null && d.discarded_by === 'owner') ? 'by you' : `by ${d.discarded_by}`) : null;
-  // Review 29.8 — main keeps moving after the abandon: its side is "main now".
+  // Main keeps moving after the abandon: its side is "main now".
   const columns = { before: 'Main now', after: 'Hypothesis' };
   const compare = (id: string, onClose: () => void) => (
     <CompareDialog id={id} from={MAIN_BRANCH} to={d.tag} fromLabel="main now" toLabel={title} columns={columns} unchangedText="The same on main now and in this hypothesis." onClose={onClose} />
@@ -1116,7 +1116,7 @@ function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | n
         onPick={setPerson}
         dialog={person && compare(person, () => setPerson(null))}
       />
-      {/* Review 29.8 — what it changed, from where it left main to its last state: the records only it had can be compared too. */}
+      {/* What it changed, from where it left main to its last state: the records only it had can be compared too. */}
       <ChangeList
         heading="What this hypothesis changed"
         queryKey={['discarded-changes', d.tag]}
@@ -1130,7 +1130,7 @@ function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | n
 }
 
 /**
- * Story 29.6 (AC12) — main's page: the recent merges, each with who decided,
+ * main's page: the recent merges, each with who decided,
  * why, and its records; *Undo this entity's merge* per approved record and,
  * in the merge's ⋯ menu, *Revert this merge* (both with a reason).
  */
@@ -1155,7 +1155,7 @@ function MergesSection() {
         </Typography>
       )}
       {merges.map((m) => {
-        // Review 29.6 — only records the merge actually changed can be undone.
+        // Only records the merge actually changed can be undone.
         const approved = m.decisions.filter((d) => d.decision === 'approve' && !d.unchanged);
         const allUndone = approved.length > 0 && approved.every((d) => m.undone_ids.includes(d.id));
         const all = expanded.has(m.commit);
@@ -1222,7 +1222,7 @@ function MergesSection() {
           onConfirm={async (reason) => {
             await undoMerge(undo.m.commit, reason, undo.id);
             useToastStore.getState().push(undo.id ? 'The record is back as it was before the merge' : 'The merge was reverted');
-            // Review 29.6 — main's records changed: refresh main's cache, and the branches' behind counts.
+            // main's records changed: refresh main's cache, and the branches' behind counts.
             await Promise.all([qc.invalidateQueries({ queryKey: mergesKey }), qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries()]);
           }}
         >

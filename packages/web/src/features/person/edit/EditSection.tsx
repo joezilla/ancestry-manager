@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Icon } from '../../../ui';
 
 /**
- * Story 12.5 — section-card wrapper for the 4 edit sections (name forms,
+ * Section-card wrapper for the 4 edit sections (name forms,
  * sex, born, died).
  *
  * Per the design package's PersonProfileEdit.jsx EditSection component

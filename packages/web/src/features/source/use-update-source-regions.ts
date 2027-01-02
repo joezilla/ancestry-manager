@@ -9,14 +9,14 @@ import { type ApiResult, type RequestId } from '../../api';
 import { SOURCE_QUERY_KEYS } from './source-query-keys';
 
 /**
- * Story 3.2 — mutation hook for staging a regions write.
+ * Mutation hook for staging a regions write.
  *
  * Returns a TanStack mutation. The caller provides `request_id` per debounce
  * window (Top-10 Rule 8 idempotency); rapid Annotorious edits within the
  * same debounce window reuse it so the server's `processed_requests` dedupe
  * table coalesces retries.
  *
- * Story 3.2 review P13: staged-write invalidation is narrow — only
+ * Staged-write invalidation is narrow — only
  * `['source', id]` so the chip + region overlay refresh when the chip is
  * resolved. The list + recent-edits caches don't need to invalidate per-save
  * because the staged write doesn't change visible Source frontmatter (FR60);

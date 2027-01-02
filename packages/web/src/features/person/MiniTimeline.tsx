@@ -8,7 +8,7 @@ export interface MiniTimelineProps {
 }
 
 /**
- * Story 12.1 — Overview pillar. 30px-tall horizontal SVG sparkline
+ * Overview pillar. 30px-tall horizontal SVG sparkline
  * plotting one dot per dated Conclusion across the lifespan, plus a
  * "View all facts →" CTA jumping to the Facts tab.
  */

@@ -3,7 +3,7 @@ import { Markdown } from '../../ui';
 import { SmartGroupEmbed } from './SmartGroupEmbed';
 
 /**
- * Story 8.5 — entity body content with inline Smart Group embeds.
+ * Entity body content with inline Smart Group embeds.
  *
  * Parses the body into a sequence of text segments and `{{smart-group: <slug>}}`
  * embeds in a single regex pass. Text segments render as GitHub-flavored
@@ -15,13 +15,13 @@ import { SmartGroupEmbed } from './SmartGroupEmbed';
  *   - `{{ smart-group: living-reppots }}`
  *
  * Anything else (e.g. `{{smartgroup: ...}}`, `{{ smart_group: ... }}`) is NOT
- * a directive and renders as literal text. This matches AC #1 verbatim.
+ * a directive and renders as literal text.
  *
  * Invalid slug values inside an otherwise-well-formed directive (e.g.
- * `{{smart-group: BAD!}}`) render as an inline error Alert per AC #6.
+ * `{{smart-group: BAD!}}`) render as an inline error Alert.
  *
  * Multiple embeds in one body render INDEPENDENTLY — each `<SmartGroupEmbed>`
- * is its own React node with its own query state (AC #7).
+ * is its own React node with its own query state.
  */
 
 const DIRECTIVE_REGEX = /\{\{\s*smart-group\s*:\s*([^}]+?)\s*\}\}/g;
@@ -70,7 +70,7 @@ export function EntityBodyContent({ body }: EntityBodyContentProps) {
           return <SmartGroupEmbed key={idx} slug={segment.slug} />;
         }
         if (segment.kind === 'invalid-embed') {
-          // Story 8.5 review patch P3: bound DOM size — a directive value of
+          // Bound DOM size — a directive value of
           // thousands of characters would otherwise blow out layout. MUI
           // auto-escapes children safely, so this is a size cap, not a
           // security control.

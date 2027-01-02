@@ -19,15 +19,15 @@ export interface CreateSourceArgs {
   external_image_url?: string;
   image_local_path?: string;
   ancestry_source_id?: string;
-  /** Story 6.2 — EXIF block extracted server-side at inbox ingest time. */
+  /** EXIF block extracted server-side at inbox ingest time. */
   exif?: ExifPayload;
-  /** Story 6.3 — tags applied at create time (set by the bulk-tag flow). */
+  /** Tags applied at create time (set by the bulk-tag flow). */
   tags?: string[];
   /**
-   * Story 12.7 review patch — client-minted `S-<ULID>` for post-save
+   * Client-minted `S-<ULID>` for post-save
    * navigation + cross-op linkage (e.g., SourceUploadModal's chained
    * createEvidence references this id as `target_source_id`). When
-   * omitted, the server mints one. Matches Story 4.1's `artifact_id`
+   * omitted, the server mints one. Matches the `artifact_id`
    * pattern on createArtifact.
    */
   source_id?: string;
@@ -57,10 +57,10 @@ const argsSchema: JsonSchemaFragment = {
     image_local_path: { type: 'string', minLength: 1 },
     ancestry_source_id: { type: 'string', minLength: 1 },
     source_id: { type: 'string', pattern: '^S-[0-9A-HJKMNP-TV-Z]{26}$' },
-    // Story 6.2 — EXIF sub-object. additionalProperties: true mirrors
+    // EXIF sub-object. additionalProperties: true mirrors
     // source.schema.json's `exif:` sub-object for forward compatibility.
     exif: { type: 'object', additionalProperties: true },
-    // Story 6.3 — tags applied at create time. Validated for shape +
+    // Tags applied at create time. Validated for shape +
     // size at parseArgs; persisted to frontmatter on apply.
     tags: {
       type: 'array',
@@ -75,9 +75,9 @@ const TAG_MAX_LENGTH = 200;
 const TAGS_MAX_COUNT = 200;
 
 /**
- * Story 6.3 — shared tags-array validator used by both `create_source` and
+ * Shared tags-array validator used by both `create_source` and
  * `update_staged_payload`. Reject empty/oversized strings, control chars
- * (P1 lesson from Story 6.2 review — YAML injection surface), and duplicates.
+ * (a YAML injection surface), and duplicates.
  * Returns null on success, an error message string on failure.
  */
 export function validateTagsArray(input: unknown): string | null {
@@ -121,7 +121,7 @@ function validateExif(input: unknown): string | null {
     return 'exif must be an object';
   }
   const v = input as Record<string, unknown>;
-  // P4 review patch: reject prototype-pollution and reserved keys before
+  // Reject prototype-pollution and reserved keys before
   // anything else. `additionalProperties: true` would otherwise let these
   // through (Object.keys returns enumerable own keys, including __proto__
   // when explicitly set with `{ '__proto__': … }`).
@@ -130,7 +130,7 @@ function validateExif(input: unknown): string | null {
       return `exif must not contain reserved key '${k}'`;
     }
   }
-  // P3 + P7 review patches: cap total size by BYTES (not UTF-16 code units),
+  // Cap total size by BYTES (not UTF-16 code units),
   // and protect the validator against throwing getters / BigInt by wrapping
   // the serialize step in try/catch.
   let serialized: string;
@@ -142,7 +142,7 @@ function validateExif(input: unknown): string | null {
   if (Buffer.byteLength(serialized, 'utf8') > EXIF_MAX_JSON_BYTES) {
     return `exif JSON-serialized size exceeds ${EXIF_MAX_JSON_BYTES} bytes`;
   }
-  // P8 review patch: GPS coords must be paired-or-none. The server-side
+  // GPS coords must be paired-or-none. The server-side
   // extractor enforces this; the validator must too, or a malicious client
   // could persist a half-pair that the extractor would never produce.
   const hasLat = v.gps_latitude !== undefined;
@@ -157,7 +157,7 @@ function validateExif(input: unknown): string | null {
     ) {
       return 'exif.datetime_original must be an ISO 8601 UTC date-time';
     }
-    // P5 review patch: regex shape isn't enough — '2024-02-30T...' and
+    // Regex shape isn't enough — '2024-02-30T...' and
     // '2024-13-01T...' both pass it but aren't real dates. Round-trip
     // through Date.parse + .toISOString() to confirm. Strip fractional
     // seconds from the comparison since toISOString always emits .000.
@@ -200,7 +200,7 @@ function validateExif(input: unknown): string | null {
     if (typeof v.make !== 'string' || v.make.length === 0 || v.make.length > STRING_FIELD_MAX) {
       return `exif.make must be a non-empty string ≤${STRING_FIELD_MAX} chars`;
     }
-    // P1 review patch: reject control chars to prevent YAML-frontmatter
+    // Reject control chars to prevent YAML-frontmatter
     // injection / stored XSS.
     if (CONTROL_CHARS_PATTERN.test(v.make)) {
       return 'exif.make must not contain NUL or control characters';
@@ -215,7 +215,7 @@ function validateExif(input: unknown): string | null {
     }
   }
   if (v.iso_speed !== undefined) {
-    // P6 review patch: 0 is physically meaningless (ISO 0 = no sensitivity).
+    // 0 is physically meaningless (ISO 0 = no sensitivity).
     if (
       typeof v.iso_speed !== 'number' ||
       !Number.isInteger(v.iso_speed) ||
@@ -225,7 +225,7 @@ function validateExif(input: unknown): string | null {
     }
   }
   if (v.focal_length_mm !== undefined) {
-    // P6 review patch: 0 mm is a pinhole, not a real lens.
+    // 0 mm is a pinhole, not a real lens.
     if (
       typeof v.focal_length_mm !== 'number' ||
       !Number.isFinite(v.focal_length_mm) ||
@@ -323,7 +323,7 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       ...(args.ancestry_source_id !== undefined
         ? { ancestry_source_id: args.ancestry_source_id }
         : {}),
-      // P12 review patch: shallow-clone so a future caller-side mutation of
+      // Shallow-clone so a future caller-side mutation of
       // the args object can't alias the staged payload.
       ...(args.exif !== undefined ? { exif: { ...args.exif } } : {}),
       ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),

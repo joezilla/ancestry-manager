@@ -1,7 +1,7 @@
 import { apiGet, apiPatch, apiPost, type ApiResult } from './client';
 import { newRequestId } from './types';
 
-/** Story 22.1 — research to-dos (written directly, not staged). */
+/** Research to-dos (written directly, not staged). */
 export type TodoKind = 'missing' | 'inconsistent' | 'duplicate' | 'unsourced' | 'question' | 'other';
 export type TodoPriority = 'low' | 'normal' | 'high';
 export type TodoStatus = 'open' | 'done' | 'wontfix';

@@ -4,15 +4,15 @@ import { searchEntities, type SearchHit } from '../api/search';
 import { usePlaceHistoricalName } from '../features/person/use-place-historical-name';
 
 /**
- * Story 12.5 AC7 — `<PlaceEditor>`: searchable combobox for selecting a
+ * `<PlaceEditor>`: searchable combobox for selecting a
  * Place entity by name OR free-typing a `place_text` string when no
  * canonical Place matches.
  *
- * Uses Story 8.1's `/api/search` FTS5 endpoint (the only existing
+ * Uses the `/api/search` FTS5 endpoint (the only existing
  * full-text search surface) and filters hits client-side to
  * `type === 'place'`. The query route at `/api/query?type=place` does
- * NOT yet support a search/text parameter (verified Story 12.5
- * implementation); when it does (future story), the wrapper can swap.
+ * NOT yet support a search/text parameter; when it does, the wrapper
+ * can swap.
  *
  * Selecting a hit sets `{place_ref: <PL-id>}` (canonical place reference).
  * Free-typing without selection sets `{place_text: <string>}` (GEDCOM
@@ -48,9 +48,8 @@ export function PlaceEditor({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Review patch (H15) — resolve place_ref to a human-readable name
-  // via the existing usePlaceHistoricalName hook (shared with PlacePill
-  // from Story 12.1). Falls back to the raw `PL-…` id while loading or
+  // Resolve place_ref to a human-readable name
+  // via the existing usePlaceHistoricalName hook (shared with PlacePill). Falls back to the raw `PL-…` id while loading or
   // on resolution failure.
   const placeRef = place?.place_ref;
   const { name: resolvedName, isLoading: isResolvingName } = usePlaceHistoricalName(

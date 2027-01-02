@@ -1,5 +1,5 @@
 /**
- * Story 29.6 (ADR-P6 decision 9, git-refs-spec §9) — merging a branch into main
+ * ADR-P6 decision 9, git-refs-spec §9: merging a branch into main
  * record by record, bringing main into a branch, and undoing a merge.
  *
  *   POST /api/branches/merge {name, decisions?, all?, reasoning, keep_branch?, dry_run?, tip, main?}
@@ -7,13 +7,13 @@
  *                            `tip` (from the dry run) is required, `main` refuses a moved main
  *   POST /api/branches/update {name, resolutions?, dry_run?, tip?, main?}
  *                            main's newer changes into the branch, a two-parent commit on the
- *                            branch (write: your own branch, else approve); review 35.9: `tip` and
+ *                            branch (write: your own branch, else approve); `tip` and
  *                            `main` (from the dry run) refuse a moved branch or main
  *   POST /api/branches/undo-merge {commit, id?, reasoning}
  *                            put back a merge (or one record of it) as a new commit on main (approve)
  *   GET  /api/branches/merge-plan?name=
- *                            the merge plan (a dry run) for everyone who may read (review 29.7:
- *                            the review page is read only without approve)
+ *                            the merge plan (a dry run) for everyone who may read
+ *                            (the review page is read only without approve)
  *   GET  /api/branches/merges?limit=
  *                            the merges on main, newest first, with what was undone since (read)
  *
@@ -73,14 +73,14 @@ function unexpected(args: Record<string, unknown>, allowed: string[], requestId:
 function branchName(args: Record<string, unknown>, requestId: string): string | ProblemDetails {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (!name || name === MAIN_BRANCH) return { ...validationProblem(requestId, 'invalid_branch: name the branch (not main)'), code: 'invalid_branch' } as ProblemDetails;
-  // Story 35.6 (I-16) — never revision syntax (`main~1`) into git.
+  // Never revision syntax (`main~1`) into git.
   if (!isBranchNameShape(name)) return invalidBranchProblem(requestId, 'name');
   return name;
 }
 
 const MERGE_ARGS = ['name', 'decisions', 'all', 'reasoning', 'keep_branch', 'dry_run', 'tip', 'main'];
 
-/** Story 29.6 — merge a branch into main (HTTP and MCP); `approve` is checked by the caller's permission table. */
+/** Merge a branch into main (HTTP and MCP); `approve` is checked by the caller's permission table. */
 export async function executeMergeBranch(ctx: ServerContext, requestId: string, args: Record<string, unknown>, provenance: SnapshotProvenance): Promise<unknown> {
   const bad = unexpected(args, MERGE_ARGS, requestId, 'merge');
   if (bad) return bad;
@@ -90,8 +90,8 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
   for (const k of ['tip', 'main']) {
     if (args[k] !== undefined && (typeof args[k] !== 'string' || !/^[0-9a-f]{7,64}$/i.test(args[k] as string))) return validationProblem(requestId, `merge: ${k} must be the commit id the dry run answered`);
   }
-  // The branch-write policy (Story 35.3): a workspace user can't merge (29.9), a workspace is
-  // merged by an owner only (review 29.9). Dry runs are open to every reader.
+  // The branch-write policy: a workspace user can't merge, a workspace is
+  // merged by an owner only. Dry runs are open to every reader.
   if (args.dry_run !== true) {
     const refused = await branchActionRefusal({ principal: actingPrincipal(), mainRoot: mainRootOf(ctx), name, action: 'merge', requestId, title: 'Not merged' });
     if (refused) return refused;
@@ -135,7 +135,7 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
   }
 }
 
-/** Story 29.6 — bring main's newer changes into a branch (HTTP and MCP): your own branch with `write`, else `approve`. */
+/** Bring main's newer changes into a branch (HTTP and MCP): your own branch with `write`, else `approve`. */
 export async function executeUpdateBranch(ctx: ServerContext, requestId: string, args: Record<string, unknown>, provenance: SnapshotProvenance): Promise<unknown> {
   const bad = unexpected(args, ['name', 'resolutions', 'dry_run', 'tip', 'main'], requestId, 'update');
   if (bad) return bad;
@@ -150,7 +150,7 @@ export async function executeUpdateBranch(ctx: ServerContext, requestId: string,
     if (args.dry_run !== true) {
       const refused = await branchActionRefusal({ principal: actingPrincipal(), mainRoot: mainRootOf(ctx), name, action: 'update', requestId, title: 'Branch not updated' });
       if (refused) return refused;
-      // Review 29.6 — as for a merge: main's versions must not land under proposals
+      // As for a merge: main's versions must not land under proposals
       // built on the older records, nor under an agent's open batch.
       await assertNoPendingProposals(mainRootOf(ctx), name);
       if (ctx.branches?.isPinned(name)) throw new BranchError(`branch "${name}" has an open batch; end it first (nothing was changed)`, 409, 'branch_busy');
@@ -162,7 +162,7 @@ export async function executeUpdateBranch(ctx: ServerContext, requestId: string,
         branchIndex: bc.index,
         resolutions: args.resolutions,
         dryRun: args.dry_run === true,
-        // Review 35.9 — the plan the caller reviewed: a moved branch or main is refused.
+        // The plan the caller reviewed: a moved branch or main is refused.
         ...(typeof args.tip === 'string' ? { expectedTip: args.tip.toLowerCase() } : {}),
         ...(typeof args.main === 'string' ? { expectedMain: args.main.toLowerCase() } : {}),
         requestId,
@@ -178,12 +178,12 @@ export async function executeUpdateBranch(ctx: ServerContext, requestId: string,
   }
 }
 
-/** Story 29.6 — undo a merge, or one record of it (HTTP and MCP; approve). */
+/** Undo a merge, or one record of it (HTTP and MCP; approve). */
 export async function executeUndoMerge(ctx: ServerContext, requestId: string, args: Record<string, unknown>, provenance: SnapshotProvenance): Promise<unknown> {
   const bad = unexpected(args, ['commit', 'id', 'reasoning'], requestId, 'undo');
   if (bad) return bad;
   if (typeof args.commit !== 'string') return validationProblem(requestId, 'undo: commit must be the merge commit id');
-  // The branch-write policy (Story 35.3): an undo approves a change on main (29.9: not a workspace user's).
+  // The branch-write policy: an undo approves a change on main (29.9: not a workspace user's).
   const refused = await branchActionRefusal({ principal: actingPrincipal(), mainRoot: mainRootOf(ctx), name: MAIN_BRANCH, action: 'approve', requestId, title: 'Not undone' });
   if (refused) return refused;
   const identity = actingIdentity(ctx);
@@ -209,7 +209,7 @@ export interface MergeListEntry extends MergeInfo {
   names: Record<string, string>;
 }
 
-/** Story 29.6 — the merges on main, newest first (HTTP and MCP). */
+/** The merges on main, newest first (HTTP and MCP). */
 export async function executeListMerges(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<{ merges: MergeListEntry[] } | ProblemDetails> {
   const bad = unexpected(args, ['limit'], requestId, 'list_merges');
   if (bad) return bad;
@@ -247,7 +247,7 @@ export function registerBranchMergeRoutes(app: FastifyInstance, ctx: ServerConte
   post('/api/branches/update', executeUpdateBranch, (r) => (r.status === 'updated' ? 'branch_updated_from_main' : null));
   post('/api/branches/undo-merge', executeUndoMerge, () => 'merge_undone');
 
-  // Review 29.7 — the plan alone (what a dry run answers) needs only read: a viewer sees the review page read only.
+  // The plan alone (what a dry run answers) needs only read: a viewer sees the review page read only.
   app.get('/api/branches/merge-plan', async (request, reply) => {
     const q = request.query as Record<string, unknown>;
     const bad = unexpected(q, ['name'], request.requestId, 'merge-plan');

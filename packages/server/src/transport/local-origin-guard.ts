@@ -1,5 +1,5 @@
 /**
- * Story 35.1 — the local-mode Host/Origin guard (architecture review 2027-01-01, I-1).
+ * The local-mode Host/Origin guard (architecture review 2027-01-01, I-1).
  *
  * Local mode has no sign-in: anything that reaches the server acts as the owner.
  * The loopback bind keeps other machines out, but not a web page in the owner's
@@ -21,7 +21,7 @@
  *   - must not be marked by the browser as coming from anywhere but this origin
  *     (`Sec-Fetch-Site` other than `same-origin` / `none` is refused);
  *   - if it carries an `Origin`, that must be the request's own origin: same name
- *     and port as its `Host` (review 35.1: not merely "a name of this machine on
+ *     and port as its `Host` (not merely "a name of this machine on
  *     any port"). The Vite dev proxy forwards `Host: localhost:5173` with
  *     `Origin: http://localhost:5173`, so it passes;
  *   - must not carry forwarding headers (`Forwarded`, `X-Forwarded-For`, ...): a

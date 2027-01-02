@@ -38,7 +38,7 @@ import { Button, IconButton } from '../../ui-kit/primitives';
  */
 export function PersonAvatar({ p, variant, large = false }: { p: TreePerson; variant: string; large?: boolean }) {
   const [failed, setFailed] = useState(false);
-  // Story 26.4b: a portrait record by id (git or blob); a legacy filename portrait by path.
+  // A portrait record by id (git or blob); a legacy filename portrait by path.
   const photo = !failed ? attachmentFileUrl({ attachment_id: p.portrait_attachment_id, legacy_path: p.portrait }) : null;
   const cls = `x4-av${large ? ' x4-av-lg' : ''} x4-av-${variant}${photo ? ' x4-av-photo' : ''}`;
   return (

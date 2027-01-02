@@ -17,17 +17,17 @@ import { useCreateArtifact } from './use-create-artifact';
 import { PersonPicker } from './PersonPicker';
 
 /**
- * Story 4.1 — Create-artifact dialog.
+ * Create-artifact dialog.
  *
  * Two required fields: `description` + `current_custodian_id`. Optional:
  * `display_name` (falls back to "Untitled artifact" server-side),
  * `artifact_type`.
  *
- * Mints `AR-<ULID>` client-side via ulid() (Story 35.5: the artifact prefix;
+ * Mints `AR-<ULID>` client-side via ulid() (the artifact prefix;
  * earlier versions minted `A-`, which stays valid) so the post-save navigation can
  * route directly to the new artifact's detail page without waiting for the
  * server to settle and return the id. Server validates the EV-ish prefix
- * pattern and rejects malformed inputs (same P3 lesson as Story 3.3).
+ * pattern and rejects malformed inputs.
  */
 export interface CreateArtifactDialogProps {
   readonly open: boolean;

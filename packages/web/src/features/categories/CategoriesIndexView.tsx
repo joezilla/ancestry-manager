@@ -14,7 +14,7 @@ import { ProblemDetailsDisplay } from '../../ui';
 import { useCategories } from './use-categories';
 
 /**
- * Story 8.3 — `/categories` route content. Flat list of every distinct
+ * `/categories` route content. Flat list of every distinct
  * `category:`-prefixed tag in use, with counts. Click a row → navigate to
  * the per-category browse page.
  */

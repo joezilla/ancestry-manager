@@ -1,12 +1,12 @@
 /**
- * Story 26.7 — `index:rebuild`: rebuild a data repo's local index (entities
+ * `index:rebuild`: rebuild a data repo's local index (entities
  * and staged writes, decided ones from history) from its files. Used after
  * switching the app to a new clone (the server does not rebuild on its own).
  *
  *   pnpm index:rebuild --repo <data repo>
  *
  * Refuses while the app server runs on that repo. Prints counts only.
- * Story 35.8: PDF text comes back from the text cache in the state folder;
+ * PDF text comes back from the text cache in the state folder;
  * PDFs it has no text for are counted (the server reads them at its start).
  */
 import path from 'node:path';
@@ -39,13 +39,13 @@ export async function main(argv: readonly string[]): Promise<void> {
           staged_writes: staging.count,
           staged_from_history: staging.fromHistory ?? 0,
           staging_skipped: staging.skipped.length,
-          // Story 35.8 — PDF text: kept, restored from the text cache, dropped (attachment gone), still missing.
+          // PDF text: kept, restored from the text cache, dropped (attachment gone), still missing.
           pdf_text: {
             kept: built.attachment_text.kept,
             restored: built.attachment_text.restored,
             pruned: built.attachment_text.pruned,
             missing: built.attachment_text.missing,
-            // Review 35.8: text cache files that could not be written (the state folder is full or read-only).
+            // Text cache files that could not be written (the state folder is full or read-only).
             cache_failed: built.attachment_text.cache_failed,
           },
           seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),

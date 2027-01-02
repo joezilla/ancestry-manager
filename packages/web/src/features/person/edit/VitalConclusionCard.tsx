@@ -4,15 +4,15 @@ import { ConclusionCard } from './ConclusionCard';
 import type { Conclusion, DateValue, Surety } from '../types';
 
 /**
- * Story 12.5 AC4/AC5 — `<VitalConclusionCard>`: per-Conclusion editor
+ * `<VitalConclusionCard>`: per-Conclusion editor
  * for `born` / `died` facts.
  *
  * Per the design package's PersonProfileEdit.jsx VitalConclusionCard
  * (lines 389–427) — DateValueEditor + PlaceEditor + (Died-only)
  * cause/note free-text field.
  *
- * Existing conclusions: value/place are read-only (per Story 12.5
- * "preserve Conclusion shape" intent). Only reasoning + preferred
+ * Existing conclusions: value/place are read-only (to
+ * preserve the Conclusion's shape). Only reasoning + preferred
  * in-place patchable.
  *
  * Drafts: all fields editable; saving stages create_conclusion.
@@ -125,9 +125,9 @@ export function VitalConclusionCard({
             disabled={!isDraft}
           />
         </Box>
-        {/* Review patch (H2) — place picker is rendered for design
+        {/* Place picker is rendered for design
             fidelity but DISABLED in v0.5. Server's create_conclusion
-            for vital facts requires a strict DateValue per Story 12.4
+            for vital facts requires a strict DateValue
             H9; place doesn't fit there, and qualifiers allowlist
             permits only start_time/end_time. Deferred to future story. */}
         <Box>
@@ -147,7 +147,7 @@ export function VitalConclusionCard({
           </Tooltip>
         </Box>
         {vitalKind === 'died' && (
-          // Review patch (H3) — cause/note field rendered for design
+          // cause/note field rendered for design
           // fidelity but DISABLED in v0.5. Server's qualifiers allowlist
           // permits only start_time/end_time. The Reasoning textarea
           // below (in ConclusionCard footer) is the curator's free-text

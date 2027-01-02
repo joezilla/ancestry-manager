@@ -24,7 +24,7 @@ import { requestFingerprint } from '../operations/execute.js';
 import { flushBatchesOf } from '../operations/flush-batch.js';
 
 /**
- * Story 6.3 — `POST /api/update_staged_payload`.
+ * `POST /api/update_staged_payload`.
  *
  * Mutates a still-`proposed` staged write's `payload` in-place. v0.5 ships
  * a single use case: appending/replacing `tags` on a staged `create_source`,
@@ -35,10 +35,10 @@ import { flushBatchesOf } from '../operations/flush-batch.js';
  * approval step, which is the wrong UX. Instead, the route mutates the
  * targeted staging file directly and returns the updated staging row.
  *
- * Story 35.7 (review 2027-01-01 Top 10 #7): the edit is one committed write
+ * The edit is one committed write
  * (core `updateStagedPayload`, through `withTransaction`): the staging file
  * and its row change in one git commit, so the checkout is never left dirty.
- * It is attributed like any change of the acting principal (35.2):
+ * It is attributed like any change of the acting principal:
  * `updated_by` and the commit's provenance are the person, or the token's
  * agent provenance; the commit author is the acting identity. The original
  * `proposed_by` (the AI peer that staged the create) is preserved.
@@ -52,7 +52,7 @@ import { flushBatchesOf } from '../operations/flush-batch.js';
  *   - Only `create_source` writes are patchable.
  *   - Only `tags` is whitelisted in the patch.
  *   - The target must be in `proposed` state — approved/rejected → HTTP 409.
- *   - Review 35.7: a patch that leaves the payload as it was answers
+ *   - A patch that leaves the payload as it was answers
  *     `status: 'unchanged'` and commits nothing.
  *   - An approval and an edit of the same proposal run one after the other
  *     (repo write lock): the approval applies the edit, or the edit is 409.
@@ -76,11 +76,11 @@ interface ParsedArgs {
   op: 'create_source';
   patch: { tags?: string[] };
   /**
-   * Story 6.3 review P1: caller-supplied batch_id grouping the bulk
+   * Caller-supplied batch_id grouping the bulk
    * operation. Informational only in v0.5 — the underlying staging row's
    * `batch_id` stays at its original value (the inbox-upload session's
-   * batch). When Story 7.3 ships the review-queue grouping surface, it
-   * can index this id via a separate audit log. Today: logged + echoed in
+   * batch). A review-queue grouping surface
+   * could index this id via a separate audit log. Today: logged + echoed in
    * the response for client correlation.
    */
   batch_id?: string;
@@ -92,7 +92,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 
 // Allowed top-level body fields. `_batch_id` is informational (the SPA
 // bulk-tag flow forwards one shared id across all N per-item calls so the
-// review-queue can group them when Story 7.3 lands). P1 review patch: this
+// review-queue can group them). This
 // used to be missing from the allow-list, which silently 400'd every
 // bulk-apply call and `Promise.allSettled` swallowed the failures.
 const ALLOWED_BODY_FIELDS = new Set([
@@ -201,7 +201,7 @@ export function registerUpdateStagedPayloadRoute(
       }
       const requestId = request.requestId;
       const principal = ledgerPrincipalOf(request.principal ?? LOCAL_PRINCIPAL);
-      // Story 35.7 — the fingerprint covers what the edit does; `_batch_id` is
+      // The fingerprint covers what the edit does; `_batch_id` is
       // informational and left out (as for direct writes, 35.4).
       const fingerprint = requestFingerprint(OPERATION, {
         staged_request_id: parsed.staged_request_id,
@@ -225,7 +225,7 @@ export function registerUpdateStagedPayloadRoute(
         void reply.code(200).header('content-type', 'application/json; charset=utf-8').send(replay.answer);
       };
 
-      // Review 35.4 pattern: calls with one request id run one after the other,
+      // Pattern: calls with one request id run one after the other,
       // so a retry sent during the first call answers from the ledger.
       await oneDirectCallAtATime(requestId, async () => {
         const prior = getProcessedRequest(ctx.index, requestId);
@@ -233,15 +233,15 @@ export function registerUpdateStagedPayloadRoute(
           sendReplay(prior);
           return;
         }
-        // Commit the proposal's waiting batch as its proposer first (27.3
-        // review), so the edit's commit holds only the edit. Review 35.7: only
+        // Commit the proposal's waiting batch as its proposer first, so
+        // the edit's commit holds only the edit. Only
         // for an open proposal of this operation — a refused edit (unknown,
         // decided, other op) must not commit someone's open batch early.
         const row = getStagedWriteRow(ctx.index, parsed.staged_request_id);
         if (row && row.status === 'proposed' && row.operation === parsed.op) await flushBatchesOf(ctx, [row.batch_id]);
 
-        // Story 35.7 — one write, one commit, through withTransaction (core).
-        // Story 35.2: the person, or the token's agent provenance for a token.
+        // One write, one commit, through withTransaction (core).
+        // The person, or the token's agent provenance for a token.
         const provenance = actingHumanProvenance();
         const result = await updateStagedPayload({
           dataRepoRoot: ctx.dataRepoRoot,
@@ -255,7 +255,7 @@ export function registerUpdateStagedPayloadRoute(
           provenance,
           summary: Object.keys(parsed.patch).join(', '),
           fields: [...PATCH_WHITELIST[parsed.op]!],
-          // Review 35.7 — core replays only the identical call of this principal.
+          // Core replays only the identical call of this principal.
           replayMatches: (stored) => !isProblemDetails(directReplay(ctx.index, requestId, OPERATION, fingerprint, principal, stored)),
           patch: (payload) => {
             const next = { ...payload };
@@ -273,7 +273,7 @@ export function registerUpdateStagedPayloadRoute(
             return;
           }
           if (result.code === 'failed') {
-            // Review 35.7 — the body stays generic (35.6); the cause goes to
+            // The body stays generic; the cause goes to
             // the log (redacted by the logger) under this request id.
             request.log.error(
               { msg: 'update_staged_payload_failed', request_id: requestId, staged_request_id: parsed.staged_request_id, err: result.message },
@@ -286,7 +286,7 @@ export function registerUpdateStagedPayloadRoute(
           return;
         }
         if (result.unchanged) {
-          // Review 35.7 — the patch changes nothing: no commit, answered as other writes do.
+          // The patch changes nothing: no commit, answered as other writes do.
           void reply.code(200).header('content-type', 'application/json; charset=utf-8').send(answerWith('unchanged'));
           return;
         }

@@ -1,7 +1,7 @@
 import { Box, Skeleton } from '@mui/material';
 
 /**
- * Story 35.14 — what the page area shows while a screen's code is still on its
+ * What the page area shows while a screen's code is still on its
  * way (a cold deep link or reload; navigations keep the old screen instead,
  * they are transitions). Skeletons shaped like a page, no spinner
  * (project-context: "Pages render MUI Skeleton during initial load"). It fades

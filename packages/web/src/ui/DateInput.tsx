@@ -12,7 +12,7 @@ import { validatePreciseDate } from './validate-precise-date';
 import type { DateValue, Surety } from '../features/person/types';
 
 /**
- * Story 5.2 — `<DateInput>`: a controlled DateValue editor with five
+ * `<DateInput>`: a controlled DateValue editor with five
  * precision modes (exact / circa / before / after / between) and an
  * integrated surety picker.
  *
@@ -58,11 +58,10 @@ export interface DateInputProps {
   readonly disabled?: boolean;
   readonly size?: 'small' | 'medium';
   /**
-   * Story 12.5 AC6 — when true, hide the embedded surety picker. The
-   * Story 12.5 edit page embeds DateInput inside a ConclusionCard whose
+   * When true, hide the embedded surety picker. The
+   * Edit page embeds DateInput inside a ConclusionCard whose
    * footer has its own SuretyControl, so showing two surety pickers
-   * would be confusing. Defaults to false (current Story 5.2 behavior
-   * preserved).
+   * would be confusing. Defaults to false (the original behavior).
    */
   readonly hideSuretyPicker?: boolean;
 }

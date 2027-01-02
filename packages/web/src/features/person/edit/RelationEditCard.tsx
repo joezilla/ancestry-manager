@@ -24,7 +24,7 @@ import { EvidenceChips } from './EvidenceChips';
 import { ProvenanceFooter } from './ProvenanceFooter';
 
 /**
- * Story 12.6 AC3 + AC9 — `<RelationEditCard>`: full edit-shape card for
+ * `<RelationEditCard>`: full edit-shape card for
  * one relation. Composes PersonPicker + RelationKindPicker +
  * QualifierEditor + Reasoning + SuretyControl + EvidenceChips +
  * AutoMirrorCheckbox + ProvenanceFooter.
@@ -33,7 +33,7 @@ import { ProvenanceFooter } from './ProvenanceFooter';
  * `.rec.fc-surety-*` rules. AI-staged relations render with a
  * tertiary-tinted gradient background + "AI-staged" pill in the header.
  *
- * **Editing semantics** (mirrors Story 12.5's "preserve shape" convention):
+ * **Editing semantics** (mirrors the "preserve shape" convention):
  *   - For EXISTING relations: PersonPicker is read-only (changing
  *     `other_id` is semantically a delete+add, not a patch). RelationKind
  *     is read-only when the card lives in a primary section (locked via
@@ -41,7 +41,7 @@ import { ProvenanceFooter } from './ProvenanceFooter';
  *     editable in-place.
  *   - For DRAFT relations: all fields editable.
  *
- * The asymmetric warning chip (Story 12.3 pattern) renders in the footer
+ * The asymmetric warning chip (pattern) renders in the footer
  * when `useAsymmetricCheck` returns 'asymmetric' or 'unverifiable'. Drafts
  * skip the check (no persisted other_id to look up).
  */
@@ -60,7 +60,7 @@ export interface RelationEditValues {
   surety: Surety;
   qualifiers: RelationQualifiersValue;
   reasoning: string;
-  /** Story 18.1 — meaningful for parent/child relations only. */
+  /** Meaningful for parent/child relations only. */
   pedigree: RelationPedigree;
   evidence_refs: string[];
   autoMirror: boolean;
@@ -111,7 +111,7 @@ export function RelationEditCard({
     ? `draft-${state.draftId}`
     : `${state.originalKind}-${state.originalOtherId.slice(0, 12)}`;
 
-  // Review patch (MED-P9): asymmetric chip uses ORIGINAL kind/other_id
+  // Asymmetric chip uses ORIGINAL kind/other_id
   // for existing cards, not the (possibly-edited) current values. If the
   // curator changes an existing Extended-section relation `parent →
   // guardian`, the persisted mirror is still `child` (reciprocal of
@@ -123,7 +123,7 @@ export function RelationEditCard({
     isExisting ? state.originalKind : v.kind,
   );
 
-  // Review patch (LOW-P28): memoize the exclude prop to keep PersonPicker's
+  // Memoize the exclude prop to keep PersonPicker's
   // effect deps stable (caller previously passed a fresh array literal).
   const personPickerExclude = useMemo(
     () => excludePersonIds ?? [focalPersonId],
@@ -265,7 +265,7 @@ export function RelationEditCard({
             onChange={(nextKind) => patch({ kind: nextKind })}
             {...(kindLockedTo !== undefined ? { lockedTo: kindLockedTo } : {})}
             disabled={
-              // Review patch (MED-P14): also disable for DRAFTS in primary
+              // Also disable for DRAFTS in primary
               // sections (single-kind lock) so a draft can't be re-keyed
               // out of its section silently.
               (isExisting || isDraft) && kindLockedTo !== undefined && kindLockedTo.length === 1
@@ -273,7 +273,7 @@ export function RelationEditCard({
           />
         </Box>
 
-        {/* Story 18.1 — pedigree of a parent/child link (drives the tree explorer's
+        {/* Pedigree of a parent/child link (drives the tree explorer's
             birth / adoptive / candidate line styles and parent-set picker). */}
         {(v.kind === 'parent' || v.kind === 'child') && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
@@ -398,7 +398,7 @@ export function RelationEditCard({
             </Tooltip>
           )}
         </Box>
-        {/* Review patch (MED-P6 — resolution of the decision-needed item):
+        {/* (MED-P6 — resolution of the decision-needed item):
             hide AutoMirrorCheckbox on existing cards. The toggle only
             controls the `add` op's `auto_mirror` flag; the v0.5 server
             doesn't accept `patch.auto_mirror`. On existing cards it had

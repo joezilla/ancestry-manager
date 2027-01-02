@@ -4,7 +4,7 @@ import { ErrorBoundary } from '../../ui/ErrorBoundary';
 import type { PDFViewerProps } from './PDFViewer';
 
 /**
- * Story 35.14 — the PDF viewer (react-pdf, pdfjs-dist and its worker
+ * The PDF viewer (react-pdf, pdfjs-dist and its worker
  * bootstrap) is fetched only when a viewer mounts, so no other screen
  * downloads it. react-pdf's two stylesheets stay in the one app stylesheet
  * (`cssCodeSplit: false` in vite.config.ts), as they were before. Same props

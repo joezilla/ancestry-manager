@@ -7,11 +7,11 @@ import { nameOf } from '../names.js';
 import { parseFiniteIntInRange } from './numeric-input.js';
 
 const STATUSES: ReadonlyArray<StagedWriteStatus> = ['proposed', 'approved', 'rejected'];
-// Story 7.3: AC2 surety filter — `'certain'` rejected per FR44 (Conclusion-
+// Surety filter — `'certain'` rejected per FR44 (Conclusion-
 // level surety can't surface on AI-staged writes), so the route exposes
 // only the four selectable values to the SPA.
 const SURETIES: ReadonlyArray<string> = ['negligible', 'low', 'medium', 'high'];
-// Story 8.2 AC23: `smart_group` is intentionally NOT included here.
+// `smart_group` is intentionally NOT included here.
 // Smart Groups are direct-execute writes (user-config from the SPA), not part
 // of the AI-peer staging surface — they never appear as `target_entity` in
 // the staged_writes table, so filtering by them would always return zero.
@@ -21,11 +21,11 @@ interface ListStagedInput {
   status?: string | string[];
   batch_id?: string;
   target_entity?: string;
-  /** Story 7.3: substring match on `proposed_by_agent`. */
+  /** Substring match on `proposed_by_agent`. */
   proposed_by_agent?: string;
-  /** Story 7.3: translates to `target_entity LIKE '<prefix>-%'`. */
+  /** Translates to `target_entity LIKE '<prefix>-%'`. */
   entity_type?: string;
-  /** Story 7.3: exact match on the denormalized surety column. */
+  /** Exact match on the denormalized surety column. */
   surety?: string;
   limit?: number;
   offset?: number;
@@ -73,7 +73,7 @@ export async function executeListStagedWrites(
   const offsetResult = parseFiniteIntInRange(input.offset, 'list_staged_writes.offset', requestId, 0, Number.MAX_SAFE_INTEGER);
   if (isProblemDetails(offsetResult)) return offsetResult;
 
-  // Story 7.3: validate the three new filter fields.
+  // Validate the three new filter fields.
   if (input.entity_type !== undefined) {
     if (typeof input.entity_type !== 'string' || !ENTITY_TYPES.includes(input.entity_type)) {
       return validationProblem(
@@ -111,7 +111,7 @@ export async function executeListStagedWrites(
     ...(limitResult !== undefined ? { limit: limitResult } : {}),
     ...(offsetResult !== undefined ? { offset: offsetResult } : {}),
   });
-  // Story 32.4: each row names its target, so lists show names, not bare IDs.
+  // Each row names its target, so lists show names, not bare IDs.
   return { rows: result.rows.map((r) => ({ ...r, target_name: nameOf(ctx, r.target_entity) })), total: result.total };
 }
 

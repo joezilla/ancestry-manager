@@ -13,7 +13,7 @@ Location: `packages/core/src/blobs/`. It is exported from `@ancestry-manager/cor
 export interface BlobRef { sha256: string; size: number }
 
 export interface BlobStore extends BlobSource, BlobSink {   // 26.8 contracts (core/backup/blob-io.ts)
-  readonly driver: 'local' | 's3';
+  readonly driver: 'local' | 's3' | 'cached';   // 'cached': the S3 store behind the local read-through cache and outbox (26.3)
   /** Complete and verified copy present (BlobSink.has semantics). */
   has(sha256: string): Promise<boolean>;
   stat(sha256: string): Promise<BlobRef | null>;
@@ -206,7 +206,7 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 
 - **Every** reader and writer of entity paths uses these: `withTransaction`, `rebuildIndex`, staging (target lookups), migrations, `countAtRev` (26.8, which keeps its rule identical to `listEntityFiles`), quality, export and import.
 - Before stage C, the resolver reads both layouts (flat first, then bucketed); after stage C it writes bucketed only.
-- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message.
+- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message. *(`gitRevert` had no production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`. The rule stands for any revert the app adds later; a revert by hand (`git revert` in the data repo) has none of these checks: stop the server first (the index catches up from `index-head` at the next start) and don't revert a commit from before the reshard.)*
 - **The SPEC.md layout section is updated in 26.6.**
 
 *As built (2026-12-24):*
@@ -220,7 +220,7 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 - **Misplaced files** (wrong bucket) are not entities: not read, indexed or counted, only reported. The blob audit still treats a misplaced attachment record as a reference, so GC never deletes its blob.
 - **Writes:** `withTransaction` removes an entity's copy in the other layout in the same commit (with snapshot and rollback). `deleteEntity` removes both.
 - **Readers moved onto the resolver:** `readEntity`, `rebuildIndex`, GEDCOM export, the blob audit, extraction resume, and the quality and tree loaders. The 2026-05-18 migration refuses a bucketed repo. A guard test forbids hand-built entity paths in core, server and scripts.
-- **`gitRevert`** throws `RevertRefusedError`:
+- **`gitRevert`** (removed in Story 35.11, see above) threw `RevertRefusedError`:
   - `across_reshard`: HEAD's marker is bucketed and the commit touches a flat entity path;
   - `merge_commit`: any merge.
 - **Code review (2026-12-24):**
@@ -233,10 +233,10 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
   - **What counts as an entity file** (owner decision): ID-shaped names only. Symlinks are followed everywhere. Lowercase bucket folders are reported as misplaced.
   - **Warnings, not failures** (owner decision): `rebuildIndex` lists duplicates and misplaced files as `warnings`; backup import shows them and still succeeds.
   - **Blob audit:** it protects the blob of the ignored copy of a duplicate and counts each ID once.
-  - **`gitRevert`** runs under the lock, accepts only hex IDs, and refuses with a reason:
+  - **`gitRevert`** (removed in Story 35.11) ran under the lock, accepted only hex IDs, and refused with a reason:
     - `layout_uncommitted`: the working-tree marker differs from HEAD's;
     - `across_reshard`: entity paths in the layout HEAD doesn't use, in either direction, with an accurate message for pre-reshard commits and for post-reshard commits that removed a flat copy (owner decision: refuse);
-    - it re-reads the layout afterwards.
+    - it re-read the layout afterwards.
   - **`layoutAtRev`:** only a missing marker means flat.
   - **Guard test:** it also catches double quotes, a bare `join(`, `path.posix.join`, string concatenation, and a folder held in a variable. A `path.join(` call split over several lines is still not caught.
 - **Not covered:** per-entity history across layouts (`gitLog({path})` has no caller); Epic 29 will need both pathspecs.

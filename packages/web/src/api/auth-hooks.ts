@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — the seam between the API client and the auth state. The client
+ * The seam between the API client and the auth state. The client
  * (api/client.ts) asks here for the CSRF token and reports auth errors; the
  * session store registers the handlers at start. Kept free of React and of
  * network code, so `client.ts` stays the only place that calls fetch.

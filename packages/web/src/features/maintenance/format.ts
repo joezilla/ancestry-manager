@@ -1,4 +1,4 @@
-/** Story 26.4b — human-readable byte counts for the maintenance screen. */
+/** Human-readable byte counts for the maintenance screen. */
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '—';
   if (n < 1024) return `${n} B`;

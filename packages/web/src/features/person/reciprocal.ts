@@ -1,5 +1,5 @@
 /**
- * Story 12.4 — RECIPROCAL_KIND map (web mirror).
+ * RECIPROCAL_KIND map (web mirror).
  *
  * Mirrors `packages/core/src/relations/reciprocal.ts`. Two copies exist
  * because `web` cannot import from `@ancestry-manager/core` at runtime

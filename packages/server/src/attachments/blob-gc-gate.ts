@@ -1,7 +1,7 @@
 import type { ServerContext } from '../context.js';
 
 /**
- * Story 26.4b — keeps uploads to the blob store and blob deletion apart,
+ * Keeps uploads to the blob store and blob deletion apart,
  * inside one server process (an async read/write lock).
  *
  * Uploads hold it SHARED from just before `store.put` until the upload
@@ -38,8 +38,8 @@ export class BlobGcGate {
   }
 
   /**
-   * Resolve once `ready()` holds. When it already holds, returns without
-   * yielding, so the caller's check-and-take is atomic (review fix: two
+   * Resolve once `ready` holds. When it already holds, returns without
+   * yielding, so the caller's check-and-take is atomic (two
    * callers arriving together could both get in when every wait yielded).
    */
   private wait(ready: () => boolean): Promise<void> | undefined {

@@ -7,7 +7,7 @@ import { LoginPage, PasswordPage, SetupPage } from './auth/AuthScreens';
 import { ServerSetupPage } from './features/server/ServerSetupPage';
 import { lazyScreen } from './lazy-screen';
 
-// Story 35.14 — every screen inside the shell loads on demand, so the first
+// Every screen inside the shell loads on demand, so the first
 // download carries the shell and the tree (the landing page) only. The shell
 // wraps its <Outlet> in <Suspense> (ui/RouteFallback); navigations are
 // transitions, so the old screen stays until the new one's code has arrived.
@@ -57,17 +57,17 @@ const ServerSettingsPage = lazyScreen(() => import('./features/server/ServerSett
  * only place route paths are listed.
  */
 const ROUTES: RouteObject[] = [
-  // Story 27.7 — auth mode's full-page screens (outside the shell). In local
+  // Auth mode's full-page screens (outside the shell). In local
   // mode they redirect to the tree.
   { path: 'login', element: <LoginPage /> },
   { path: 'setup', element: <SetupPage /> },
-  { path: 'setup/server', element: <ServerSetupPage /> }, // Story 28.6 (owner, server mode)
+  { path: 'setup/server', element: <ServerSetupPage /> }, // Owner, server mode
   { path: 'account/password', element: <PasswordPage /> },
   {
     // The app shell (docs/design/rootline-app/APP_SHELL.md): one header with
     // section tabs. The Tree screen is rendered by the shell itself and kept
     // mounted across tabs, so its routes have no element of their own.
-    // Story 27.7: <AuthGate> renders the shell unchanged in local mode.
+    // <AuthGate> renders the shell unchanged in local mode.
     element: <AuthGate />,
     children: [
       { index: true, element: <Navigate to="/tree" replace /> },
@@ -77,16 +77,16 @@ const ROUTES: RouteObject[] = [
       { path: 'timeline', element: <LaterPage section="timeline" /> },
       { path: 'places', element: <LaterPage section="places" /> },
       { path: 'collaborators', element: <LaterPage section="collaborators" /> },
-      { path: 'settings', element: <Settings /> }, // Story 27.7: everyone; the MCP panel is owner-only
-      { path: 'settings/users', element: <AuthOnly what="Users and activity"><UsersPage /></AuthOnly> }, // Story 27.7 (owner)
-      { path: 'settings/tokens', element: <AuthOnly what="Personal tokens"><TokensPage /></AuthOnly> }, // Story 27.7
-      { path: 'settings/server', element: <AuthOnly what="Server settings"><RequireCap cap="settings" what="server settings"><ServerSettingsPage /></RequireCap></AuthOnly> }, // Story 28.6 (owner, server mode)
+      { path: 'settings', element: <Settings /> }, // Everyone; the MCP panel is owner-only
+      { path: 'settings/users', element: <AuthOnly what="Users and activity"><UsersPage /></AuthOnly> }, // Owner
+      { path: 'settings/tokens', element: <AuthOnly what="Personal tokens"><TokensPage /></AuthOnly> },
+      { path: 'settings/server', element: <AuthOnly what="Server settings"><RequireCap cap="settings" what="server settings"><ServerSettingsPage /></RequireCap></AuthOnly> }, // Owner, server mode
       { path: 'maintenance', element: <RequireCap cap="maintenance" what="storage maintenance"><Maintenance /></RequireCap> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },
-      // Story 12.1 placeholder — Story 12.5 wires the real edit page.
+      // The edit page (routes/people-detail-edit.tsx).
       { path: 'people/:id/edit', element: <RequireCap cap="write" what="editing"><PeopleDetailEdit /></RequireCap> },
-      // Story 12.6 — full edit-relationships page.
+      // Full edit-relationships page.
       { path: 'people/:id/edit-relationships', element: <RequireCap cap="write" what="editing"><PeopleDetailEditRelationships /></RequireCap> },
       { path: 'sources', element: <SourcesList /> },
       { path: 'sources/:id', element: <SourcesDetail /> },
@@ -94,7 +94,7 @@ const ROUTES: RouteObject[] = [
       { path: 'artifacts', element: <ArtifactsList /> },
       { path: 'artifacts/:id', element: <ArtifactsDetail /> },
       { path: 'review-queue', element: <ReviewQueue /> },
-      { path: 'todos', element: <TodosPage /> }, // Story 22.1
+      { path: 'todos', element: <TodosPage /> },
       { path: 'quality', element: <QualityPage /> }, // Epic 23
       // Epic 24 — photo albums.
       { path: 'albums', element: <AlbumsPage /> },
@@ -102,10 +102,10 @@ const ROUTES: RouteObject[] = [
       { path: 'albums/:albumId/photos/:photoId', element: <PhotoViewerPage /> },
       { path: 'photos/:photoId', element: <PhotoViewerPage /> },
       // Collections of sources.
-      { path: 'history', element: <HistoryPage /> }, // Story 29.2: branches and snapshots
+      { path: 'history', element: <HistoryPage /> }, // Branches and snapshots
       { path: 'collections', element: <CollectionsPage /> },
       { path: 'collections/:collectionId', element: <CollectionsPage /> },
-      { path: 'review-queue/branch', element: <ReviewQueueBranch /> }, // Story 29.7
+      { path: 'review-queue/branch', element: <ReviewQueueBranch /> },
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <RequireCap cap="write" what="the inbox"><Inbox /></RequireCap> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },
@@ -129,7 +129,7 @@ const ROUTES: RouteObject[] = [
  */
 export const router = createBrowserRouter(ROUTES);
 
-// Story 29.4 — the URL's ?branch= is the viewed branch: keep the store in step
+// The URL's ?branch= is the viewed branch: keep the store in step
 // on every navigation (before React renders the new location).
 router.subscribe((state) => useBranchStore.getState().setViewed(branchFromSearch(state.location.search)));
 

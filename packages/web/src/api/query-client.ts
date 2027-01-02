@@ -44,7 +44,7 @@ function makeQueryClient(): QueryClient {
 export const queryClient = makeQueryClient();
 
 /**
- * Story 29.4 — one cache per viewed branch, so every query key, prefix
+ * One cache per viewed branch, so every query key, prefix
  * invalidation and optimistic update keeps working unchanged: the provider in
  * main.tsx swaps the client when the viewed branch changes. Clients of
  * branches not viewed for 30 minutes are dropped.
@@ -82,7 +82,7 @@ function dropNow(branch: string): void {
 }
 
 /**
- * Review 35.9 — branches dropped while still viewed: dropped as soon as the
+ * Branches dropped while still viewed: dropped as soon as the
  * viewed branch changes (the navigation off a discarded branch may update the
  * branch store after the caller asked), never while the app renders them.
  */
@@ -100,9 +100,9 @@ useBranchStore.subscribe((s) => {
 
 /**
  * A discarded (or deleted, or merged-and-closed) branch: drop its cache, so a
- * new branch of the same name starts empty. Story 35.9 (review #8) — never the
+ * new branch of the same name starts empty. Never the
  * client the app renders now: the provider in main.tsx keeps it until the
- * viewed branch changes; review 35.9: a viewed branch is dropped once it is
+ * viewed branch changes; a viewed branch is dropped once it is
  * left (nothing refetches a branch that is gone).
  */
 export function dropQueryClient(branch: string): void {
@@ -115,7 +115,7 @@ export function dropQueryClient(branch: string): void {
 }
 
 /**
- * Story 35.9 (review #8) — a branch whose records changed under it (*Update
+ * A branch whose records changed under it (*Update
  * from main*): the viewed branch's client is refreshed in place (active
  * queries refetch, the rest turn stale) and stays in the map, so live updates
  * keep reaching it; a branch not viewed is dropped.

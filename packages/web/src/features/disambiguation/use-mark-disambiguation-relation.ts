@@ -9,7 +9,7 @@ import { type ApiResult, type RequestId } from '../../api';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 
 /**
- * Story 5.3 — mutation hook for staging a disambiguation-relation write.
+ * Mutation hook for staging a disambiguation-relation write.
  *
  * Invalidates BOTH Persons' caches on success because the relation marker
  * is symmetric on the canonical store (the server writes to both Person

@@ -24,7 +24,7 @@ import { flushBatchesOf } from './flush-batch.js';
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
- * Story 7.4 — per-operation edit-approve handler registry.
+ * Per-operation edit-approve handler registry.
  *
  * The dialog submits a flat subset of editable fields (e.g.
  * `{title: 'new title'}` for a `create_source`). The server is responsible
@@ -180,7 +180,7 @@ export interface ApproveStagedWriteArgs {
   human_reasoning: string;
   approval_request_id?: string; // optional override
   /**
-   * Story 7.4 — optional human-supplied payload override. When present:
+   * Optional human-supplied payload override. When present:
    *   1. The route validates it is a plain object (not array/null/string).
    *   2. The executor passes it through `op.parseArgs(...)` — the SAME
    *      validator the original stage call used — so op-specific invariants
@@ -239,7 +239,7 @@ export function parseApproveArgs(
     }
     approval_request_id = v.approval_request_id;
   }
-  // Story 7.4 AC8: bare validation — must be a plain object. Per-op
+  // Bare validation — must be a plain object. Per-op
   // validation runs later in the executor via `op.parseArgs(edit_payload)`.
   let edit_payload: Record<string, unknown> | undefined;
   if (v.edit_payload !== undefined) {
@@ -318,7 +318,7 @@ export async function executeApproveStagedWrite(
   }
   const op = registry.get(row.operation);
   if (!op) {
-    // AC9: explicit spec-literal title for the unknown-operation case.
+    // Explicit spec-literal title for the unknown-operation case.
     return problem({
       type: ERROR_TYPES.validation,
       title: 'Unknown operation for approval',
@@ -332,7 +332,7 @@ export async function executeApproveStagedWrite(
     });
   }
 
-  // Story 7.4 — when `edit_payload` is supplied, validate + merge it via
+  // When `edit_payload` is supplied, validate + merge it via
   // the per-op handler. The dialog submits a flat editable subset; the
   // server reconstructs the args shape from the staged payload (for
   // `op.parseArgs` to validate FR44 / EDITABLE_FIELD_SET / etc.) AND
@@ -397,7 +397,7 @@ export async function executeApproveStagedWrite(
     try {
       loaded = await loadStagingFile(ctx.index, ctx.dataRepoRoot, args.staged_request_id);
     } catch (err) {
-      // Story 26.9: decided → the same terminal response core gives.
+      // Decided → the same terminal response core gives.
       if (err instanceof StagedWriteDecidedError) {
         return validationProblem(requestId, `/status: ${err.message}`, {
           errors: [{ path: '/status', message: err.message }],
@@ -430,7 +430,7 @@ export async function executeApproveStagedWrite(
     editPayloadForCore = handler.buildPayloadForApply(staged, args.edit_payload);
   }
 
-  // Story 25.2 review: expensive preparation (hashing, metadata, text
+  // Expensive preparation (hashing, metadata, text
   // extraction) runs before the approval takes the repo write lock.
   if (op?.prepareApply) {
     const payloadForPrepare =
@@ -443,7 +443,7 @@ export async function executeApproveStagedWrite(
     }
   }
 
-  // 27.3 review: commit this proposal's waiting batch as its proposer first.
+  // Commit this proposal's waiting batch as its proposer first.
   await flushBatchesOf(ctx, [getStagedWriteRow(ctx.index, args.staged_request_id)?.batch_id]);
   const result = await coreApprove({
     dataRepoRoot: ctx.dataRepoRoot,
@@ -456,7 +456,7 @@ export async function executeApproveStagedWrite(
       stagedRequestId: args.staged_request_id,
       approvalRequestId,
       humanReasoning: args.human_reasoning,
-      // `core/staging.approve` awaits `applyFn` (Story 1.9 review patch
+      // `core/staging.approve` awaits `applyFn` (patch
       // — `withTransaction` now awaits its user fn). Async applies that
       // `await readEntity(...)` before calling `tx.writeEntity(...)` work
       // correctly because the await happens INSIDE the transaction's
@@ -477,7 +477,7 @@ export async function executeApproveStagedWrite(
     );
   }
 
-  // AC6: operation-scoped log on successful approval. Story 7.4: surface
+  // Operation-scoped log on successful approval. Surface
   // `edit_payload_applied: true` so audit-log consumers can distinguish
   // edit-approve from plain approve.
   ctx.logger.info(
@@ -515,7 +515,7 @@ export async function executeRejectStagedWrite(
     );
   }
   const rejectionRequestId = args.rejection_request_id ?? newRequestId();
-  // 27.3 review: commit this proposal's waiting batch as its proposer first.
+  // Commit this proposal's waiting batch as its proposer first.
   await flushBatchesOf(ctx, [row.batch_id]);
 
   const result = await coreReject({
@@ -541,7 +541,7 @@ export async function executeRejectStagedWrite(
     );
   }
 
-  // AC6: operation-scoped log on successful rejection.
+  // Operation-scoped log on successful rejection.
   ctx.logger.info(
     {
       msg: 'rejected',

@@ -19,7 +19,7 @@ import type { PersonFrontmatter } from './types';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.3 — NotesTab.
+ * NotesTab.
  *
  * Parses the focal Person's body markdown for `## Note (timestamp,
  * provenance)` sections per the format `create-note.ts` writes:
@@ -46,7 +46,7 @@ interface ParsedNote {
   text: string;
 }
 
-// Story 12.3 review patch — Notes parser uses split-then-parse so:
+// Notes parser uses split-then-parse so:
 //   1. Empty-body notes don't swallow the next note's header.
 //   2. Note bodies may contain any other `## `-prefixed line (including
 //      ones inside fenced code blocks) without truncation.

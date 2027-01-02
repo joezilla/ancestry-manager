@@ -14,7 +14,7 @@ import { IdCopy } from '../../ui';
 import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
- * Story 7.5 — `<BatchHeader>` (AC15).
+ * `<BatchHeader>`.
  *
  * Renders a sticky info card above the review-queue table when the filter
  * is scoped to a SINGLE batch. Shows batch id, description, started-by /

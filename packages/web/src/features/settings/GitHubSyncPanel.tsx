@@ -31,7 +31,7 @@ export function useSyncNow() {
 }
 
 /**
- * Story 32.8 — Settings → GitHub sync (local mode; the Docker server has its
+ * Settings → GitHub sync (local mode; the Docker server has its
  * own panel under Settings → Server). One button: get GitHub's changes and
  * send this copy's, the same sync the server runs on a schedule.
  */

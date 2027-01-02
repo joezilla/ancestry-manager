@@ -21,7 +21,7 @@ import {
 import { flushBatch, forgetBatchBranch, noteBatchBranch } from './flush-batch.js';
 
 /**
- * Story 7.1 — `start_batch`, `end_batch`, `list_batches` operation executors.
+ * `start_batch`, `end_batch`, `list_batches` operation executors.
  *
  * These are NOT staged writes. They are direct synchronous writes to the
  * index DB (mirroring `approve_staged_write` / `reject_staged_write`).
@@ -141,7 +141,7 @@ export function executeEndBatch(
   requestId: string,
   args: EndBatchArgs,
 ): Promise<EndBatchResult | ProblemDetails> {
-  // Story 25.2 review: flush + drop the buffer + close the batch as one step
+  // Flush + drop the buffer + close the batch as one step
   // under the repo write lock, so a concurrent stage for this batch can't
   // append between the flush and the close (its file would be orphaned).
   return withRepoWriteLock(ctx.dataRepoRoot, 'end_batch', () => endBatchLocked(ctx, requestId, args));
@@ -165,7 +165,7 @@ async function endBatchLocked(
       requestId,
     });
   }
-  // Story 7.2: flush any pending chunked commits BEFORE closing the
+  // Flush any pending chunked commits BEFORE closing the
   // batch. The flush must succeed atomically with the close — a partial
   // close (finished_at flipped, files still uncommitted) would orphan
   // staging files in a way that isn't easily recoverable via the
@@ -175,7 +175,7 @@ async function endBatchLocked(
   try {
     await flushBatch(ctx, args.batch_id, 'end_batch');
   } catch (err) {
-    // Story 25.2 — waited too long for the write lock: tell the caller to
+    // Waited too long for the write lock: tell the caller to
     // retry (busy), the batch stays open.
     if (isRepoBusyError(err)) return busyProblem(requestId, err.waitedMs);
     ctx.logger.error(
@@ -213,7 +213,7 @@ async function endBatchLocked(
       requestId,
     });
   }
-  // P2 review patch: re-fetch AFTER finishBatch so the returned
+  // Re-fetch AFTER finishBatch so the returned
   // `total_writes` reflects ANY in-flight stages that landed between
   // the initial getBatch and finishBatch. (Combined with the P1 guard
   // on incrementBatchWriteCount that rejects post-close increments, the
@@ -254,7 +254,7 @@ export function parseListBatchesArgs(
   input: unknown,
   requestId: string,
 ): ListBatchesArgsParsed | ProblemDetails {
-  // P8 review patch: reject non-object truthy primitives + arrays.
+  // Reject non-object truthy primitives + arrays.
   // Previously a body of `42` or `"hello"` or `[1,2,3]` silently
   // resolved to the default page; inconsistent with parseStartBatchArgs
   // and parseEndBatchArgs which both reject non-objects up front.

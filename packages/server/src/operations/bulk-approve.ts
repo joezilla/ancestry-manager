@@ -102,7 +102,7 @@ export function parseBulkApproveArgs(
 }
 
 /**
- * Story 13.6 AC #4 — operation priority for chained-batch ordering.
+ * Operation priority for chained-batch ordering.
  *
  * Within a single `batch_id`, `create_attachment` MUST apply before
  * `attach_to_entity` (which references the Attachment by `attachment_id`).
@@ -112,11 +112,11 @@ export function parseBulkApproveArgs(
  * Cross-batch ordering is preserved: the comparator returns 0 when batch_ids
  * differ, and `Array.prototype.sort` in V8 is stable.
  */
-// Story 20.5: negative so the attachment chain applies BEFORE the other
+// Negative so the attachment chain applies BEFORE the other
 // writes of its batch (evidence and regions can now cite an attachment that
 // the same batch attaches to their Source). Everything else stays at 0, in
 // proposal order.
-// Story 26.4b: `create_source` sits between them — the inbox's blob flow
+// `create_source` sits between them — the inbox's blob flow
 // batches create_attachment + create_source + attach_to_entity (the attach
 // targets the Source the same batch creates).
 const OPERATION_PRIORITY: Record<string, number> = {
@@ -126,17 +126,17 @@ const OPERATION_PRIORITY: Record<string, number> = {
 };
 
 /**
- * Story 13.6 AC #4 — reorder the input staged_request_ids so that within
+ * Reorder the input staged_request_ids so that within
  * each batch, `create_attachment` ops apply before `attach_to_entity` ops.
  * IDs that can't be resolved to a staged_writes row (legacy or already
  * rejected/approved) keep their original position via priority 0.
  */
-/** @internal Exported for tests (Story 26.4b review). */
+/** @internal Exported for tests. */
 export function reorderForChainedFlow(
   ctx: ServerContext,
   stagedRequestIds: string[],
 ): string[] {
-  // Story 13.6 review P4: unresolved rows (legacy IDs, already-rejected,
+  // Unresolved rows (legacy IDs, already-rejected,
   // races) MUST NOT collapse into a single empty-string cohort and then
   // get reordered against each other by operation priority. Each unresolved
   // row gets a UNIQUE sentinel batch_id so the comparator's "different
@@ -169,12 +169,12 @@ export async function executeBulkApproveStagedWrites(
   void requestId;
   const bulkRequestId = args.bulk_request_id ?? newRequestId();
 
-  // Story 13.6 AC #4: reorder the staged_request_ids so chained Attachment
+  // Reorder the staged_request_ids so chained Attachment
   // dependencies apply in the correct order (create_attachment before
   // attach_to_entity within the same batch). Cross-batch order preserved.
   const orderedIds = reorderForChainedFlow(ctx, args.staged_request_ids);
 
-  // Story 25.2 review: expensive preparation (hashing, metadata, text
+  // Expensive preparation (hashing, metadata, text
   // extraction) runs before any chunk takes the repo write lock.
   for (const id of orderedIds) {
     const row = getStagedWriteRow(ctx.index, id);
@@ -186,7 +186,7 @@ export async function executeBulkApproveStagedWrites(
     if (payload !== undefined && payload !== null) await op.prepareApply(payload, ctx);
   }
 
-  // 27.3 review: commit the proposals' waiting batches as their proposers first.
+  // Commit the proposals' waiting batches as their proposers first.
   await flushBatchesOf(ctx, orderedIds.map((id) => getStagedWriteRow(ctx.index, id)?.batch_id));
   const result = await coreBulkApprove({
     dataRepoRoot: ctx.dataRepoRoot,

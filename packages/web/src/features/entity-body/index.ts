@@ -1,5 +1,5 @@
 /**
- * Story 8.5 — entity body markdown renderer + Smart Group inline embeds.
+ * Entity body markdown renderer + Smart Group inline embeds.
  *
  * Public surface:
  *   - `<EntityBodyContent body>` — wire into entity detail pages

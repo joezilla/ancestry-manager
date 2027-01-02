@@ -77,7 +77,7 @@ function PhotoThumbnail({ sourceId }: { readonly sourceId: string }) {
 }
 
 /**
- * Story 4.2 — read-side timeline for `custody_chain[]`. Sorts entries by
+ * Read-side timeline for `custody_chain[]`. Sorts entries by
  * `from` (open-ended sorts to the start), with `kind`'s natural order as
  * tiebreaker. Hosts the `<CustodyChainEditor>` dialog for add/edit and a
  * confirm dialog for delete.
@@ -92,7 +92,7 @@ export interface CustodyChainTimelineProps {
   readonly onChainChange: (nextChain: CustodyChainEntry[]) => void;
   readonly disabled?: boolean;
   /**
-   * Story 4.3 AC4 — acquisition records on the same artifact. Used to render
+   * Acquisition records on the same artifact. Used to render
    * a "N acquisition record(s) →" badge on each chain entry that has linked
    * records, providing bidirectional discoverability between the chain
    * timeline and the records list below it. Defaults to empty.
@@ -122,10 +122,9 @@ const KIND_LABEL: Record<CustodyChainKind, string> = {
   'donated-to': 'Donated to',
 };
 
-// Material Symbols Rounded glyph per relation kind. Story 4.2 AC2 mandates
-// the four primary glyphs (precision_manufacturing / person / family_restroom
-// / home); the other four are sensible matches chosen for the extended
-// 8-value kind enum amended into AC2 on 2026-05-12.
+// Material Symbols Rounded glyph per relation kind. The four primary glyphs (precision_manufacturing / person / family_restroom
+// / home) are fixed; the other four are sensible matches chosen for the
+// extended 8-value kind enum.
 const KIND_GLYPH: Record<CustodyChainKind, string> = {
   'made-by': 'precision_manufacturing',
   'owned-by': 'person',
@@ -167,7 +166,7 @@ export function CustodyChainTimeline({
   }, [chain]);
 
   // Index of REL-id → ACQ records that link to it. Used to render the
-  // adjacency badge on each chain entry (AC4 in Story 4.3).
+  // adjacency badge on each chain entry.
   const recordsByLink = useMemo(() => {
     const m = new Map<string, AcquisitionRecord[]>();
     for (const r of acquisitionRecords) {

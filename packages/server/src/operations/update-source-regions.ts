@@ -16,13 +16,13 @@ const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_REGIONS_PER_SOURCE = 1000;
 
 /**
- * Story 3.2 — Server-side mirror of `packages/web/src/features/person/types.ts`
+ * Server-side mirror of `packages/web/src/features/person/types.ts`
  * Region types. The op atomically replaces the Source's `frontmatter.regions`
  * with the supplied array.
  *
  * Wire shape uses snake_case at boundaries per Top-10 Rule 4; the parseArgs
- * step also rejects unknown properties on each region (matches Story 2.6
- * review patch P14's discipline) so a drifting client schema fails loud.
+ * step also rejects unknown properties on each region so a drifting
+ * client schema fails loud.
  */
 export interface RegionRectangleShape {
   kind: 'rectangle';
@@ -55,9 +55,9 @@ export type RegionAttachment =
 export interface Region {
   id: string;
   shape: RegionShape;
-  /** Story 20.5 — which of the Source's attachments[] the region marks. */
+  /** Which of the Source's attachments[] the region marks. */
   attachment_id?: string;
-  /** Story 20.5 — 1-based page within a multi-page attachment; needs attachment_id. */
+  /** 1-based page within a multi-page attachment; needs attachment_id. */
   page?: number;
   attachment?: RegionAttachment;
   created: string;
@@ -202,7 +202,7 @@ function validateRegions(regions: unknown, requestId: string): Region[] | Proble
     }
     seenIds.add(v.id);
 
-    // Story 3.2 review P10: tagged-result narrowing. The previous version
+    // Tagged-result narrowing. The previous version
     // used `'type' in result` to discriminate ProblemDetails from RegionShape,
     // which is brittle if RegionShape ever grows a `type` field. The tagged
     // shape (`{ ok: true, value } | { ok: false, problem }`) is self-documenting
@@ -233,7 +233,7 @@ function validateRegions(regions: unknown, requestId: string): Region[] | Proble
     if (!attachmentResult.ok) return attachmentResult.problem;
     const attachment = attachmentResult.value;
 
-    // Story 3.2 review P11: enforce ISO 8601 date-time grammar (matches the
+    // Enforce ISO 8601 date-time grammar (matches the
     // schema's `format: 'date-time'` on region.created). Date.parse permissive
     // mode is good enough to catch obvious garbage like "yesterday" — the
     // canonical format is `YYYY-MM-DDTHH:mm:ss.sssZ` but we accept any
@@ -273,7 +273,7 @@ function validateRegions(regions: unknown, requestId: string): Region[] | Proble
 }
 
 /**
- * Story 3.2 review P10: tagged Result-style return shape so the caller's
+ * Tagged Result-style return shape so the caller's
  * narrowing is unambiguous and doesn't depend on a property-name heuristic.
  */
 type ValidationResult<T> = { ok: true; value: T } | { ok: false; problem: ProblemDetails };
@@ -362,7 +362,7 @@ function validateAttachment(
     );
   }
   const a = input as Record<string, unknown>;
-  // Story 3.2 review P9: enforce kind is a primitive string before the
+  // Enforce kind is a primitive string before the
   // discriminator switch. Without this guard, a caller can land
   // `{ kind: { toJSON: () => '"<script>..."' } }` and have attacker-controlled
   // JSON.stringify output echoed in the ProblemDetails detail field.
@@ -456,7 +456,7 @@ function validateAttachment(
 }
 
 /**
- * Story 3.2 — atomically replaces the Source's `frontmatter.regions` array.
+ * Atomically replaces the Source's `frontmatter.regions` array.
  *
  * The op is "atomic replace" (full-array overwrite) rather than per-region
  * patch because Annotorious emits the post-edit state for the entire
@@ -554,7 +554,7 @@ export const updateSourceRegionsOperation: OperationDefinition<
     ctx: ServerContext,
   ): Promise<void> {
     const entity = await readEntity(ctx.dataRepoRoot, 'source', payload.entity_id);
-    // Story 20.5: cited attachments must be on the Source by approval time.
+    // Cited attachments must be on the Source by approval time.
     const attached = attachmentIdsOf(entity.frontmatter as Record<string, unknown>);
     const missing = [
       ...new Set(payload.regions.flatMap((r) => (r.attachment_id && !attached.has(r.attachment_id) ? [r.attachment_id] : []))),

@@ -1,5 +1,5 @@
 /**
- * Story 26.4 — read-only MCP tools for the blob store (absorbs 15-4/15-5):
+ * Read-only MCP tools for the blob store (absorbs 15-4/15-5):
  *   audit_blobs                    → missing, unreferenced, size-mismatched and shared blobs
  *   find_unreferenced_attachments  → unreferenced blobs, split by the 7-day grace period
  * Deleting blobs is deliberately NOT available over MCP (human-gated, FR60):

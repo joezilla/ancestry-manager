@@ -12,7 +12,7 @@ import { MergeConflictField } from '../../ui/MergeConflictField';
 
 
 /**
- * Story 29.2 (AC24) — take a snapshot of main, or of the branch the tab views
+ * Take a snapshot of main, or of the branch the tab views
  * (`at`): a title and why. The name it will get is shown as you type; a name
  * already taken (on another commit) is said under the title.
  */
@@ -89,7 +89,7 @@ export function NewSnapshotDialog({ at = null, onClose, onSubmit }: { at?: strin
   );
 }
 
-/** Story 29.4's "New branch from main", moved here from Settings. */
+/** "New branch from main", moved here from Settings. */
 export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (name: string) => Promise<void> }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -145,7 +145,7 @@ export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; on
 }
 
 /**
- * Story 29.8 (AC9) — start a hypothesis: what to try (the title, which names
+ * Start a hypothesis: what to try (the title, which names
  * the branch `hypo/<slug>`, previewed as you type) and what would show it (the
  * purpose). Full screen on phones.
  */
@@ -172,7 +172,7 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
           } catch (err) {
             const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
             if (code === 'branch_exists') setTitleError('A hypothesis with this name already exists');
-            // Review 29.8 — a title with letters is refused for a control character (a pasted tab): say that instead.
+            // A title with letters is refused for a control character (a pasted tab): say that instead.
             else if (code === 'invalid_title') setTitleError(/[\p{L}\p{N}]/u.test(title) ? 'Use one line of text, without tabs or special characters' : 'Use letters or numbers in the title');
             else setError(problemText(err, 'The hypothesis could not be started'));
           } finally {
@@ -194,7 +194,7 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
                 titleError ??
                 (slug
                   ? `Name: hypo/${slug}`
-                  : // Review 29.8 — a title the slug can't spell (Cyrillic, CJK) gets a generated name, as on the server.
+                  : // A title the slug can't spell (Cyrillic, CJK) gets a generated name, as on the server.
                     /[\p{L}\p{N}]/u.test(title)
                     ? 'Name: hypo/branch-… (made from the title)'
                     : 'One line, e.g. Anna’s father is the Bremen Hartmut')
@@ -229,16 +229,16 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
 }
 
 /**
- * Story 29.6 (AC12) — *Merge into main…*: the dry run first (what the branch
+ * *Merge into main…*: the dry run first (what the branch
  * changed, and the records main changed in the same fields), then the
  * reasoning and *Merge*, which approves every record listed. Records with
- * conflicts are named; they are decided per field in the review queue (Story
- * 29.7, linked from here), so the dialog does not merge while there are any.
+ * conflicts are named; they are decided per field in the review queue
+ * (linked from here), so the dialog does not merge while there are any.
  * The records are listed (deletions first), the plan's tip and main's tip go
  * with the merge, and a refusal that makes the plan stale fetches it again.
- * Story 35.13: `gone` — the branch left the list while the dialog was open.
+ * `gone` — the branch left the list while the dialog was open.
  */
-export function MergeDialog({ name, title, hypothesis = false, gone = false, onClose, onMerged }: { name: string; title: string; /** Story 29.8 — promote words. */ hypothesis?: boolean; gone?: boolean; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
+export function MergeDialog({ name, title, hypothesis = false, gone = false, onClose, onMerged }: { name: string; title: string; /** A hypothesis branch: the dialog uses the promote wording. */ hypothesis?: boolean; gone?: boolean; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
   const plan = useQuery({ queryKey: ['merge-plan', name], queryFn: async () => (await planBranchMerge(name)).data, retry: false, gcTime: 0 });
   const [why, setWhy] = useState('');
   const [keep, setKeep] = useState(false);
@@ -252,7 +252,7 @@ export function MergeDialog({ name, title, hypothesis = false, gone = false, onC
   return (
     <AppDialog
       open
-      // Review 35.13 — a stray click outside keeps a typed reason (Escape and Cancel still close).
+      // A stray click outside keeps a typed reason (Escape and Cancel still close).
       onClose={busy ? undefined : (_e, reason) => (reason === 'backdropClick' && why.trim() ? undefined : onClose())}
       fullWidth
       maxWidth="sm"
@@ -276,7 +276,7 @@ export function MergeDialog({ name, title, hypothesis = false, gone = false, onC
             setBusy(false);
             return;
           }
-          // Review 35.13 — the merge landed: a failed refresh afterwards is not "not merged", and the
+          // The merge landed: a failed refresh afterwards is not "not merged", and the
           // dialog closes still busy, so "This branch is gone … Nothing was changed" never shows for it.
           await onMerged(res).catch(() => undefined);
           onClose();
@@ -349,18 +349,18 @@ export function MergeDialog({ name, title, hypothesis = false, gone = false, onC
   );
 }
 
-/** Story 35.9 — an update from main keeps the branch's value or takes main's. */
+/** An update from main keeps the branch's value or takes main's. */
 const UPDATE_LABELS = { main: 'Take main’s', branch: 'Keep the branch’s' } as const;
-/** Story 35.13 — conflicted records shown at a time (hundreds of conflicts must not render at once). */
+/** Conflicted records shown at a time (hundreds of conflicts must not render at once). */
 export const CONFLICTS_PAGE = 20;
 
-/** Review 35.9 — what a choice was made on: the conflict's three values (a choice holds only while they do). */
+/** What a choice was made on: the conflict's three values (a choice holds only while they do). */
 const conflictSig = (c: MergeConflict): string => JSON.stringify([c.base, c.main, c.branch]);
 /** `bulk`: set by *… for all* (the next *… for all* may switch it); without it the user chose the field. */
 type UpdateChoices = Record<string, Record<string, { r: MergeResolution; sig: string; bulk?: true }>>;
 
 /**
- * Story 35.9 (deferred from 29.6/29.7) — *Update from main*: the dry run first
+ * *Update from main*: the dry run first
  * (what main changed since the branch left it), then one choice per field that
  * main and the branch both changed (take main's, keep the branch's, or an edited
  * value where the merge API takes one), then the update with those resolutions.
@@ -369,7 +369,7 @@ type UpdateChoices = Record<string, Record<string, { r: MergeResolution; sig: st
  * unchanged are kept. One request id per plan and choices, so a retry after a
  * lost answer replays the first result. Pending proposals (the server refuses
  * the update under them) disable it up front.
- * Story 35.13: *Take main's for all* / *Keep the branch's for all*, conflicts
+ * *Take main's for all* / *Keep the branch's for all*, conflicts
  * shown 20 records at a time, and `gone` (the branch left the list meanwhile).
  */
 export function UpdateFromMainDialog({
@@ -386,7 +386,7 @@ export function UpdateFromMainDialog({
   /** Proposals on the branch still waiting (the server refuses the update). */
   pending?: number;
   gone?: boolean;
-  /** Review 35.13 — a hypothesis: the gone notice in its words. */
+  /** A hypothesis: the gone notice in its words. */
   hypothesis?: boolean;
   onClose: () => void;
   onUpdated: (res: UpdateResult) => Promise<void>;
@@ -406,7 +406,7 @@ export function UpdateFromMainDialog({
   };
   const open = conflicted.reduce((n, e) => n + e.conflicts.filter((c) => chosen(e.id, c) === undefined).length, 0);
   const others = deletionsFirst((p?.entries ?? []).filter((e) => e.conflicts.length === 0));
-  // Review 35.9 — never while the plan is being fetched again (it was just declared stale), nor under pending proposals.
+  // Never while the plan is being fetched again (it was just declared stale), nor under pending proposals.
   const canUpdate = !!p && open === 0 && !plan.isFetching && pending === 0 && !gone;
   const choose = (id: string, c: MergeConflict, r: MergeResolution | undefined) =>
     setStored((all) => {
@@ -417,7 +417,7 @@ export function UpdateFromMainDialog({
       if (Object.keys(mine).length === 0) delete next[id];
       return next;
     });
-  // Story 35.13 — one side for every conflict; per-field choices still work after. Review 35.13: a field
+  // One side for every conflict; per-field choices still work after. A field
   // the user chose (or edited) is kept, only open fields and earlier *… for all* choices take the side.
   const chooseAll = (side: 'main' | 'branch') =>
     setStored((all) => {
@@ -438,7 +438,7 @@ export function UpdateFromMainDialog({
   return (
     <AppDialog
       open
-      // Review 35.13 — a stray click outside keeps the choices made (Escape and Cancel still close).
+      // A stray click outside keeps the choices made (Escape and Cancel still close).
       onClose={busy ? undefined : (_e, reason) => (reason === 'backdropClick' && Object.keys(stored).length > 0 ? undefined : onClose())}
       fullWidth
       maxWidth="md"
@@ -487,7 +487,7 @@ export function UpdateFromMainDialog({
             return;
           }
           setBusy(false);
-          // Review 35.9 — the update is done: close first, then refresh; a failed refresh is not "not updated".
+          // The update is done: close first, then refresh; a failed refresh is not "not updated".
           onClose();
           await onUpdated(res).catch(() => undefined);
         }}

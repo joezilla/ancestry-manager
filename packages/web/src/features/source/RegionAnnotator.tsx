@@ -21,7 +21,7 @@ import type { Region, RegionRectangle } from '../person/types';
 import '@annotorious/react/annotorious-react.css';
 
 /**
- * Story 3.2 — Annotorious wrapper component.
+ * Annotorious wrapper component.
  *
  * Two modes:
  *   - `annotateMode=true`  → mounts <Annotorious> + <ImageAnnotator>; the
@@ -45,7 +45,7 @@ export interface RegionAnnotatorProps {
   /** Called whenever the user creates/updates/deletes a region. */
   onChange: (next: Region[]) => void;
   /**
-   * Story 20.5 — fields stamped on regions the user draws (the scan they
+   * Fields stamped on regions the user draws (the scan they
    * are drawn on). Existing regions keep their own.
    */
   newRegionFields?: Pick<Region, 'attachment_id'>;
@@ -61,19 +61,19 @@ export function RegionAnnotator(props: RegionAnnotatorProps) {
 // ── Read-only mode ───────────────────────────────────────────────────
 
 function ReadOnlyView({ imageUrl, alt, regions }: RegionAnnotatorProps) {
-  // Story 3.2 review P7: bring back the onError handler so a broken image
+  // Bring back the onError handler so a broken image
   // surfaces a caption instead of the browser's silent broken-icon.
   const [loadError, setLoadError] = useState(false);
 
-  // Story 3.2 review P12: separate rectangle regions from non-rectangle
+  // Separate rectangle regions from non-rectangle
   // regions for the aria-label count. Polygon support is post-v0.5 in the
   // UI; the schema permits them, so the read-only path renders rectangles
   // and surfaces a "N unsupported" note for the rest.
   const rectRegions = regions.filter((r) => r.shape.kind === 'rectangle');
   const unsupportedCount = regions.length - rectRegions.length;
 
-  // External vs local image: external URLs need referrerPolicy=no-referrer
-  // (Story 3.1 P5). Local /api/attachment URLs don't.
+  // External vs local image: external URLs need referrerPolicy=no-referrer.
+  // Local /api/attachment URLs don't.
   const isExternal = /^https?:\/\//.test(imageUrl) && !imageUrl.startsWith('/api/');
 
   if (loadError) {
@@ -220,7 +220,7 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: 
   const annotator = useAnnotator<Annotator<ImageAnnotation, ImageAnnotation>>();
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dimsRef = useRef<ImageDimensions | null>(null);
-  // Story 3.2 review P3: track the LAST regions array we pushed to the
+  // Track the LAST regions array we pushed to the
   // annotator. The effect below ONLY pushes when `regions` differs from
   // this ref by shallow identity — guards against the echo loop where our
   // own onChange-driven parent re-render would trigger a setAnnotations()
@@ -230,7 +230,7 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: 
   onChangeRef.current = onChange;
   const newFieldsRef = useRef(newRegionFields);
   newFieldsRef.current = newRegionFields;
-  // Story 3.2 review P7: track image load errors and surface a placeholder
+  // Track image load errors and surface a placeholder
   // when the image source is broken (otherwise annotate mode sits silent on
   // a broken-image icon, naturalWidth is 0, and annotations never initialize).
   const [loadError, setLoadError] = useState(false);
@@ -289,7 +289,7 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: 
       if (!dims) return;
       const region = annotationToRegion(a, dims);
       if (!region) return;
-      // Story 20.5: a move/resize changes only the shape. Replacing the whole
+      // A move/resize changes only the shape. Replacing the whole
       // region used to drop its transcription/claim/note, its scan
       // (attachment_id, page) and its original created/created_by.
       const next = withUpdatedShape(lastAppliedRef.current, region);
@@ -311,7 +311,7 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: 
     };
   }, [annotator]);
 
-  // Story 3.2 review P7: surface image load failure with a recovery affordance
+  // Surface image load failure with a recovery affordance
   // BEFORE rendering the Annotator (which can't initialize without naturalWidth).
   if (loadError) {
     return (
@@ -364,7 +364,7 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: 
  * null when the shape kind isn't supported by the current Annotorious bridge
  * (v0.5 ships rectangles only).
  *
- * Story 3.2 review P2: use Annotorious's `ShapeType.RECTANGLE` enum instead
+ * Use Annotorious's `ShapeType.RECTANGLE` enum instead
  * of the literal string + double-cast. This keeps type-safety end to end and
  * tracks any future Annotorious enum-value rename automatically.
  */
@@ -404,7 +404,7 @@ export function regionToAnnotation(
  * drew a polygon via a non-rectangle tool — defensive; we only configure
  * the rectangle tool).
  *
- * Story 3.2 review P1: pixelRectToNormalized may return null for degenerate
+ * pixelRectToNormalized may return null for degenerate
  * drags (sub-MIN-pixel, non-finite). We propagate that null so the bridge
  * drops the Annotorious event rather than staging an invisible region.
  *
@@ -452,7 +452,7 @@ export function annotationToRegion(
 }
 
 /**
- * Story 20.5 — apply a move/resize from the annotator: only the shape of the
+ * Apply a move/resize from the annotator: only the shape of the
  * matching region changes; its annotation, scan and provenance stay.
  */
 export function withUpdatedShape(regions: readonly Region[], moved: Region): Region[] {

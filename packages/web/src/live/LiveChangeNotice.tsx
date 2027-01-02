@@ -6,7 +6,7 @@ import { isOwnWrite } from '../api/client';
 import { useLiveUpdates } from './LiveUpdatesProvider';
 
 /**
- * Story 21.4 — a small, auto-dismissing notice when someone else (usually
+ * A small, auto-dismissing notice when someone else (usually
  * Claude over MCP) changes what's on screen: "Claude proposed 2 changes to
  * this person", "Changes to this source were applied". The page itself has
  * already refreshed (LiveUpdatesProvider); this just says why. Changes this

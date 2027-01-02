@@ -6,7 +6,7 @@ import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { MediaViewerDialog, useAttachmentDetail } from '../attachments';
 
 /**
- * Story 21.5 — media attached to a fact or event (conclusion.attachment_ids):
+ * Media attached to a fact or event (conclusion.attachment_ids):
  * a "N media" badge with small thumbnails for images and an icon for other
  * kinds. Clicking opens a viewer: images full size, other kinds in the
  * existing attachment viewer (PDF, audio, video, transcript).
@@ -48,7 +48,7 @@ function MediaThumb({ id, onOpen }: { id: string; onOpen: () => void }) {
   const detail = useAttachmentDetail(id);
   const fm = detail.data?.data.frontmatter;
   const name = fm?.original_filename ?? id;
-  // Story 26.4b/26.5: by id (blob records have no local_path): the thumbnail,
+  // By id (blob records have no local_path): the thumbnail,
   // then the full image, then a broken-image icon (store offline, not cached).
   const isImg = fm?.kind === 'img';
   return (

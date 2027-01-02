@@ -8,11 +8,11 @@ import type { PersonFrontmatter } from './types';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.2 — `<FactsTab>`.
+ * `<FactsTab>`.
  *
- * Replaces the Story 12.1 `<FactsTabPlaceholder>` with the real surface:
+ * The Facts tab:
  *   - Section header: "Life arc · facts" + count + Filter (no-op) +
- *     disabled "Add fact" button (Story 12.5 unblocks).
+ *     disabled "Add fact" button (unblocks).
  *   - LifeArcV2 gradient lifeline.
  *   - TimelineV2 vertical fact rail with FactCards.
  *   - EvidencePeek floating panel — owned by this component so the
@@ -27,7 +27,7 @@ export interface FactsTabProps {
 
 export function FactsTab({ person, isLoading }: FactsTabProps) {
   const [peek, setPeek] = useState<{ refId: string; anchor: HTMLElement | null } | null>(null);
-  // Story 12.2 P-Blind (review): useCallback so EvidencePeek's effect
+  // useCallback so EvidencePeek's effect
   // doesn't re-register window listeners on every FactsTab render.
   const handlePeekDismiss = useCallback(() => setPeek(null), []);
 

@@ -64,7 +64,7 @@ interface TabDef {
 }
 
 /**
- * Story 12.1 — Sticky 7-tab bar for the Person page.
+ * Sticky 7-tab bar for the Person page.
  *
  * The eighth tab "Life story" is locked (disabled with a lock icon) per
  * design — it represents a future LLM-generated narrative surface that
@@ -98,7 +98,7 @@ export function TabBarV2({ active, onChange, counts }: TabBarV2Props) {
       data-testid="tab-bar-v2"
       sx={{
         position: 'sticky',
-        // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.6): the page scrolls inside the shell, so stick
+        // Rootline 2.0 (docs/ui/ui-rules.md §4.6): the page scrolls inside the shell, so stick
         // at its top (below the section sub-navigation when there is one), not 64px down.
         top: 'var(--sh-sticky-top, 0px)',
         zIndex: theme.zIndex.appBar - 1,

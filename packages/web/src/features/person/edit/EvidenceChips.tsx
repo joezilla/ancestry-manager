@@ -3,11 +3,11 @@ import { Icon, IdCopy, unknownLabel } from '../../../ui';
 import { useEntityName } from '../../../api/names';
 
 /**
- * Story 12.6 — `<EvidenceChips>`: read-only display of a relation's
+ * `<EvidenceChips>`: read-only display of a relation's
  * `evidence_refs[]`. Each ref is a composite `S-<ULID>#EV-<ULID>` string.
  *
  * Adding/removing citations on a relation is out of scope for v0.5 (no
- * EvidencePicker exists yet). Matches Story 12.5's read-only-evidence-on-
+ * EvidencePicker exists yet). Matches the read-only-evidence-on-
  * edit-page convention. When the v0.6 EvidencePicker arrives, this
  * component grows an `onRemove` prop without breaking callers.
  */

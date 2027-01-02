@@ -15,7 +15,7 @@ const PREFIX_TO_TYPE: Record<string, 'person' | 'source' | 'artifact' | 'event' 
   P: 'person',
   S: 'source',
   AR: 'artifact',
-  A: 'artifact', // Story 35.5: artifacts created before it carry A-; still valid.
+  A: 'artifact', // Artifacts created before it carry A-; still valid.
   E: 'event',
   PL: 'place',
 };

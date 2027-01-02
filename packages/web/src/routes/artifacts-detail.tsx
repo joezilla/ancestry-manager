@@ -3,7 +3,7 @@ import { Typography } from '@mui/material';
 import { ArtifactView } from '../features/artifact/ArtifactView';
 
 /**
- * Story 4.1 — Artifact detail route. Replaces the Story 2.1 placeholder.
+ * Artifact detail route.
  */
 export default function ArtifactsDetail() {
   const { id } = useParams<{ id: string }>();

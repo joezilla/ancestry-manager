@@ -1,5 +1,5 @@
 /**
- * Story 14.1 — shared attachments surface for any entity that has
+ * Shared attachments surface for any entity that has
  * `attachments[]` in its frontmatter (Source, Artifact, Person, Event).
  *
  * - `<PDFViewer file>` — pure renderer; accepts URL / File / Blob / ArrayBuffer.
@@ -9,11 +9,11 @@
  *    routing logic.
  * - `useAttachmentDetail(id)` — TanStack hook for the Attachment entity.
  *
- * Story 14.2 will add `<AudioPlayer>`, `<VideoPlayer>`, `<TranscriptViewer>`
+ * Will add `<AudioPlayer>`, `<VideoPlayer>`, `<TranscriptViewer>`
  * here; `AttachmentSlot` extends to route them.
  */
 
-// Story 35.14 — the barrel exports the lazy viewer under the old name: a static
+// The barrel exports the lazy viewer under the old name: a static
 // re-export of './PDFViewer' would put react-pdf into every screen using it.
 export { LazyPDFViewer as PDFViewer } from './LazyPDFViewer';
 export type { PDFViewerProps } from './PDFViewer';
@@ -26,7 +26,7 @@ export type { AttachmentSlotProps } from './AttachmentSlot';
 export { useAttachmentDetail } from './use-attachment-detail';
 export { UploadPendingBadge, useQueuedBlobs } from './UploadPendingBadge';
 export type { AttachmentFrontmatter, AttachmentResponse, AttachmentKind } from './types';
-// Story 14.2 — audio / video / transcript renderers + helpers.
+// Audio / video / transcript renderers + helpers.
 export { AudioPlayer } from './AudioPlayer';
 export type { AudioPlayerProps } from './AudioPlayer';
 export { VideoPlayer } from './VideoPlayer';

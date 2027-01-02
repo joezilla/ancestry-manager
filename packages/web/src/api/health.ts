@@ -1,7 +1,7 @@
 import { apiGet, type ApiOptions, type ApiResult } from './client';
 
 /**
- * Story 26.3 — `GET /api/health`: the blob store and its upload queue.
+ * `GET /api/health`: the blob store and its upload queue.
  * Mirrors the server's `HealthResponse` (the web app never imports core).
  */
 export interface OutboxStatus {
@@ -19,11 +19,11 @@ export interface HealthResponse {
   version: string;
   /** The server's build (absent on older servers). */
   build?: { revision: string | null; built_at: string | null; started_at: string };
-  /** Story 31.2 — the data repo branch the app works on. */
+  /** The data repo branch the app works on. */
   branch?: string | null;
-  /** Story 28.3 — starting | setup-required | ready (absent on older servers = ready). */
+  /** `starting` | setup-required | ready (absent on older servers = ready). */
   status?: 'starting' | 'setup-required' | 'ready';
-  /** Story 28.3 — true in server mode (the Docker container). */
+  /** True in server mode (the Docker container). */
   server_mode?: boolean;
   blob_store: {
     configured: boolean;
@@ -37,7 +37,7 @@ export function getHealth(opts?: ApiOptions): Promise<ApiResult<HealthResponse>>
   return apiGet<HealthResponse>('/api/health', opts);
 }
 
-/** Story 26.4b — `GET /api/blob_queue`: the blobs waiting in the outbox. */
+/** `GET /api/blob_queue`: the blobs waiting in the outbox. */
 export interface BlobQueueResponse {
   configured: boolean;
   queued: Array<{ sha256: string; size: number; since?: string }>;

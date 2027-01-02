@@ -9,7 +9,7 @@ export interface AppNavigate {
 }
 
 /**
- * Story 29.4 — `navigate()` that keeps the viewed branch on in-app paths
+ * `navigate()` that keeps the viewed branch on in-app paths
  * (pass `keepBranch: false` to leave it, e.g. "back to main").
  */
 export function useNavigate(): AppNavigate {

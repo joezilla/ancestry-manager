@@ -1,6 +1,13 @@
 # Rootline app: shell, tree explorer, sources — implementation plan
 
-Status: **draft for review** (2026-12-18). Nothing below is built yet except where marked *exists*.
+> **Historical (marked 2027-01-01, Story 35.18).** This was the implementation plan of 2026-12-18. It was built in
+> Epics 18, 31 and 32 (shell, tree explorer v4, sources library, then the Rootline 2.0 consistency pass) and has
+> drifted since: some names below no longer exist (for example `GlobalSearchBar`, replaced by the shell's
+> `ShellSearch`, and `AppShell`, replaced by `RootlineShell`), and "exists" / "new" describe the code of that day.
+> Read it as history. What governs screens now: `docs/ui/ui-rules.md`, `docs/ui/patterns.md` and the code in
+> `packages/web/src/shell/`, `features/tree/` and `features/source/`.
+
+Status (original): **draft for review** (2026-12-18). Nothing below is built yet except where marked *exists*.
 
 References in this folder: `APP_SHELL.md` + `AppShell.jsx` + `shell.css`; `TREE_VIEW_V4_SPEC.md` +
 `TreeExplorer-v4.jsx` + `tree-v4.css`; `SOURCES_SPEC.md` + `SourceLibrary.jsx` + `sources.css`.

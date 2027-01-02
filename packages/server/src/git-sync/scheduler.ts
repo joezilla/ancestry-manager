@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { SYNC_OPERATION, onCommitted, onRefsChanged, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@ancestry-manager/core';
 
 /**
- * Story 28.5 — the server's push scheduler (ADR-P5 decision 7,
+ * The server's push scheduler (ADR-P5 decision 7,
  * server-deployment-spec §6). Server mode only.
  *
  * - Runs every `intervalMinutes`, and `debounceMs` after the last committed
@@ -25,13 +25,13 @@ export interface SyncStatus {
   last_error: string | null;
   conflict_since: string | null;
   next_run_at: string | null;
-  /** Story 29.10 — branches and tags the last refs step could not send (0 when none, or not run yet). */
+  /** Branches and tags the last refs step could not send (0 when none, or not run yet). */
   refs_failed: number;
-  /** Story 29.10 — while the refs step backs off: when it runs again (with the next sync after it). */
+  /** While the refs step backs off: when it runs again (with the next sync after it). */
   refs_retry_at: string | null;
-  /** Review 29.10 — refs GitHub has with other history under the same name (never overwritten; the owner resolves them). Not retried with back-off. */
+  /** Refs GitHub has with other history under the same name (never overwritten; the owner resolves them). Not retried with back-off. */
   refs_conflicted: number;
-  /** Review 29.10 — branches deleted here that stay on GitHub (their last state is kept nowhere else there). */
+  /** Branches deleted here that stay on GitHub (their last state is kept nowhere else there). */
   refs_kept: number;
 }
 
@@ -59,13 +59,13 @@ export class GitSyncScheduler {
   private debounce: NodeJS.Timeout | null = null;
   private running: Promise<SyncStatus> | null = null;
   private failures = 0;
-  /** Story 29.10 — consecutive refs-step failures (backs off on its own; main's schedule is untouched). */
+  /** Consecutive refs-step failures (backs off on its own; main's schedule is untouched). */
   private refsFailures = 0;
   private authWarned = false;
   private stopped = true;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeRefs: (() => void) | null = null;
-  /** A commit landed during a run: run again when it ends (28.5 review). */
+  /** A commit landed during a run: run again when it ends. */
   private dirty = false;
   private readonly now: () => Date;
   private readonly debounceMs: number;
@@ -98,17 +98,17 @@ export class GitSyncScheduler {
     try {
       const { refs_failures, ...saved } = JSON.parse(await readFile(this.file, 'utf8')) as Partial<SyncStatus> & { refs_failures?: unknown };
       this.status = { ...this.status, ...saved, state: saved.state === 'running' ? 'idle' : (saved.state ?? 'idle'), next_run_at: null };
-      // Review 29.10 — the refs back-off carries on after a restart (1 … 60 minutes), not from 1 again.
+      // The refs back-off carries on after a restart (1 … 60 minutes), not from 1 again.
       if (typeof refs_failures === 'number' && Number.isSafeInteger(refs_failures) && refs_failures >= 0) this.refsFailures = refs_failures;
     } catch {
       // no saved status yet
     }
     this.stopped = false;
     this.unsubscribe = onCommitted(this.deps.dataRepoRoot, (info) => {
-      // Story 29.10 — commits on any branch schedule a run: branches are pushed too.
+      // Commits on any branch schedule a run: branches are pushed too.
       if (info.operation !== SYNC_OPERATION) this.onCommit(); // a pull's own notification never schedules a sync
     });
-    // Review 29.10 — a branch opened, discarded or asked for review, or a snapshot taken (no transaction commit): backed up soon too.
+    // A branch opened, discarded or asked for review, or a snapshot taken (no transaction commit): backed up soon too.
     this.unsubscribeRefs = onRefsChanged(this.deps.dataRepoRoot, () => this.onCommit());
     if (this.status.state === 'conflict' || this.status.state === 'blocked') return; // waits for resume()
     this.schedule(5_000); // soon after start: catch up with GitHub
@@ -165,7 +165,7 @@ export class GitSyncScheduler {
   /**
    * Run once now (or join the run in progress). `manual` (the owner's "Sync
    * now"): the branches and snapshots step runs even while it backs off
-   * (review 29.10 — after fixing the cause, the owner need not wait an hour).
+   * (after fixing the cause, the owner need not wait an hour).
    */
   runNow(opts: { manual?: boolean } = {}): Promise<SyncStatus> {
     if (this.running) return this.running;
@@ -203,7 +203,7 @@ export class GitSyncScheduler {
     this.stop();
     if (!ctx.queueIdle || ctx.signal.aborted) return;
     if (['offline', 'auth-failed', 'conflict', 'blocked', 'no-remote'].includes(this.status.state)) return;
-    // Push only (no fetch, no merge), bounded; give up when the shutdown budget runs out (28.5 review).
+    // Push only (no fetch, no merge), bounded; give up when the shutdown budget runs out.
     const aborted = new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }));
     const work = (async () => {
       if (this.running) await this.running;
@@ -233,7 +233,7 @@ export class GitSyncScheduler {
       });
     } catch (err) {
       result = { outcome: 'offline', ahead: 0, behind: 0, pulled: 0, pushed: false, error: 'the sync failed unexpectedly; see the server log' };
-      // Never git's raw stderr or argv: the server's loggers redact errors (Story 35.6: subcommand, exit, redacted stderr).
+      // Never git's raw stderr or argv: the server's loggers redact errors (subcommand, exit, redacted stderr).
       this.deps.logger.warn({ err }, 'git sync: unexpected error');
     }
     this.status.last_outcome = result.outcome;
@@ -286,11 +286,11 @@ export class GitSyncScheduler {
     return this.getStatus();
   }
 
-  /** Story 29.10 — a refs failure backs off 1, 2, 4 … 60 minutes, separately from main; a clean step resets it. */
+  /** A refs failure backs off 1, 2, 4 … 60 minutes, separately from main; a clean step resets it. */
   private recordRefs(refs: NonNullable<SyncResult['refs']>): void {
     this.status.refs_failed = refs.failed;
     this.status.refs_kept = refs.kept;
-    // Review 29.10 — a conflict needs the owner, so it is not retried with back-off; logged when the count changes (counts only).
+    // A conflict needs the owner, so it is not retried with back-off; logged when the count changes (counts only).
     const conflicted = refs.conflicted ?? 0;
     if (conflicted !== this.status.refs_conflicted && conflicted > 0) this.deps.logger.warn({ refs_conflicted: conflicted }, 'git sync: some branches or snapshots have other history on GitHub under the same name; not overwritten');
     this.status.refs_conflicted = conflicted;

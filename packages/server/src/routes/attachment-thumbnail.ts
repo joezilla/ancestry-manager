@@ -16,10 +16,10 @@ import { canReadAttachment, etagMatches } from '../attachments/serving-policy.js
 
 /**
  * `GET /api/attachment_thumbnail/:id`: a small picture of an Attachment for
- * gallery and album tiles — page 1 of a PDF (PNG), or (Story 26.5) an image
+ * gallery and album tiles — page 1 of a PDF (PNG), or an image
  * scaled to 320 px (WebP).
  *
- * Story 26.5: with a blob store the thumbnail is a derived blob
+ * With a blob store the thumbnail is a derived blob
  * (`derived/<sha256>/<variant>`), rendered once per content; without one it is
  * saved under `.ancestry-manager-state/thumbs/` as before. Git files are
  * resolved through `executeAttachment` (the byte routes' traversal defenses);
@@ -64,7 +64,7 @@ export function registerAttachmentThumbnailRoute(
         request.log.error({ err, attachment_id: id, request_id: request.requestId }, 'attachment_thumbnail: readEntity failed');
         throw err;
       }
-      // Story 26.5 — the read-permission hook (Epic 27).
+      // The read-permission hook (Epic 27).
       if (!canReadAttachment(ctx, record, request)) {
         sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `attachment_thumbnail: you may not read ${id}`, requestId: request.requestId }));
         return;
@@ -134,7 +134,7 @@ export function registerAttachmentThumbnailRoute(
         reply.code(304);
         return reply.send();
       }
-      // Review fix: HEAD answers from the ETag; it never draws a thumbnail.
+      // HEAD answers from the ETag; it never draws a thumbnail.
       if (request.method === 'HEAD') {
         reply.header('etag', etag);
         reply.header('cache-control', CACHE_CONTROL);

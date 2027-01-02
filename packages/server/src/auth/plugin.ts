@@ -19,12 +19,12 @@ import { registerAuthRoutes } from './routes.js';
 import { parseBearer, tokenPrincipal } from './tokens.js';
 
 /**
- * Story 27.2 — auth mode (ADR-P4, spec §1, §5, §10, §11). Registered by
+ * Auth mode (ADR-P4, spec §1, §5, §10, §11). Registered by
  * buildApp ONLY when auth is on: in local mode none of this runs.
  *
  * One onRequest hook, in order. Every decision uses the MATCHED ROUTE PATTERN
  * (`request.routeOptions.url`), not the raw URL: the router decodes
- * percent-encoding, so `/%61pi/users` reaches `/api/users` (27.2 review).
+ * percent-encoding, so `/%61pi/users` reaches `/api/users`.
  *   1. /mcp keeps its own token check; on a network bind without an MCP token,
  *      only this machine may use it;
  *   2. no active owner yet → 503 setup-required (except setup, session, health, SPA);
@@ -48,12 +48,12 @@ export interface AuthUser {
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** Story 27.2 — the logged-in user (auth mode only). */
+    /** The logged-in user (auth mode only). */
     authUser?: AuthUser;
-    /** Story 27.2 — the current session's hash and CSRF token (auth mode only). */
+    /** The current session's hash and CSRF token (auth mode only). */
     authSession?: { idSha256: string; csrfToken: string };
     /**
-     * Story 27.3 — who the request acts as: always `local` with auth off; in auth
+     * Who the request acts as: always `local` with auth off; in auth
      * mode the logged-in user, or null when unauthenticated.
      */
     principal: Principal | null;
@@ -78,10 +78,10 @@ export interface AuthRuntime {
   nowMs: () => number;
   loginLimiter: SlidingWindow;
   setupLimiter: SlidingWindow;
-  /** Story 27.4: run after setup creates the first owner (imports the 11.4 token). */
+  /** Run after setup creates the first owner (imports the 11.4 token). */
   afterOwnerCreated?: () => Promise<void>;
   /**
-   * Review 29.9 — how many `work/<username>/…` branches exist (any letter case);
+   * How many `work/<username>/…` branches exist (any letter case);
    * set by buildApp from the data repo. A new account can't take a username
    * whose workspace is still there.
    */
@@ -144,7 +144,7 @@ function decodedRequestPath(request: FastifyRequest): string {
 
 /**
  * SPA static files and client routes: a read whose route pattern AND decoded
- * request path are both outside /api and /mcp. (27.3 review: with the SPA
+ * request path are both outside /api and /mcp. (With the SPA
  * built, `GET /api/<unknown>` matches the `/*` wildcard; it must still be
  * treated as an API path, so it needs a login.)
  */
@@ -243,7 +243,7 @@ export function audit(rt: AuthRuntime, request: FastifyRequest | null, action: s
 const rejectedAt = new WeakMap<AuthRuntime, Map<string, number>>();
 
 /**
- * Audit a rejected token at most once a minute per client address (27.4 review:
+ * Audit a rejected token at most once a minute per client address (when it was
  * keyed by the caller-chosen hint, a flood of guesses grew memory and the audit
  * log without limit). Used by the API hook and by /mcp.
  */
@@ -267,11 +267,11 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
     const path = decisionPath(request);
     const key = `${method} ${path}`;
 
-    // 1. /mcp checks its personal token itself (transport/streamable-http.ts,
-    // Story 27.4), answering in JSON-RPC form as MCP clients expect.
+    // 1. /mcp checks its personal token itself (transport/streamable-http.ts),
+    // answering in JSON-RPC form as MCP clients expect.
     if (path === MCP_HTTP_PATH) return;
     const spa = isSpaRequest(request, method, path);
-    // Public routes come from the permission table (27.3 review: one source).
+    // Public routes come from the permission table (one source).
     // The SPA wildcard (`/*`) counts as matched only for real SPA requests: an
     // unknown /api path that falls into it is treated as unmatched (login, then 404).
     const pattern = request.routeOptions?.url;
@@ -285,7 +285,7 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       return reply;
     }
 
-    // 3a. A personal token (Story 27.4) wins over the cookie. A bearer header
+    // 3a. A personal token wins over the cookie. A bearer header
     // that doesn't resolve is a 401 (never "try the cookie instead").
     const bearer = parseBearer(request.headers.authorization);
     let viaToken = false;
@@ -304,7 +304,7 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
 
     // 3b. Resolve the session cookie (also on public routes, for /api/auth/session).
     // A request that sent a bearer token is never upgraded by a cookie, even on a
-    // public route where a bad token isn't refused (27.4 review): it stays anonymous.
+    // public route where a bad token isn't refused: it stays anonymous.
     const raw = bearer.kind !== 'none' ? undefined : request.cookies?.[SESSION_COOKIE];
     let renew: { idSha256: string; raw: string } | null = null;
     if (typeof raw === 'string' && raw.length > 0) {
@@ -344,7 +344,7 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       return reply;
     }
 
-    // 5. The permission table (Story 27.3). A matched route always has an entry
+    // 5. The permission table. A matched route always has an entry
     // (app.ts refuses to start otherwise); no matched route → let it 404.
     // Deny by default: a matched route without an entry is refused (app.ts
     // refuses to start with one, so this is a second line of defence).

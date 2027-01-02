@@ -1,15 +1,15 @@
 /**
- * Story 26.4b — the Storage maintenance screen's HTTP routes. Human-only:
+ * The Storage maintenance screen's HTTP routes. Human-only:
  * these are not MCP tools and not in the operation registry (deleting blobs
  * stays off MCP, owner decision in 26.4).
  *
  *   GET  /api/blobs/audit                      -> auditBlobs (no verify: CLI only)
  *   GET  /api/blobs/unreferenced?grace_days=N  -> findUnreferencedBlobs
  *   POST /api/blobs/delete_unreferenced        { sha256s, confirmed: true } -> deleteUnreferencedBlobs
- *   GET  /api/blobs/content/:sha256            -> one stored file's bytes (Story 32.7: view an unused file)
- *   GET  /api/blobs/verify/:sha256             -> verifyStoredBlob (Story 32.7: check one file)
+ *   GET  /api/blobs/content/:sha256            -> one stored file's bytes (view an unused file)
+ *   GET  /api/blobs/verify/:sha256             -> verifyStoredBlob (check one file)
  *
- * Story 32.7 — the audit names the attachments it lists (`attachments`), and
+ * The audit names the attachments it lists (`attachments`), and
  * the unused-file list carries what history knows about each file (`last_known`).
  *
  * Guards (like the settings routes): the client must be this machine, the
@@ -76,12 +76,12 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     // from this machine", which can't hold behind Docker's port mapping.
     if (!opts.authMode) {
       if (!isLoopbackIp(request.ip) || !hostAllowed(request.headers.host, allowedHosts)) return forbid('not addressed to this machine');
-      // Review fix: a reverse proxy on this machine (tailscale serve, cloudflared,
+      // A reverse proxy on this machine (tailscale serve, cloudflared,
       // Caddy) makes remote clients look local — refuse anything forwarded.
       if (FORWARDING_HEADERS.some((h) => request.headers[h] !== undefined)) return forbid('forwarded through a proxy');
     }
-    // Review fix: a page on another site can't drive these routes from a local browser.
-    // Story 35.1: the same checks as the global local-mode guard (transport/local-origin-guard.ts).
+    // A page on another site can't drive these routes from a local browser.
+    // The same checks as the global local-mode guard (transport/local-origin-guard.ts).
     if (isCrossSite(request.headers)) return forbid('sent from another site');
     if (!opts.authMode && !originAllowed(request.headers.origin, allowedHosts)) return forbid('sent from another origin');
     if (needsJson && !String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
@@ -201,16 +201,16 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       const n = await upstreamName(ctx.dataRepoRoot);
       upstream = n.upstream !== null ? { name: n.upstream, remotes: true } : { name: null, remotes: n.remotes, ...(n.reason ? { problem: n.reason } : {}) };
     } catch (err) {
-      upstream = { name: null, remotes: true, problem: safeErrorSummary(err) }; // Story 35.6
+      upstream = { name: null, remotes: true, problem: safeErrorSummary(err) };
     }
-    // Story 32.7 — names, types and last use from the data repo's history.
+    // Names, types and last use from the data repo's history.
     let last_known: Awaited<ReturnType<typeof lastKnownInfo>> = {};
     try {
       last_known = await lastKnownInfo(ctx.dataRepoRoot, ctx.index, [...report.deletable, ...report.within_grace, ...report.age_unknown].map((b) => b.sha256));
     } catch (err) {
       request.log.warn({ request_id: request.requestId, err: (err as Error).message }, 'blobs/unreferenced: could not read the history for file names');
     }
-    // Story 31.2/32.7 — off main, files used only on main look unused (and the delete is refused): say so up front.
+    // Off main, files used only on main look unused (and the delete is refused): say so up front.
     let branch: string | null = null;
     try {
       const why = await notOnMainReason(ctx.dataRepoRoot);
@@ -218,7 +218,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     } catch {
       // unknown: the delete re-checks
     }
-    // Story 29.10 — files used on other branches count as used (core audit), so other branches no longer block a delete.
+    // Files used on other branches count as used (core audit), so other branches no longer block a delete.
     return { ...report, upstream, last_known, off_main_branch: branch, remote_unchecked };
   });
 
@@ -236,10 +236,10 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
 
     const refuse = (title: string, detail: string) =>
       sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title, status: 409, detail, requestId: request.requestId }));
-    // Story 31.2: only on main (another branch hides records used only on main).
+    // Only on main (another branch hides records used only on main).
     const offMain = await notOnMainReason(ctx.dataRepoRoot);
     if (offMain) return refuse('Not on the main branch', offMain);
-    // Story 29.10 — files used at the tip of any branch, snapshot or kept tip, or
+    // Files used at the tip of any branch, snapshot or kept tip, or
     // in an open branch's folder, are referenced (core audit): branches no longer block.
     let upstream: string | null;
     try {
@@ -262,7 +262,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     // every other write. Inside both, re-check the local ahead/behind count:
     // a commit may have landed since the fetch. The gated upload section
     // never takes the repo write lock (so this order cannot deadlock).
-    // Review 29.10 — every branch and tag on the remote (another copy's, or one deleted
+    // Every branch and tag on the remote (another copy's, or one deleted
     // here but kept there) counts: its tips are read, fetched if missing; unreadable ones refuse.
     let remoteTips: Awaited<ReturnType<typeof remoteTipsForGc>>;
     try {

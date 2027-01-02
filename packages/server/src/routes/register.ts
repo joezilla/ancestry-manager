@@ -35,14 +35,14 @@ import { registerUpdatePlaceMetadataRoute } from './update-place-metadata.js';
 import { registerMarkDisambiguationRelationRoute } from './mark-disambiguation-relation.js';
 import { registerCreateArtifactRoute } from './create-artifact.js';
 import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.js';
-// Story 12.4 — Person editing routes.
+// Person editing routes.
 import { registerCreatePersonRoute } from './create-person.js';
 import { registerUpdatePersonMetadataRoute } from './update-person-metadata.js';
 import { registerWriteRoute } from './write-route-helper.js';
 import { registerCreateConclusionRoute } from './create-conclusion.js';
 import { registerUpdatePersonRelationsRoute } from './update-person-relations.js';
 import { registerAttachPortraitToPersonRoute } from './attach-portrait-to-person.js';
-// Story 13.4 — Attachment-entity creation route.
+// Attachment-entity creation route.
 import { registerCreateAttachmentRoute } from './create-attachment.js';
 import { registerUpdateStagedPayloadRoute } from './update-staged-payload.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
@@ -70,35 +70,35 @@ export async function registerAllRoutes(
   registry: OperationRegistry,
 ): Promise<void> {
   // Reads
-  registerHealthRoute(app, ctx); // Story 26.3
-  registerBlobQueueRoute(app, ctx); // Story 26.4b
+  registerHealthRoute(app, ctx);
+  registerBlobQueueRoute(app, ctx);
   registerGetEntityRoute(app, ctx);
   registerGetBacklinksRoute(app, ctx);
-  registerPersonGalleryRoute(app, ctx); // Story 21.6
-  registerTodoRoutes(app, ctx); // Story 22.1
+  registerPersonGalleryRoute(app, ctx);
+  registerTodoRoutes(app, ctx);
   registerQualityRoutes(app, ctx); // Epic 23
   registerAlbumPhotoRoutes(app, ctx); // Epic 24
   registerCollectionRoutes(app, ctx); // collections, people on sources
-  registerResolveNamesRoute(app, ctx); // Story 32.4: names for record IDs
-  registerBranchRoutes(app, ctx); // Story 31.2 — the working branch
-  registerBranchMergeRoutes(app, ctx); // Story 29.6 — merge per record
-  registerDiffRoutes(app, ctx); // Story 29.3 — per-record diff
-  registerSnapshotRoutes(app, ctx); // Story 29.2 — snapshots
+  registerResolveNamesRoute(app, ctx); // Names for record IDs
+  registerBranchRoutes(app, ctx); // The working branch
+  registerBranchMergeRoutes(app, ctx); // Merge per record
+  registerDiffRoutes(app, ctx); // Per-record diff
+  registerSnapshotRoutes(app, ctx); // Snapshots
   registerAttachmentTranslationRoutes(app, ctx);
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
-  // Story 7.4 — single-staged-write detail fetch (HTTP-only; not an MCP tool).
+  // Single-staged-write detail fetch (HTTP-only; not an MCP tool).
   registerGetStagedWriteRoute(app, ctx);
-  // Story 7.6 — SSE auto-refresh of the review queue. HTTP-only (no MCP).
+  // SSE auto-refresh of the review queue. HTTP-only (no MCP).
   registerStagedWritesStreamRoute(app, ctx);
   registerAttachmentRoute(app, ctx);
-  // Story 14.2 — ID-based serve route w/ entity-mime override.
+  // ID-based serve route w/ entity-mime override.
   registerServeAttachmentRoute(app, ctx);
   // First-page PNG thumbnails for PDF Attachments (person Gallery tiles).
   registerAttachmentThumbnailRoute(app, ctx);
 
-  // Binary uploads (Story 6.1 inbox).
+  // Binary uploads (inbox).
   registerUploadAttachmentRoute(app, ctx);
 
   // Writes (use the registry to find operation handlers)
@@ -114,12 +114,12 @@ export async function registerAllRoutes(
   registerMarkDisambiguationRelationRoute(app, ctx, registry);
   registerCreateArtifactRoute(app, ctx, registry);
   registerUpdateArtifactMetadataRoute(app, ctx, registry);
-  // Story 12.4 — Person editing routes. create_person is staged by default and
-  // direct from the web app, with its own direct answer (Story 35.10: through
+  // Person editing routes. create_person is staged by default and
+  // direct from the web app, with its own direct answer (through
   // registerWriteRoute like every other write route).
   registerCreatePersonRoute(app, ctx, registry);
   registerUpdatePersonMetadataRoute(app, ctx, registry);
-  registerWriteRoute(app, ctx, registry, 'update_person_attachments', { allowDirect: true }); // Story 21.6
+  registerWriteRoute(app, ctx, registry, 'update_person_attachments', { allowDirect: true });
   // Epic 24 — photo albums: staged by default, direct from the web app.
   for (const name of ['create_album', 'update_album', 'update_album_items', 'create_photo', 'update_photo', 'update_attachment_transcription', 'update_attachment_translation', 'update_evidence_attachments', 'update_source_attachments']) {
     registerWriteRoute(app, ctx, registry, name, { allowDirect: true });
@@ -132,36 +132,36 @@ export async function registerAllRoutes(
   registerUpdatePersonRelationsRoute(app, ctx, registry);
   registerAttachPortraitToPersonRoute(app, ctx, registry);
 
-  // Story 13.4 — Attachment-entity creation. Pairs with POST /api/upload_attachment.
+  // Attachment-entity creation. Pairs with POST /api/upload_attachment.
   registerCreateAttachmentRoute(app, ctx, registry);
 
-  // Story 6.3 — HTTP-only mutation of staged payloads. Not an MCP tool.
+  // HTTP-only mutation of staged payloads. Not an MCP tool.
   registerUpdateStagedPayloadRoute(app, ctx);
 
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);
   registerRejectStagedWriteRoute(app, ctx, registry);
 
-  // Story 7.5 — bulk staging operations. HTTP-only (no MCP per AC16).
+  // Bulk staging operations. HTTP-only (no MCP).
   registerBulkApproveStagedWritesRoute(app, ctx, registry);
   registerBulkRejectStagedWritesRoute(app, ctx);
 
-  // Story 7.1 — batch lifecycle (start/end require AI provenance; list does not).
+  // Batch lifecycle (start/end require AI provenance; list does not).
   registerStartBatchRoute(app, ctx);
   registerEndBatchRoute(app, ctx);
   registerListBatchesRoute(app, ctx);
 
-  // Story 7.7 — GEDCOM 7 export. Direct-execute op; commits as kind:'human'.
+  // GEDCOM 7 export. Direct-execute op; commits as kind:'human'.
   registerExportGedcom7Route(app, ctx);
 
-  // Story 8.2 — Smart Groups CRUD. HTTP-only (no MCP per AC23); direct-execute.
+  // Smart Groups CRUD. HTTP-only (no MCP); direct-execute.
   registerSmartGroupsRoutes(app, ctx);
 
-  // Story 18.2 — tree explorer graph query. HTTP-only, read-only.
+  // Tree explorer graph query. HTTP-only, read-only.
   registerTreeNeighborhoodRoute(app, ctx);
-  // Story 18.3 — saved tree views CRUD. HTTP-only; direct-execute.
+  // Saved tree views CRUD. HTTP-only; direct-execute.
   registerSavedViewsRoutes(app, ctx);
 
-  // Story 8.3 — Categories index (distinct `category:` tags + counts).
+  // Categories index (distinct `category:` tags + counts).
   registerListCategoriesRoute(app, ctx);
 }

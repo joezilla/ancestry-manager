@@ -2,7 +2,7 @@ import { onCommitted, type CommitInfo } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 
 /**
- * Story 29.4 — a cache per branch: state keyed by the acting branch's index
+ * A cache per branch: state keyed by the acting branch's index
  * (each branch has its own), invalidated by the commits of that branch only.
  * One commit listener per server context (on main's root, where every
  * branch's commits are announced with their branch).

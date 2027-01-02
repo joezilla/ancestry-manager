@@ -1,5 +1,5 @@
 /**
- * Story 26.4 — shared setup for the blob maintenance commands: the data repo
+ * Shared setup for the blob maintenance commands: the data repo
  * (`--repo`), the configured store (environment or `[blob_store]` in the
  * app's `.ancestry-manager.toml`), the server lock and the upstream check.
  */
@@ -54,7 +54,7 @@ export async function serverRunning(repo: string): Promise<boolean> {
  * Same protocol as the server's own lock: a dead PID's lock is stale.
  */
 export async function holdServerLock(repo: string): Promise<() => Promise<void>> {
-  // Story 26.7: a fresh clone has no state folder yet; create it ignoring
+  // A fresh clone has no state folder yet; create it ignoring
   // itself, as the server does.
   const state = path.dirname(lockPath(repo));
   await mkdir(state, { recursive: true });
@@ -85,12 +85,12 @@ export async function holdServerLock(repo: string): Promise<() => Promise<void>>
  * (The check itself lives in core, shared with the web maintenance screen.)
  */
 /**
- * Level with the upstream, or throw. Review 29.10: answers the remote's branch
+ * Level with the upstream, or throw. Answers the remote's branch
  * and tag tips (their files count as used; release the private refs after the
  * delete); refuses when some can't be read.
  */
 export async function assertLevelWithUpstream(repo: string): Promise<RemoteTips> {
-  // Story 31.2: another branch hides the records used only on main.
+  // Another branch hides the records used only on main.
   const offMain = await notOnMainReason(repo);
   if (offMain) throw new UsageError(offMain);
   let status;

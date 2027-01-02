@@ -1,6 +1,6 @@
 /**
- * Story 7.3 — review-queue filter: the five filter dimensions per AC2.
- * Story 35.13 — the URL is the only state (`useReviewQueueFilter`); these are
+ * Review-queue filter: the five filter dimensions.
+ * The URL is the only state (`useReviewQueueFilter`); these are
  * the pure parse and serialize functions.
  */
 
@@ -40,7 +40,7 @@ const SURETY_VALUES: ReadonlySet<string> = new Set([
 ]);
 
 export const DEFAULT_FILTER: ReviewQueueFilter = {
-  // AC1: default focus is the actionable triage queue (proposed only).
+  // Default focus is the actionable triage queue (proposed only).
   status: ['proposed'],
   batchId: '',
   proposedByAgent: '',
@@ -49,7 +49,7 @@ export const DEFAULT_FILTER: ReviewQueueFilter = {
 };
 
 /**
- * Story 35.13 — the filter as the URL says (the URL is the only state: Back
+ * The filter as the URL says (the URL is the only state: Back
  * and Forward rewind it, a link shares it). Bogus values fall back to the
  * defaults; a `?status=` with no valid value is the default status (P2).
  */
@@ -79,13 +79,13 @@ export function parseFilterFromSearchParams(params: URLSearchParams): ReviewQueu
 }
 
 /**
- * Story 7.3 — serialize the filter to a URLSearchParams object for
+ * Serialize the filter to a URLSearchParams object for
  * `setSearchParams` consumption. Omits empty / default values to keep URLs
  * clean (`?status=proposed` only shown when it diverges from default).
  *
- * Story 7.3 review patch P4: `page` is serialized as `?page=N` when N > 1
+ * `page` is serialized as `?page=N` when N > 1
  * so share-via-link preserves pagination position. Caller passes the
- * current page (Story 35.13: the page lives in the URL too).
+ * current page (the page lives in the URL too).
  */
 export function serializeFilterToSearchParams(
   filter: ReviewQueueFilter,
@@ -110,7 +110,7 @@ export function serializeFilterToSearchParams(
 }
 
 /**
- * Story 7.3 review patch P4: parse the `?page=N` value from URL search params.
+ * Parse the `?page=N` value from URL search params.
  * Returns 1 for missing / invalid values (negative, NaN, non-integer).
  */
 export function parsePageFromSearchParams(params: URLSearchParams): number {

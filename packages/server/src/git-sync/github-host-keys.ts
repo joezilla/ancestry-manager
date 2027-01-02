@@ -1,5 +1,5 @@
 /**
- * Story 28.5 — GitHub's published SSH host keys, pinned so the server never
+ * GitHub's published SSH host keys, pinned so the server never
  * trusts a host key on first use (ADR-P5 decision 7).
  *
  * Source: https://api.github.com/meta (`ssh_keys`), fetched 2026-12-26 and

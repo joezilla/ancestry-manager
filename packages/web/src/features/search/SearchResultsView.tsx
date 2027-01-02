@@ -15,9 +15,9 @@ import { useSearchQuery } from './use-search-query';
 import { useUrlParams } from '../../ui/useUrlState';
 
 /**
- * Story 8.1 — `/search` results page.
+ * `/search` results page.
  *
- * Three states per AC14:
+ * Three states:
  *   1. Empty query → prompt copy ("Type a term to search.").
  *   2. Loading → 5 skeleton rows.
  *   3. Resolved → list of `<SearchResultItem>` rows, or a "no matches" copy
@@ -27,9 +27,9 @@ export function SearchResultsView() {
   const { params, set: setUrl } = useUrlParams();
   const q = params.get('q') ?? '';
   const trimmed = q.trim();
-  // Story 14.6 — `?include_attachments=true` opt-in toggle. Off by default
+  // `?include_attachments=true` opt-in toggle. Off by default
   // (Epic 8 back-compat for any direct-URL bookmarks predating 14.6).
-  // Review patch P12 — accept both `'true'` and `'1'` (case-insensitive)
+  // Accept both `'true'` and `'1'` (case-insensitive)
   // to match server-side `parseIncludeAttachments`. Otherwise a bookmark
   // with `?include_attachments=1` fetches attachment hits but the toggle
   // UI stays off — visual/state mismatch.
@@ -46,7 +46,7 @@ export function SearchResultsView() {
     _event: React.ChangeEvent<HTMLInputElement>,
     checked: boolean,
   ): void => {
-    // Review patch P15 — the hook merges into the latest params, so rapid
+    // The hook merges into the latest params, so rapid
     // toggles don't lose state. A filter refines the same results: replace.
     setUrl({ include_attachments: checked ? 'true' : null }, 'replace');
   };
@@ -83,7 +83,7 @@ export function SearchResultsView() {
           Search results for &ldquo;{q}&rdquo;
         </Typography>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          {/* Story 14.6 — toggle persists to URL so the choice survives reloads + bookmarks. */}
+          {/* Toggle persists to URL so the choice survives reloads + bookmarks. */}
           <FormControlLabel
             control={
               <Switch
@@ -94,7 +94,7 @@ export function SearchResultsView() {
             }
             label="Search inside attachments"
           />
-          {/* Story 8.2 — "Save as Smart Group" affordance. */}
+          {/* "Save as Smart Group" affordance. */}
           <SaveSmartGroupButton query={trimmed} />
         </Stack>
       </Stack>

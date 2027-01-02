@@ -2,7 +2,7 @@ import exifr from 'exifr';
 import type { Logger } from 'pino';
 
 /**
- * Story 6.2 — EXIF reader.
+ * EXIF reader.
  *
  * Reads a small set of allow-listed EXIF tags from a file on disk and
  * returns them in the snake_case shape that `source.schema.json` defines
@@ -10,7 +10,7 @@ import type { Logger } from 'pino';
  *
  * Best-effort: any parse error, malformed segment, or unsupported format
  * returns `null` (the caller then omits the `exif` field from the upload
- * response). Per AC7: EXIF parse must never fail the upload.
+ * response). EXIF parse must never fail the upload.
  *
  * Conditional-spread pattern: missing fields are absent, not undefined-
  * valued. Required so that JSON.stringify of the payload doesn't drop keys
@@ -30,12 +30,12 @@ export interface ExifPayload {
 
 /** MIME types that never carry EXIF — skip the parse entirely.
  *  Compare against the bare type (strip `; charset=…` style parameters
- *  before lookup, P10 review patch). */
+ *  before lookup). */
 const NO_EXIF_MIME: ReadonlySet<string> = new Set(['application/pdf', 'image/gif']);
 
 /** Reject NUL bytes + ASCII control chars in string fields — these would
  *  break the YAML frontmatter writer or become a stored-XSS vector when the
- *  field is rendered downstream. P1 review patch. */
+ *  field is rendered downstream. */
 const CONTROL_CHARS_PATTERN = /[\x00-\x1f]/;
 
 /**
@@ -71,7 +71,7 @@ function asNonEmptyString(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const trimmed = v.trim();
   if (trimmed.length === 0 || trimmed.length > STRING_MAX_LENGTH) return null;
-  // P1 review patch: reject NUL/control chars to prevent YAML-frontmatter
+  // Reject NUL/control chars to prevent YAML-frontmatter
   // injection and downstream stored-XSS via attacker-controlled camera
   // metadata (`Make` / `Model` flow into the Source markdown verbatim).
   if (CONTROL_CHARS_PATTERN.test(trimmed)) return null;
@@ -80,7 +80,7 @@ function asNonEmptyString(v: unknown): string | null {
 
 function asPositiveInteger(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.trunc(v);
-  // P9 review patch: only accept strict decimal digits in the string path.
+  // Only accept strict decimal digits in the string path.
   // `Number(' 400 ')`, `Number('0x10')`, `Number('1e3')` all coerce to valid
   // numbers but aren't legitimate EXIF ISO values — reject before coercion.
   if (typeof v === 'string' && /^\d+$/.test(v)) {
@@ -103,7 +103,7 @@ function asPositiveNumber(v: unknown): number | null {
  * can't disambiguate (EXIF doesn't always carry an explicit offset), it
  * returns the native `"YYYY:MM:DD HH:MM:SS"` string with NO timezone info.
  *
- * P2 review patch: a previous version stamped that bare string with `Z`,
+ * A previous version stamped that bare string with `Z`,
  * silently claiming UTC for what was actually unknown-tz data. Photos shot
  * anywhere except UTC ended up with up-to-±14h skew in the staged frontmatter.
  *
@@ -149,7 +149,7 @@ export async function readExifSafe(
   contentType: string,
   logger: Pick<Logger, 'warn'>,
 ): Promise<ExifPayload | null> {
-  // P10 review patch: strip MIME parameters before allow-list comparison.
+  // Strip MIME parameters before allow-list comparison.
   // `'image/gif; charset=binary'` would otherwise sneak past the skip list
   // and force a redundant exifr.parse on a GIF.
   const baseType = contentType.split(';')[0]!.trim().toLowerCase();

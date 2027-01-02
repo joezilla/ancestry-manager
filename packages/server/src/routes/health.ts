@@ -4,7 +4,7 @@ import { buildInfo } from '../build-info.js';
 import type { ServerContext } from '../context.js';
 
 /**
- * Story 26.3 — `GET /api/health`: liveness plus the blob store and its
+ * `GET /api/health`: liveness plus the blob store and its
  * upload queue (spec §3). Cheap: no network call (`online` is the
  * drainer's last known state). Never secrets or paths.
  */
@@ -13,13 +13,13 @@ export interface HealthResponse {
   version: string;
   /** The server's build: commit, build time, and when this process started (About dialog). */
   build: { revision: string | null; built_at: string | null; started_at: string };
-  /** Story 31.2 — the data repo branch the app works on (null: detached or no commits yet). */
+  /** The data repo branch the app works on (null: detached or no commits yet). */
   branch: string | null;
-  /** Story 29.4 — branch contexts open beside main now. */
+  /** Branch contexts open beside main now. */
   open_branches: number;
-  /** Story 28.3 — starting (503), setup-required or ready (ADR-P5 decision 10). */
+  /** `starting` (503), setup-required or ready (ADR-P5 decision 10). */
   status: 'starting' | 'setup-required' | 'ready';
-  /** Story 28.3 — true in server mode (the Docker container). */
+  /** True in server mode (the Docker container). */
   server_mode: boolean;
   blob_store: {
     configured: boolean;
@@ -36,7 +36,7 @@ export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): v
     const b = buildInfo();
     const branch = await currentBranch(ctx.main?.root ?? ctx.dataRepoRoot).catch(() => null);
     const base = { ok: true as const, version: b.version, build: { revision: b.revision, built_at: b.built_at, started_at: b.started_at }, branch, open_branches: ctx.branches?.openNames().length ?? 0, status, server_mode: ctx.serverMode === true };
-    // Story 28.3: not ready yet → 503, so the container healthcheck waits.
+    // Not ready yet → 503, so the container healthcheck waits.
     if (status === 'starting') reply.code(503);
     const store = ctx.blobStore;
     if (!store) return { ...base, blob_store: { configured: false } };
@@ -64,7 +64,7 @@ export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): v
   });
 }
 
-/** Story 26.4b — `GET /api/blob_queue`: the blobs waiting in the outbox (the web's "waiting to upload" badge). */
+/** `GET /api/blob_queue`: the blobs waiting in the outbox (the web's "waiting to upload" badge). */
 export interface BlobQueueResponse {
   configured: boolean;
   queued: Array<{ sha256: string; size: number; since?: string }>;

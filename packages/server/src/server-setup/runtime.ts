@@ -16,7 +16,7 @@ import { GitSyncScheduler } from '../git-sync/scheduler.js';
 import { sshCommandFor } from '../git-sync/deploy-key.js';
 
 /**
- * Story 28.6 — what server mode does at start and when the first-run setup
+ * What server mode does at start and when the first-run setup
  * finishes, in one place (ADR-P5 decisions 6–7). Everything here runs in the
  * live process: the setup switches the server to full mode without a restart.
  */
@@ -108,7 +108,7 @@ export async function applyBlobStore(ctx: ServerContext, snapshot: SettingsSnaps
  * setup finish does it at once). Safe to call once per process.
  */
 export async function prepareServerSync(ctx: ServerContext, snapshot: SettingsSnapshot): Promise<GitSyncScheduler> {
-  // Review 35.6 — the repo exists now (setup may just have created or cloned it): its real path is redacted too.
+  // The repo exists now (setup may just have created or cloned it): its real path is redacted too.
   registerRedactionRoot(ctx.dataRepoRoot);
   const caught = await catchUpIndex(ctx.index, ctx.dataRepoRoot);
   if (caught.action !== 'none') ctx.logger.info({ ...caught }, 'index caught up with the checkout');

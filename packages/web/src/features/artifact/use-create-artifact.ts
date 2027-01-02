@@ -9,7 +9,7 @@ import { type ApiResult, type RequestId } from '../../api';
 import { ARTIFACT_QUERY_KEYS } from './artifact-query-keys';
 
 /**
- * Story 4.1 — mutation hook for staging a `create_artifact` write.
+ * Mutation hook for staging a `create_artifact` write.
  *
  * Invalidation surface: the list + the cross-cutting recent-edits panel.
  * No per-id invalidation here — the new artifact's id is only known on

@@ -1,9 +1,9 @@
 /**
- * Story 26.8 — `backup:export`: write a self-verifying export of a data repo.
+ * `backup:export`: write a self-verifying export of a data repo.
  *
  *   pnpm backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty]
  *
- * Story 26.7 T10a — without `--with-blobs`, a data-only export (git only).
+ * Without `--with-blobs`, a data-only export (git only).
  * With it, every file in the configured blob store is downloaded and checked
  * against its sha256 too, and the export refuses if a file an attachment
  * record needs is missing: a full backup that restores into a new system.

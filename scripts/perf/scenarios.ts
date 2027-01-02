@@ -1,5 +1,5 @@
 /**
- * Story 25.1 — load-test building blocks: an HTTP reader loop that calls what
+ * Load-test building blocks: an HTTP reader loop that calls what
  * the web app calls, and an MCP "agent" that writes through the real tools.
  *
  * Nothing here records entity content: only IDs (in memory, for requests),
@@ -282,7 +282,7 @@ export function pageRequestsFor(event: { entities?: Array<{ type: string; id: st
 const ABORTABLE: ReadonlySet<PageReq> = new Set(['gallery', 'search']);
 
 /**
- * Story 25.4 — a stand-in for an open person page in the web app: it listens
+ * A stand-in for an open person page in the web app: it listens
  * to `/api/events` and refreshes the page's requests the way the client does.
  *   old: every event (in 250 ms windows) refreshes what it invalidates; a
  *        refresh restarts the previous request — aborting it only for

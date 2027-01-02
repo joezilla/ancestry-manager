@@ -10,7 +10,7 @@ import {
 import { MiniTimeline } from './MiniTimeline';
 import { MiniSources } from './MiniSources';
 import { MiniRelations } from './MiniRelations';
-// Story 8.5 — entity body markdown + inline Smart Group embeds.
+// Entity body markdown + inline Smart Group embeds.
 import { EntityBodyContent } from '../entity-body';
 import { stripNoteSections } from './NotesTab';
 import type { Backlink } from '../backlinks/types';
@@ -23,23 +23,23 @@ export interface OverviewTabProps {
   isLoading: boolean;
   onJumpToTab: (id: Exclude<PersonTabId, 'overview' | 'lifestory'>) => void;
   /**
-   * Story 8.5 — entity body string. Rendered as markdown w/ inline Smart Group
+   * Entity body string. Rendered as markdown w/ inline Smart Group
    * embeds via `<EntityBodyContent>`. Coexists with `NotesTab`, which parses
    * the same body for `## Note` sections (different parser, same input).
    *
    * REQUIRED so non-migrated callers can't silently pass an empty body and
-   * have embed directives drop on the floor (Rule 7 — no silent dropout;
-   * Story 8.5 review patch P1). Pass `''` for entities with no body.
+   * have embed directives drop on the floor (Rule 7 — no silent dropout).
+   * Pass `''` for entities with no body.
    */
   body: string;
 }
 
-// Story 12.2: pickPreferred consolidated to conclusion-helpers.
+// pickPreferred consolidated to conclusion-helpers.
 
 function asDateValue(value: Conclusion['value']): DateValue | null {
   if (!value || typeof value !== 'object') return null;
   if ('precision' in value) return value as DateValue;
-  // Story 12.1 P-DATA1 (post-review): GEDCOM-imported `{date, place_ref}`
+  // GEDCOM-imported `{date, place_ref}`
   // shape — synthesize an `exact` DateValue from the date string.
   const v = value as Record<string, unknown>;
   if (typeof v['date'] === 'string') {
@@ -48,7 +48,7 @@ function asDateValue(value: Conclusion['value']): DateValue | null {
   return null;
 }
 
-// Story 12.2: BORN_FACTS / DIED_FACTS / pickPreferredAcrossFacts
+// BORN_FACTS / DIED_FACTS / pickPreferredAcrossFacts
 // imported from conclusion-helpers.
 
 function suretyCounts(conclusions: Conclusion[] | undefined): Record<Surety, number> {
@@ -65,7 +65,7 @@ function suretyCounts(conclusions: Conclusion[] | undefined): Record<Surety, num
   return counts;
 }
 
-// Story 12.1 P-MED7 (review): reuse the shared helper to avoid drift
+// Reuse the shared helper to avoid drift
 // between the tab badge (PersonView) and the snapshot card.
 import { distinctSourceIds } from './conclusion-helpers';
 import { PersonQualityCard } from '../quality/PersonQualityCard';
@@ -84,8 +84,8 @@ function conflictCount(conclusions: Conclusion[] | undefined): number {
  * Conclusion that contain ZERO Conclusions. Returns null when fewer than 2
  * dated Conclusions exist.
  *
- * Story 12.1 P9 (review): exclude the decades containing the preferred
- * born and died Conclusions per AC4. Those are by-construction "covered"
+ * Exclude the decades containing the preferred
+ * born and died Conclusions. Those are by-construction "covered"
  * by the lifespan endpoints; counting them would double-penalize any
  * person whose only middle-of-life facts are the born/died vitals.
  */
@@ -116,9 +116,9 @@ function sparseDecadesCount(conclusions: Conclusion[] | undefined): number | nul
   return sparse;
 }
 
-// Story 12.1 P8 (review): "Show as recorded" toggle is hidden until
-// Story 12.2 wires `useSourceById` to resolve cited Evidence statements
-// per AC4. The prior impl misread `Conclusion.reasoning` (a genealogist
+// "Show as recorded" toggle is hidden until
+// Wires `useSourceById` to resolve cited Evidence statements
+// The prior impl misread `Conclusion.reasoning` (a genealogist
 // note, not a source transcription) and labelled it "as recorded",
 // lying about source provenance. The toggle + accompanying card are
 // removed entirely until the resolver lands.
@@ -139,7 +139,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
   const diedC = pickPreferredAcrossFacts(conclusions, DIED_FACTS);
   const bornDV = bornC ? asDateValue(bornC.value) : null;
   const diedDV = diedC ? asDateValue(diedC.value) : null;
-  // Story 12.1 P2 (review): use shared computeAge with NaN/clamp guards
+  // Use shared computeAge with NaN/clamp guards
   // (prior `parseInt - parseInt` produced "Died · age NaN" for unparseable
   // input and ignored the <150 clamp present in EnrichedIdentityHeader).
   const status = lifeStatus({ bornDV, diedDV, hasDeathRecord: !!diedC, living: (person as { living?: boolean }).living });
@@ -148,13 +148,13 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
   const factsCount = conclusions?.length ?? 0;
   const sourcesCount = distinctSourceIds(conclusions).size;
   const conflicts = conflictCount(conclusions);
-  const heirloomsCount = 0; // Story 12.3 wires custody-chain reverse lookup
+  const heirloomsCount = 0; // Wires custody-chain reverse lookup
   const sparse = sparseDecadesCount(conclusions);
 
   return (
     <Box sx={{ display: 'grid', gap: 4 }}>
-      {/* "At a glance" header — Story 12.1 P8 (review): "Show as recorded"
-          toggle removed until Story 12.2 wires `useSourceById`. */}
+      {/* "At a glance" header — "Show as recorded"
+          toggle removed until it reads cited sources. */}
       <Box>
         <SectionHeading>At a glance</SectionHeading>
 
@@ -192,7 +192,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
           )}
           <Card variant="outlined" data-testid="vital-surety">
             <CardContent sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
-              {/* Story 12.1 P-AC4 (review): per AC4 §2 the Surety
+              {/* The Surety
                   profile card has a 40×40 `eco` icon tile in
                   --success-container, matching the Born/Died visual
                   pattern. Was missing in the initial impl. */}
@@ -272,7 +272,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
         </Box>
       </Box>
 
-      {/* Story 8.5 — entity body markdown + inline Smart Group embeds.
+      {/* Entity body markdown + inline Smart Group embeds.
           Rendered below Archive snapshot so the structured Overview content
           stays prominent and the user-authored body acts as enrichment. The
           renderer is a no-op when body is empty/whitespace. */}

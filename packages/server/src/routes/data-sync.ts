@@ -1,6 +1,6 @@
 /**
- * Story 32.8 — sync this copy of the data repo with GitHub from the app, in
- * local mode too (server mode already syncs on a schedule, Story 28.5).
+ * Sync this copy of the data repo with GitHub from the app, in
+ * local mode too (server mode already syncs on a schedule).
  *
  *   GET  /api/sync/status[?check=true]  → where this copy stands against GitHub.
  *        `check=true` fetches first (network); without it, the last fetched refs.
@@ -33,7 +33,7 @@ export interface DataSyncStatus {
   checked_at: string | null;
   check_error: string | null;
   running: boolean;
-  /** `refs` (Story 29.10, local mode): the branches and tags step of that sync, when it ran. */
+  /** `refs` (local mode): the branches and tags step of that sync, when it ran. */
   last_sync: { at: string; outcome: SyncResult['outcome']; pulled: number; pushed: boolean; error?: string; refs?: NonNullable<SyncResult['refs']> } | null;
 }
 
@@ -71,7 +71,7 @@ async function localStatus(ctx: ServerContext, check: boolean, now: () => string
       st.checkError = null;
       if (s.upstream !== null) return { ...withRemote, ahead: s.ahead, behind: s.behind, checked_at: st.checkedAt, check_error: null };
     } catch (err) {
-      // Story 35.6 — a one-line, redacted summary (never git argv or raw stderr).
+      // A one-line, redacted summary (never git argv or raw stderr).
       st.checkError = err instanceof UpstreamFetchError ? 'GitHub could not be reached; the counts are from the last check' : safeErrorSummary(err);
     }
   }

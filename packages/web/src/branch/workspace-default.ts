@@ -8,12 +8,12 @@ import { useSession } from '../auth/session-store';
 import { useBranchStore } from './branch-store';
 
 /**
- * Story 29.9 (git-refs-spec §11) — a signed-in user with a workspace views it
+ * git-refs-spec §11: a signed-in user with a workspace views it
  * by default: the browser opens it on the server if it is missing (after a
  * merge closed it, a fresh one starts from main), then makes it the branch a
  * URL without `branch` views. Without a workspace nothing changes.
  *
- * Review 29.9 — the workspace becomes the default only once the server said
+ * The workspace becomes the default only once the server said
  * it is there (`opened` or `exists`): a failure keeps main (read only) and
  * says why, with a way to try again; `no_workspace` (the owner turned it off
  * meanwhile) re-reads the session. The branch list is refetched before the

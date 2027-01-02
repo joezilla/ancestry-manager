@@ -9,7 +9,7 @@ interface Props {
 }
 
 /**
- * Story 8.2 — "Save as Smart Group" button rendered on `/search` results.
+ * "Save as Smart Group" button rendered on `/search` results.
  *
  * Disabled when the trimmed query is empty. Opens `<SaveSmartGroupDialog>`
  * for name + description input.

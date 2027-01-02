@@ -83,10 +83,10 @@ function extractFailedItems(toast: BulkToast): FailedItemForDrawer[] {
 }
 
 export function ReviewQueueView() {
-  // Story 7.6 — subscribe to the SSE stream for the lifetime of this view.
+  // Subscribe to the SSE stream for the lifetime of this view.
   // staged / batch_started / batch_finished events invalidate the
   // ['review-queue'] + ['batches'] caches, which triggers a refetch in
-  // the background. Selection state (Story 7.5) is unaffected.
+  // the background. Selection state is unaffected.
   useStagedWritesStream();
 
   const { filter, page, setFilter, setPage, reset } = useReviewQueueFilter();
@@ -100,9 +100,9 @@ export function ReviewQueueView() {
   );
   const selectAllFetched = useReviewQueueSelectionStore((s) => s.selectAllFetched);
 
-  const canApprove = useCan('approve'); // Story 27.7
+  const canApprove = useCan('approve');
 
-  // Story 29.7 — the branch review page lands here after a merge with what it did.
+  // The branch review page lands here after a merge with what it did.
   const location = useLocation();
   const replaceState = useNavigate();
   const mergedNote = (location.state as { merged?: string } | null)?.merged ?? null;
@@ -110,7 +110,7 @@ export function ReviewQueueView() {
   useEffect(() => {
     if (!mergedNote) return;
     setMergedToast(mergedNote);
-    // Review 29.7 — shown once: a reload or Back/Forward to this entry must not announce the merge again.
+    // Shown once: a reload or Back/Forward to this entry must not announce the merge again.
     // The same URL as now (its `branch` param included), so the viewed branch is not added again.
     void replaceState(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null, keepBranch: false });
   }, [mergedNote, location.pathname, location.search, location.hash, replaceState]);
@@ -121,7 +121,7 @@ export function ReviewQueueView() {
 
   const [bulkToast, setBulkToast] = useState<BulkToast>(null);
   const [failureDrawerOpen, setFailureDrawerOpen] = useState(false);
-  // Story 7.5 review-fix (P-WEB-7): snapshot failed items at the moment the
+  // Snapshot failed items at the moment the
   // user opens the drawer. The Snackbar autohides after 8s and would zero
   // out `bulkToast` mid-read, leaving the drawer body empty.
   const [drawerFailedItems, setDrawerFailedItems] = useState<FailedItemForDrawer[]>([]);
@@ -148,7 +148,7 @@ export function ReviewQueueView() {
     return m;
   }, [rows]);
 
-  // ── AC2: Select-all-matching-filter affordance ────────────────────────
+  // ── Select-all-matching-filter affordance ────────────────────────
   const pageIds = rows.map((r) => r.request_id);
   const allCurrentPageSelected =
     pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
@@ -176,10 +176,10 @@ export function ReviewQueueView() {
     }
   }
 
-  // ── AC18: Keyboard shortcuts (a / r / s) ──────────────────────────────
-  // Story 35.9 (review #8) — inert while any of this page's dialogs is open, or
+  // ── Keyboard shortcuts (a / r / s) ──────────────────────────────
+  // Inert while any of this page's dialogs is open, or
   // while focus is in a dialog, menu or listbox (shared `isListKeyInert`).
-  // Review 35.9 — the failures drawer too (a temporary Drawer is no role=dialog for the focus check).
+  // The failures drawer too (a temporary Drawer is no role=dialog for the focus check).
   const dialogOpen = bulkApproveOpen || bulkRejectOpen || spotCheckOpen || failureDrawerOpen;
   useEffect(() => {
     if (dialogOpen) return;
@@ -206,7 +206,7 @@ export function ReviewQueueView() {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectionCount, total, canApprove, dialogOpen]);
 
-  // Story 7.5 review-fix (P-WEB-14): clear selection when filter changes so
+  // Clear selection when filter changes so
   // the "N selected" caption is always truthful w.r.t. the visible filter.
   // Skip the first render — the filter is initialized from URL params on
   // mount and a mount-time clear would wipe legitimate cross-tab state.
@@ -241,14 +241,14 @@ export function ReviewQueueView() {
         )}
       </Stack>
 
-      {/* Story 29.7 — branches waiting for review, beside the proposals (not for one batch). */}
+      {/* Branches waiting for review, beside the proposals (not for one batch). */}
       {filter.batchId.length === 0 && <BranchReviewList />}
 
       <BatchHeader batchId={filter.batchId} />
 
       <ReviewQueueFilterBar filter={filter} onChange={setFilter} onReset={reset} />
 
-      {/* AC2: Select-all-matching-filter line */}
+      {/* Select-all-matching-filter line */}
       {(showSelectAll || selectAllFetched) && (
         <Box sx={{ mb: 1 }}>
           {selectAllFetched ? (
@@ -265,7 +265,7 @@ export function ReviewQueueView() {
               </MuiLink>
             </Typography>
           ) : selectAllExceedsCeiling ? (
-            // Story 7.5 review-fix (P-WEB-11): use an MUI <Tooltip> instead of
+            // Use an MUI <Tooltip> instead of
             // an inline caption. Tooltips require a focusable child — wrap
             // the disabled element in a <span tabIndex={0}> so pointer-only
             // events still surface the message and keyboard users can reach it.
@@ -339,7 +339,7 @@ export function ReviewQueueView() {
         </Stack>
       )}
 
-      {/* AC3 — bulk action bar (renders null when 0 selected) */}
+      {/* Bulk action bar (renders null when 0 selected) */}
       <BulkActionBar
         onApprove={() => setBulkApproveOpen(true)}
         onReject={() => setBulkRejectOpen(true)}
@@ -348,7 +348,7 @@ export function ReviewQueueView() {
         canDecide={canApprove}
       />
 
-      {/* AC4 — bulk approve dialog */}
+      {/* Bulk approve dialog */}
       <BulkApproveDialog
         open={bulkApproveOpen}
         onClose={() => setBulkApproveOpen(false)}
@@ -361,7 +361,7 @@ export function ReviewQueueView() {
         }}
       />
 
-      {/* AC5 — bulk reject dialog */}
+      {/* Bulk reject dialog */}
       <BulkRejectDialog
         open={bulkRejectOpen}
         onClose={() => setBulkRejectOpen(false)}
@@ -373,14 +373,14 @@ export function ReviewQueueView() {
         }}
       />
 
-      {/* AC6 — spot-check modal (filter-based; selection-independent) */}
+      {/* Spot-check modal (filter-based; selection-independent) */}
       <SpotCheckModal
         open={spotCheckOpen}
         onClose={() => setSpotCheckOpen(false)}
         filter={filter}
       />
 
-      {/* AC4/AC5 success/failure toast (AC17) */}
+      {/* success/failure toast */}
       <Snackbar
         open={bulkToast !== null}
         autoHideDuration={8000}
@@ -401,7 +401,7 @@ export function ReviewQueueView() {
                   color="inherit"
                   size="small"
                   onClick={() => {
-                    // Story 7.5 review-fix (P-WEB-7): snapshot before opening
+                    // Snapshot before opening
                     // so the drawer survives the Snackbar's 8s autoHide.
                     setDrawerFailedItems(extractFailedItems(bulkToast));
                     setFailureDrawerOpen(true);
@@ -421,7 +421,7 @@ export function ReviewQueueView() {
         )}
       </Snackbar>
 
-      {/* Story 29.7 — after a branch merge */}
+      {/* After a branch merge */}
       <Snackbar
         open={mergedToast !== null}
         autoHideDuration={8000}
@@ -437,13 +437,13 @@ export function ReviewQueueView() {
         )}
       </Snackbar>
 
-      {/* AC14 — failure-detail drawer */}
+      {/* Failure-detail drawer */}
       <Drawer
         anchor="right"
         open={failureDrawerOpen}
         onClose={() => {
           setFailureDrawerOpen(false);
-          // Story 7.5 review-fix (P-WEB-7): drop the snapshot on close so a
+          // Drop the snapshot on close so a
           // later open cannot accidentally show stale data.
           setDrawerFailedItems([]);
         }}

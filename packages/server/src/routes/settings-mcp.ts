@@ -24,7 +24,7 @@ import { sendProblem } from '../plugins/error-handler.js';
 import { McpSettingsError, type McpHttpSettings } from '../settings/mcp-http-settings.js';
 
 export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHttpSettings, opts: { authMode?: boolean } = {}): void {
-  // Story 27.4: in auth mode /mcp takes personal tokens; the shared token is gone.
+  // In auth mode /mcp takes personal tokens; the shared token is gone.
   const personalTokensOnly = (request: FastifyRequest, reply: FastifyReply): boolean => {
     if (!opts.authMode) return false;
     sendProblem(

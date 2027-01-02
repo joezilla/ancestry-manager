@@ -8,7 +8,7 @@ import {
 } from './RelationEditCard';
 
 /**
- * Story 12.6 — `<RelEditSection>`: per-section wrapper that composes
+ * `<RelEditSection>`: per-section wrapper that composes
  * `<EditSection>` chrome with a list of `<RelationEditCard>`s + per-section
  * Add button + empty-state placeholder.
  *
@@ -78,7 +78,7 @@ export function RelEditSection({
             textAlign: 'center',
           }}
         >
-          {/* Review patch (LOW-P25): decorative icon — hide from
+          {/* Decorative icon — hide from
               screen readers (otherwise SR reads the literal Material
               Symbols ligature like "family_restroom"). */}
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex' }}>

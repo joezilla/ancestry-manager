@@ -25,7 +25,7 @@ export async function resolveDataRepoRoot(args: string[]): Promise<string | null
   if (process.env.ANCESTRY_DATA_REPO_ROOT) {
     return process.env.ANCESTRY_DATA_REPO_ROOT;
   }
-  // Story 28.2: env > .ancestry-manager.toml > app-written settings, in the config folder.
+  // Env > .ancestry-manager.toml > app-written settings, in the config folder.
   return resolveSettingsDataRepoRoot(await loadSettingsSnapshot(process.env)).value ?? null;
 }
 

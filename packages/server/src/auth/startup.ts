@@ -5,7 +5,7 @@ import { createAuthRuntime, type AuthLogger, type AuthRuntime } from './plugin.j
 import type { AuthMode } from './mode.js';
 
 /**
- * Story 27.2 — open auth.db and build the auth runtime at startup (auth mode
+ * Open auth.db and build the auth runtime at startup (auth mode
  * only). With no users, a one-time setup code is made and printed ONCE to
  * stderr as plain text (stdout is reserved for MCP stdio frames; the code is
  * never a structured log field). It lives only in memory: a restart makes a

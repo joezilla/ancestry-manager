@@ -4,7 +4,7 @@ import { ERROR_TYPES, problem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 28.5 — the push scheduler's status and controls (server-deployment-spec §7).
+ * The push scheduler's status and controls (server-deployment-spec §7).
  *
  *   GET  /api/server/sync          → status (owner: capability `settings`)
  *   POST /api/server/sync          → 202, runs now (409 while a run is in progress)

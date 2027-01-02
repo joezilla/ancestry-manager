@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { EntityLink } from './EntityLink';
 
 /**
- * Story 4.3 — minimal citation renderer.
+ * Minimal citation renderer.
  *
  * Scans the input string for `[[source:S-<ULID>]]` and `[[person:P-<ULID>]]`
  * tokens and rewrites each into a routable `<EntityLink>`. Returns a `ReactNode`
@@ -23,7 +23,7 @@ import { EntityLink } from './EntityLink';
 export function renderCitations(text: string): ReactNode {
   if (text.length === 0) return null;
 
-  // Story 12.3 AC9 extension: match `[[<type>:<ID>[#<EVID>][|<alias>]]]`.
+  // Extension: match `[[<type>:<ID>[#<EVID>][|<alias>]]]`.
   //
   // Type:   lowercase word characters.
   // ID:     `<PREFIX>-<ULID>` optionally followed by `#<PREFIX>-<ULID>`
@@ -34,7 +34,7 @@ export function renderCitations(text: string): ReactNode {
   //
   // EntityLink handles unknown prefixes by rendering plain text.
   //
-  // Story 12.3 review patch: alias group restored to `[^\]]+` per the
+  // Alias group restored to `[^\]]+` per the
   // spec — the prior `[^\]|]+` form silently dropped aliases that
   // contained a `|` (e.g. titles, math notation) by failing the whole
   // match.

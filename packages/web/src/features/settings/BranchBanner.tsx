@@ -13,18 +13,18 @@ import { useSession } from '../../auth/session-store';
 import { reopenWorkspace, useWorkspaceStatus } from '../../branch/workspace-default';
 
 /**
- * Story 31.2, Story 29.4 — on every page while this tab views a branch other
- * than main, so experiments are never mistaken for the research. Story 29.2:
+ * On every page while this tab views a branch other
+ * than main, so experiments are never mistaken for the research. 
  * on a snapshot it says so (read only, by title and date) and, on a record
  * page, offers "Compare with main". The actions never wrap; on a phone they
- * drop under the text. Review 29.2: a snapshot deleted elsewhere says so (with
+ * drop under the text. A snapshot deleted elsewhere says so (with
  * Back to main); `compact` is the tree screen's thin strip above the chart.
- * Story 29.8: a branch is named by its title (a hypothesis says so), and a
+ * A branch is named by its title (a hypothesis says so), and a
  * record page offers "Compare with main" on every branch, not only snapshots.
- * Review 29.8: the branch name is never the text (ui-rules §3.3): an untitled
+ * The branch name is never the text (ui-rules §3.3): an untitled
  * branch says so, the name sits behind IdCopy; a branch missing from the
  * loaded list (merged or discarded elsewhere) says so, without Compare.
- * Story 29.9: on your workspace it says where your changes go; on main, a
+ * On your workspace it says where your changes go; on main, a
  * workspace user is told main is read only for them (with the way back); a
  * workspace gone from the list (merged) is opened afresh.
  */
@@ -39,15 +39,15 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const me = useSession((s) => s.user?.username ?? null);
   const opening = useWorkspaceStatus((s) => s.opening);
   const openError = useWorkspaceStatus((s) => s.error);
-  // Review 29.9 — not while it is being opened (the list is refetched first).
+  // Not while it is being opened (the list is refetched first).
   const myWorkspaceGone = mine !== null && opening === null && branch === mine && branches !== null && !branches.branches.some((b) => b.name === mine);
-  // Story 29.9 — after a merge closed it, a fresh workspace starts from main.
+  // After a merge closed it, a fresh workspace starts from main.
   useEffect(() => {
     if (myWorkspaceGone) void reopenWorkspace();
   }, [myWorkspaceGone]);
   if (branch === MAIN_BRANCH) {
     if (!mine) return null;
-    // Review 29.9 — the workspace couldn't be opened: main stays (read only), with why and a retry.
+    // The workspace couldn't be opened: main stays (read only), with why and a retry.
     if (openError) {
       return (
         <Alert
@@ -81,7 +81,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   }
   const onSnapshot = isSnapshotName(branch);
   const snap = onSnapshot ? snapshots?.find((x) => x.name === branch) : undefined;
-  // Review 29.2 — the list is loaded and the snapshot is not in it: deleted elsewhere.
+  // The list is loaded and the snapshot is not in it: deleted elsewhere.
   const gone = onSnapshot && snapshots !== undefined && !snap;
   const title = snap?.title ?? snapshotSlugOf(branch);
   const date = snap ? snapshotDate(snap.created_at) : '';

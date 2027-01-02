@@ -6,7 +6,7 @@ import type { UnreferencedBlob } from '../../api/blob-maintenance';
 import { formatBytes } from './format';
 
 /**
- * Story 26.4b — confirm-and-delete for unused stored files (absorbs the
+ * Confirm-and-delete for unused stored files (absorbs the
  * 15-4 modal: the files, their total size, and a checkbox that must be ticked
  * before Delete is enabled). The server re-checks every file at deletion time.
  */
@@ -27,13 +27,13 @@ export function DeleteUnusedFilesDialog({
   error: unknown;
   /** What the delete is checked against (or that there is no upstream). */
   upstreamNote?: string | undefined;
-  /** Story 32.7 — how to name a file in the list (default: its fingerprint). */
+  /** How to name a file in the list (default: its fingerprint). */
   labelOf?: ((f: UnreferencedBlob) => string) | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const [understood, setUnderstood] = useState(false);
-  // Review fix: never open pre-confirmed (the dialog stays mounted between deletes).
+  // Never open pre-confirmed (the dialog stays mounted between deletes).
   useEffect(() => {
     if (open) setUnderstood(false);
   }, [open]);

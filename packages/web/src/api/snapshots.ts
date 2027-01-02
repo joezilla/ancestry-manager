@@ -4,7 +4,7 @@ import type { ChangeKind, EntityChange } from './diff';
 import { formatAnyDate } from '../ui/format-precise-date';
 
 /**
- * Story 29.2 — snapshots: named, frozen points of main (git-refs-spec §7).
+ * Snapshots: named, frozen points of main (git-refs-spec §7).
  * Viewing one is the `branch` URL parameter set to `snap/<slug>` (read only).
  */
 export const SNAPSHOT_PREFIX = 'snap/';
@@ -61,7 +61,7 @@ export const getSnapshotChanges = (slug: string, q: { cursor?: string; limit?: n
  * Every snapshot, newest first, and the error when the list could not be
  * loaded (the History screen shows it instead of waiting forever). Cached
  * briefly and refetched when the tab comes back into focus, so snapshots
- * taken or deleted elsewhere (MCP, another tab) show up (review 29.2).
+ * taken or deleted elsewhere (MCP, another tab) show up.
  */
 export function useSnapshotsResult(): { list: SnapshotInfo[] | undefined; error: unknown } {
   const q = useQuery({ queryKey: snapshotsKey, queryFn: ({ signal }) => getSnapshots({ signal }), staleTime: 10_000, refetchOnWindowFocus: true, retry: false });
@@ -104,7 +104,7 @@ export function previewSnapshotSlug(title: string): string {
   return (dash >= 20 ? cut.slice(0, dash) : cut).replace(/-+$/g, '');
 }
 
-/** Record types with a page that can be compared with main (AC23), by id prefix (artifacts: AR-, or A- from before Story 35.5). */
+/** Record types with a page that can be compared with main, by id prefix (artifacts: AR-, or the older A-). */
 const COMPARABLE_ID = /^(P|S|PL|AR|A|AL|PH|CL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**

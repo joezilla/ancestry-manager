@@ -1,5 +1,5 @@
 /**
- * Story 7.4 — shared entity-ID guards for the review-queue feature.
+ * Shared entity-ID guards for the review-queue feature.
  *
  * These regex literals MUST stay in sync with the canonical prefixes in
  * `packages/core/src/ids/index.ts:ID_PREFIXES`. The web package cannot

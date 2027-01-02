@@ -15,7 +15,7 @@ import { FactCard } from './FactCard';
 import type { Conclusion, DateValue } from './types';
 
 /**
- * Story 12.2 — `<TimelineV2>`.
+ * `<TimelineV2>`.
  *
  * Vertical fact rail. For each `fact` group (sorted by year ascending,
  * undated last):
@@ -24,7 +24,7 @@ import type { Conclusion, DateValue } from './types';
  *     preferred born/birth Conclusion).
  *   - Node dot between gutter and card (color from markerTone).
  *   - One or more FactCards on the right; multi-Conclusion fact groups
- *     are wrapped in ConflictPair (Story 3.5.4) which emphasizes the
+ *     are wrapped in ConflictPair, which emphasizes the
  *     preferred row via CSS targeting `data-conclusion-id`.
  */
 
@@ -54,7 +54,7 @@ function asDateValue(value: Conclusion['value']): DateValue | null {
   return null;
 }
 
-// Story 12.2 P4 (review): canonicalize fact aliases so birth/born and
+// Canonicalize fact aliases so birth/born and
 // death/died group as one timeline row. Each canonical key carries the
 // preferred display fact (the first alias hit in the data) so the row
 // label is honest to what the user wrote.

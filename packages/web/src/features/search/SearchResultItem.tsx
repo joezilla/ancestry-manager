@@ -15,7 +15,7 @@ const TYPE_CHIP: Record<string, TypeChipSpec> = {
   artifact: { label: 'Artifact', color: 'default' },
   place: { label: 'Place', color: 'info' },
   event: { label: 'Event', color: 'warning' },
-  // P2 review patch: Smart Groups are FTS-indexed via the upsertEntity
+  // Smart Groups are FTS-indexed via the upsertEntity
   // `display_name` column (their `name` frontmatter field). Without this
   // entry, `TYPE_CHIP[hit.type]` was undefined and `chip.label` threw.
   smart_group: { label: 'Smart Group', color: 'default' },
@@ -48,7 +48,7 @@ interface SearchResultItemProps {
 }
 
 /**
- * Story 8.1 AC6/AC10 — one search-result row.
+ * One search-result row.
  *
  * Type chip + entity name + sanitized snippet. The whole row navigates to
  * the entity detail page on click (Enter key works too via ListItemButton's

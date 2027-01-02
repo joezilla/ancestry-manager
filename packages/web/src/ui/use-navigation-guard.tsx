@@ -5,7 +5,7 @@ import { Button, DialogActions, DialogContent, DialogContentText, DialogTitle } 
 import { AppDialog } from './AppDialog';
 
 /**
- * Story 12.5 AC10 — `useNavigationGuard(isDirty)`: blocks navigation
+ * `useNavigationGuard(isDirty)`: blocks navigation
  * away from a dirty form via react-router v7's `useBlocker`. When the
  * curator attempts to leave (clicking a link, browser back, or any
  * `navigate(...)` call) AND `isDirty === true`, a MUI Dialog appears
@@ -16,13 +16,13 @@ import { AppDialog } from './AppDialog';
  * (they show a generic "Leave site?" prompt), so we don't try to
  * customize.
  *
- * Story 12.6 (Edit relationships page) reuses this hook.
+ * Edit relationships page: reuses this hook.
  *
  * Returns nothing — renders the Dialog inline. Call once near the top
  * of the page component.
  */
 export function useNavigationGuard(isDirty: boolean): ReactElement | null {
-  // Review patch (Blind H7) — memoize the blocker predicate so react-router
+  // Memoize the blocker predicate so react-router
   // v7 doesn't see a new function reference each render (which can cause
   // dropped-blocker or hot-reload glitches).
   const shouldBlock = useCallback(

@@ -14,7 +14,7 @@
  *   - a person's handles appear once their relatives have loaded;
  *   - jumping to someone not yet loaded waits for their relatives, then starts
  *     the view from them;
- *   - saved views live in the data repo (Story 18.3), not localStorage.
+ *   - saved views live in the data repo, not localStorage.
  */
 import '@rootline/tree-v4-css';
 import '../../ui-kit/kit.css';
@@ -94,7 +94,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const [pendingStart, setPendingStart] = useState<{ id: string; announce: boolean } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [quick, setQuick] = useState<{ id: string; x: number; y: number } | null>(null);
-  /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0, Story 32.5). */
+  /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0). */
   const [sheetOpen, setSheetOpen] = useState(false);
   // The saved-views column on wide screens: hidden or shown, remembered on this device.
   const [sideHidden, toggleSide] = usePanelHidden(SIDE_HIDDEN_KEY);

@@ -9,13 +9,13 @@ import {
 import { defaultBranch, useDefaultBranch, useViewedBranch, withViewParam, BRANCH_PARAM } from '../branch/branch-store';
 
 /**
- * Story 29.4 — links that keep the viewed branch: every in-app `to` carries
+ * Links that keep the viewed branch: every in-app `to` carries
  * `?branch=` unless it names one itself (an explicit `branch=` — or none, for
  * "back to main" — is left alone by passing `keepBranch={false}`). ESLint bans
  * react-router's Link, NavLink, Navigate and useNavigate outside src/ui/.
  */
 export function toWithBranch(to: To, branch: string, fallback: string = defaultBranch()): To {
-  // Story 29.9 — the default branch (main, or the user's workspace) needs no parameter.
+  // The default branch (main, or the user's workspace) needs no parameter.
   if (branch === fallback) return to;
   if (typeof to === 'string') {
     // relative links ('..', 'edit') drop the current query too: add it to every path
@@ -32,7 +32,7 @@ type KeepBranch = { keepBranch?: boolean };
 
 export function Link({ to, keepBranch = true, ...rest }: ComponentProps<typeof RouterLink> & KeepBranch) {
   const branch = useViewedBranch();
-  // Review 29.9 — re-rendered when the default changes (the session applied a workspace, or signed out).
+  // Re-rendered when the default changes (the session applied a workspace, or signed out).
   const fallback = useDefaultBranch();
   return <RouterLink to={keepBranch ? toWithBranch(to, branch, fallback) : to} {...rest} />;
 }

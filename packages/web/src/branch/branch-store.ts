@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /**
- * Story 29.4 (ADR-P6) — the branch the browser is viewing. The URL's `branch`
+ * The branch the browser is viewing. The URL's `branch`
  * parameter is the source (ui-rules §2.1): the router keeps this store in
  * step on every navigation (router.tsx), and the API client sends it with each
  * request (`X-Rootline-Branch`) or as `?branch=` on URLs the browser loads
@@ -17,7 +17,7 @@ export const BRANCH_PARAM = 'branch';
 
 /**
  * The branch a URL's query names; absent means the default branch: main, or
- * (Story 29.9) the signed-in user's workspace.
+ *  the signed-in user's workspace.
  */
 export function branchFromSearch(search: string, fallback: string = defaultBranch()): string {
   let v = new URLSearchParams(search).get(BRANCH_PARAM)?.trim() ?? '';
@@ -28,7 +28,7 @@ export function branchFromSearch(search: string, fallback: string = defaultBranc
 interface BranchState {
   viewed: string;
   /**
-   * Story 29.9 — what a URL without `branch` views: main, or the signed-in
+   * What a URL without `branch` views: main, or the signed-in
    * user's workspace (`work/<username>/main`, set by the session). The server
    * never reroutes: the browser sends the workspace like any branch.
    */
@@ -36,7 +36,7 @@ interface BranchState {
   setViewed: (branch: string) => void;
   setDefault: (branch: string | null) => void;
   /**
-   * Review 35.3 — which branches are the signed-in principal's own, as the
+   * Which branches are the signed-in principal's own, as the
    * server answered in the branch list (`yours`, by the opener's id): the web
    * hides writes on someone else's `ai/` branch, which the server refuses.
    */
@@ -59,18 +59,18 @@ export const useBranchStore = create<BranchState>((set) => ({
   setYours: (branches) => set({ yours: Object.fromEntries(branches.filter((b) => typeof b.yours === 'boolean').map((b) => [b.name, b.yours === true])) }),
 }));
 
-/** Review 35.3 — is `branch` the signed-in principal's own (null: not known yet)? */
+/** Is `branch` the signed-in principal's own (null: not known yet)? */
 export const useBranchIsYours = (branch: string): boolean | null => useBranchStore((s) => (Object.hasOwn(s.yours, branch) ? s.yours[branch]! : null));
 
 /** The viewed branch now (outside React). */
 export const viewedBranch = (): string => useBranchStore.getState().viewed;
 
-/** Story 29.9 — the default branch now: main, or the signed-in user's workspace. */
+/** The default branch now: main, or the signed-in user's workspace. */
 export function defaultBranch(): string {
   return useBranchStore.getState().defaultBranch;
 }
 
-/** Story 29.9 — the default branch (in React). */
+/** The default branch (in React). */
 export const useDefaultBranch = (): string => useBranchStore((s) => s.defaultBranch);
 
 /** The viewed branch (in React). */
@@ -90,7 +90,7 @@ export function withBranchParam(url: string, branch: string = viewedBranch()): s
 }
 
 /**
- * Story 29.9 — an in-app URL that views `branch`: no parameter for the default
+ * An in-app URL that views `branch`: no parameter for the default
  * branch, else `branch=<name>` (an explicit `branch=main` when a workspace is
  * the default). The URL's own `branch` wins. Server URLs use `withBranchParam`.
  */

@@ -2,7 +2,7 @@ import { apiGet, apiPost, type ApiResult } from './client';
 import type { RequestId } from './types';
 import { useBranchStore } from '../branch/branch-store';
 
-/** Story 31.2, reworked by Story 29.4 — branches of the archive, viewed beside main. */
+/** Branches of the archive, viewed beside main. */
 export { MAIN_BRANCH } from '../branch/branch-store';
 
 export interface BranchInfo {
@@ -13,7 +13,7 @@ export interface BranchInfo {
   behind: number;
   /** Open on the server now (a worktree beside main). */
   open: boolean;
-  /** Story 29.5 — from the branch's open commit; null for main and for branches made before. */
+  /** From the branch's open commit; null for main and for branches made before. */
   title?: string | null;
   purpose?: string | null;
   kind?: 'ai' | 'hypo' | 'work' | 'plain';
@@ -23,7 +23,7 @@ export interface BranchInfo {
   review?: { requested: boolean; summary: string | null; by: string | null; at: string | null } | null;
   /** Proposals made on the branch that still wait for a decision. */
   pending_proposals?: number;
-  /** Review 29.5 — the server's answer: your own branch (discard and review with write). */
+  /** The server's answer: your own branch (discard and review with write). */
   yours?: boolean;
 }
 export interface BranchList {
@@ -33,14 +33,14 @@ export interface BranchList {
 export const branchesKey = ['branches'] as const;
 
 type Opts = { signal?: AbortSignal; request_id?: RequestId };
-/** Review 35.3 — every read of the list also tells the branch store which branches are yours (use-can). */
+/** Every read of the list also tells the branch store which branches are yours (use-can). */
 export const getBranches = async (opts?: Opts): Promise<ApiResult<BranchList>> => {
   const r = await apiGet<BranchList>('/api/branches', opts);
   if (Array.isArray(r?.data?.branches)) useBranchStore.getState().setYours(r.data.branches);
   return r;
 };
 export const createBranch = (name: string) => apiPost<{ name: string }, { name: string }>('/api/branches', { name });
-/** Story 29.8 — what opening a branch answers. */
+/** What opening a branch answers. */
 export interface OpenedBranch {
   name: string;
   title: string;
@@ -50,11 +50,11 @@ export interface OpenedBranch {
   commit: string;
   status: 'opened' | 'exists';
 }
-/** Story 29.8 — a hypothesis: `hypo/<slug(title)>`, with what would show it as its purpose. */
+/** A hypothesis: `hypo/<slug(title)>`, with what would show it as its purpose. */
 export const openHypothesis = (title: string, purpose?: string) =>
   apiPost<{ title: string; purpose?: string; kind: 'hypo' }, OpenedBranch>('/api/branches', purpose ? { title, purpose, kind: 'hypo' } : { title, kind: 'hypo' });
 
-/** Story 29.8 — a discarded branch's kept tip (`discarded/<branch>/<time>`) and why it was discarded. */
+/** A discarded branch's kept tip (`discarded/<branch>/<time>`) and why it was discarded. */
 export interface DiscardedBranch {
   tag: string;
   branch: string;
@@ -64,12 +64,12 @@ export interface DiscardedBranch {
   discarded_by: string | null;
   discarded_at: string | null;
   tip: string;
-  /** Review 29.8 — the `merged/…` tag of an earlier promote (kept open), else null. */
+  /** The `merged/…` tag of an earlier promote (kept open), else null. */
   promoted_before?: string | null;
 }
 /** Under `branchesKey`, so refreshing the branches refreshes this too. */
 export const discardedKey = (kind?: DiscardedBranch['kind']) => [...branchesKey, 'discarded', kind ?? 'all'] as const;
-/** Review 29.8 — `tag` reads one discarded tag (a deep link older than the list). */
+/** `tag` reads one discarded tag (a deep link older than the list). */
 export const getDiscardedBranches = (q: { kind?: DiscardedBranch['kind']; limit?: number; tag?: string } = {}, opts?: Opts): Promise<ApiResult<{ discarded: DiscardedBranch[] }>> => {
   const params = new URLSearchParams();
   if (q.kind) params.set('kind', q.kind);
@@ -79,13 +79,13 @@ export const getDiscardedBranches = (q: { kind?: DiscardedBranch['kind']; limit?
   return apiGet(`/api/branches/discarded${qs ? `?${qs}` : ''}`, opts);
 };
 
-/** Story 29.9 — open my workspace (`work/<username>/main`) if it is missing; 404 `no_workspace` without one. */
+/** Open my workspace (`work/<username>/main`) if it is missing; 404 `no_workspace` without one. */
 export const ensureWorkspace = () => apiPost<Record<string, never>, { name: string; status: 'opened' | 'exists' }>('/api/branches/workspace', {});
 
 export const discardBranch = (name: string, reasoning: string) =>
   apiPost<{ name: string; reasoning: string }, { discarded_tag: string }>('/api/branches/discard', { name, reasoning });
 
-/** Story 29.6 — merging a branch into main per record (git-refs-spec §9). */
+/** Merging a branch into main per record (git-refs-spec §9). */
 export interface MergeConflict {
   path: string;
   base: unknown;
@@ -129,7 +129,7 @@ export interface MergeDecisionLine {
   id: string;
   decision: 'approve' | 'reject';
   reasoning?: string;
-  /** Review 29.6 — approved, but main already had it (nothing to undo). */
+  /** Approved, but main already had it (nothing to undo). */
   unchanged?: boolean;
 }
 export interface MergeInfo {
@@ -153,9 +153,9 @@ export interface UpdateResult {
 
 export const mergesKey = ['branch-merges'] as const;
 
-/** The merge plan (a dry run); review 29.7: a read-only GET, so the review page also opens for viewers. */
+/** The merge plan (a dry run); a read-only GET, so the review page also opens for viewers. */
 export const planBranchMerge = (name: string, opts?: Opts) => apiGet<MergePlan>(`/api/branches/merge-plan?name=${encodeURIComponent(name)}`, opts);
-/** Story 29.7 — how one conflict is settled: main's value, the branch's, or an edited value (`{ value: null }` removes the field). */
+/** How one conflict is settled: main's value, the branch's, or an edited value (`{ value: null }` removes the field). */
 export type MergeResolution = 'main' | 'branch' | { value: unknown };
 export interface MergeDecisionInput {
   id: string;
@@ -164,7 +164,7 @@ export interface MergeDecisionInput {
   /** Conflict path → resolution; approved records only (the server refuses them on a rejection). */
   resolutions?: Record<string, MergeResolution>;
 }
-/** Story 29.7 — a `422 merge_invalid` problem: what the merged archive would get wrong, per record. */
+/** A `422 merge_invalid` problem: what the merged archive would get wrong, per record. */
 export interface MergeProblem {
   id: string;
   code: string;
@@ -172,22 +172,22 @@ export interface MergeProblem {
 }
 export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: MergeDecisionInput[]; reasoning: string; keep_branch?: boolean; tip: string; main?: string }) =>
   apiPost<typeof body, MergeResult>('/api/branches/merge', body);
-/** Story 35.9 — how each conflict of an update is settled: record id → conflict path → main's, the branch's, or a value. */
+/** How each conflict of an update is settled: record id → conflict path → main's, the branch's, or a value. */
 export type UpdateResolutions = Record<string, Record<string, MergeResolution>>;
 export interface UpdateBranchBody {
   name: string;
   resolutions?: UpdateResolutions;
-  /** Review 35.9 — the dry run's branch tip and main tip: a branch or main that moved since is refused (409 `branch_moved` / `main_moved`). */
+  /** The dry run's branch tip and main tip: a branch or main that moved since is refused (409 `branch_moved` / `main_moved`). */
   tip?: string;
   main?: string;
 }
-/** Story 35.9 — bring main in; review 35.9: pass the plan's `tip`/`main`, and one `request_id` per plan and choices so a retry replays. */
+/** Bring main in; pass the plan's `tip`/`main`, and one `request_id` per plan and choices so a retry replays. */
 export const updateBranchFromMain = (body: UpdateBranchBody, opts?: Pick<Opts, 'request_id'>) => {
   const { resolutions, ...rest } = body;
   return apiPost<UpdateBranchBody, UpdateResult>('/api/branches/update', resolutions && Object.keys(resolutions).length ? { ...rest, resolutions } : rest, opts);
 };
 /**
- * Story 35.9 — what an update would bring in (the dry run): every entry is a
+ * What an update would bring in (the dry run): every entry is a
  * record main changed; a conflict's `main` is main's value, `branch` the branch's.
  */
 export const planBranchUpdate = (name: string, opts?: Pick<Opts, 'signal'>) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/update', { name, dry_run: true }, opts);

@@ -4,7 +4,7 @@ import { isLoopbackIp } from '../transport/http-exposure.js';
 import type { PerfAggregator } from '../perf/aggregator.js';
 
 /**
- * Story 25.1 — diagnostic perf routes.
+ * Diagnostic perf routes.
  *
  *   GET  /api/perf_stats  aggregated spans, SQL fingerprints, counters, loop delay
  *   POST /api/perf_reset  clear the aggregates (the load test calls it per scenario)

@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — full-page auth screens (outside the app shell): login, first
+ * Full-page auth screens (outside the app shell): login, first
  * owner setup, and password change. Shown only in auth mode; in local mode
  * these routes send you to the tree.
  */
@@ -19,7 +19,7 @@ import { useUrlParams } from '../ui/useUrlState';
 const POLICY = 'At least 12 characters; not your username; not a common password.';
 
 export function toSessionUser(u: PublicUser) {
-  // Review 29.9 — the workspace comes along (effective for editors only, as the session endpoint says).
+  // The workspace comes along (effective for editors only, as the session endpoint says).
   return {
     id: u.id,
     username: u.username,

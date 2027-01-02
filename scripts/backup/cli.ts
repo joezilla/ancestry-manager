@@ -1,5 +1,5 @@
 /**
- * Story 26.8 — shared argument handling for `backup:export` / `backup:import`.
+ * Shared argument handling for `backup:export` / `backup:import`.
  * Flags are strict: an unknown flag or a missing value is a usage error.
  */
 import path from 'node:path';
@@ -12,7 +12,7 @@ export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export class UsageError extends Error {}
 
 /**
- * Story 26.7 T10a — the blob store configured in the environment or in
+ * The blob store configured in the environment or in
  * `[blob_store]` of the app's `.ancestry-manager.toml`, opened directly (no
  * local cache or outbox: an export reads the store itself, an import writes
  * into it). `null` when none is configured.
@@ -79,7 +79,7 @@ export function say(message: string, label = 'backup'): void {
 }
 
 /**
- * Review 35.6 — the data repos a command names (`--repo`, `--data-repo`,
+ * The data repos a command names (`--repo`, `--data-repo`,
  * `--to`, and `ANCESTRY_DATA_REPO_ROOT`) are redaction roots, so a failure
  * prints their paths as `<data-repo>/…`.
  */
@@ -98,10 +98,10 @@ export function registerCliRedactionRoots(argv: readonly string[] = process.argv
 export function fail(err: unknown, usage: string, label = 'backup'): void {
   registerCliRedactionRoots();
   if (err instanceof UsageError) process.stderr.write(`[${label}] ${err.message}\n${usage}\n`);
-  // Review 35.6 — a BackupError can quote a file's parse error or a git message: redacted too.
+  // A BackupError can quote a file's parse error or a git message: redacted too.
   else if (err instanceof BackupError) process.stderr.write(`[${label}] ${err.code}: ${redactText(err.message)}\n`);
-  // Story 35.6 — an unexpected error may be pasted into a support request: git errors as their
-  // safe summary (never argv), anything else as its redacted stack (review 35.6: a YAML or JSON
+  // An unexpected error may be pasted into a support request: git errors as their
+  // safe summary (never argv), anything else as its redacted stack (a YAML or JSON
   // parse error without the quoted file content; record ids, paths, credentials and tokens redacted).
   else if (err instanceof GitError) process.stderr.write(`[${label}] failed: ${safeErrorSummary(err)}\n`);
   else if (err instanceof Error) {

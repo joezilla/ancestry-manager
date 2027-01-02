@@ -21,11 +21,11 @@ import { useReviewQueueSelectionStore } from './use-review-queue-selection-store
 import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
- * Story 7.3 — review-queue table. Renders one row per staged write with
+ * Review-queue table. Renders one row per staged write with
  * `request_id` (monospace short), operation, target_entity (EntityLink),
  * proposed_by_agent (monospace), proposed_at (tooltip-wrapped relative
  * time), status chip, surety chip (when present), and an "Open" link
- * to the (Story 7.4) per-row detail page.
+ * to the per-row detail page.
  */
 
 export interface ReviewQueueTableProps {
@@ -59,7 +59,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
     }
   }
 
-  // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
+  // Rootline 2.0 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
   // Same value as theme.breakpoints.down('sm'); a plain query so it also works without a ThemeProvider.
   const narrow = useMediaQuery('(max-width: 599.98px)');
   if (narrow) {
@@ -217,7 +217,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                   </TableCell>
                   <TableCell>
                     {/*
-                      Story 7.3 review patch P8: wrap in `<time>` with an
+                      Wrap in `<time>` with an
                       aria-label of the absolute ISO so screen-reader and
                       keyboard users get the precise timestamp. tabIndex=0
                       makes the span focusable so the MUI Tooltip opens on

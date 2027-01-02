@@ -6,8 +6,8 @@ import { useSession } from '../../auth/session-store';
 import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
- * Story 7.4 — provenance + status panel rendered above the proposed-change
- * diff on the staged-write detail page (AC3).
+ * Provenance + status panel rendered above the proposed-change
+ * diff on the staged-write detail page.
  *
  * Layout (left-to-right): ProvenanceBadge → batch chip → proposed-at time →
  * operation chip → target entity → status chip. When the staged write is in
@@ -29,7 +29,7 @@ const STATUS_COLOR: Record<
 };
 
 /**
- * Story 7.3 P8 (DRY): the keyboard-accessible time pattern. Inlined here
+ * DRY: the keyboard-accessible time pattern. Inlined here
  * rather than centralized into a shared `<AccessibleTime>` because it's
  * only used in two places (this panel + ReviewQueueTable). If a third
  * site shows up, extract.
@@ -42,7 +42,7 @@ function AccessibleTime({ iso, label = 'proposed at' }: { iso: string; label?: s
         dateTime={iso}
         tabIndex={0}
         aria-label={`${label} ${iso}`}
-        // Review 35.9 (I-19) — focusable, so the focus shows (a transparent outline stays for forced colours).
+        // Focusable, so the focus shows (a transparent outline stays for forced colours).
         sx={{ outline: '2px solid transparent', borderRadius: 'var(--radius-sm)', '&:focus-visible': { boxShadow: 'var(--ring)' } }}
       >
         {formatRelativeTimeShort(iso)}
@@ -52,7 +52,7 @@ function AccessibleTime({ iso, label = 'proposed at' }: { iso: string; label?: s
 }
 
 /**
- * Story 35.9 (deferred from 35.7) — an open proposal someone edited before the
+ * An open proposal someone edited before the
  * decision: who, in words ("you", a username, "an agent"), or null when it was
  * never edited (`updated` is still `proposed_at`).
  */
@@ -62,7 +62,7 @@ export function editedBy(detail: Pick<StagedWriteDetailDto, 'status' | 'proposed
   const proposed = new Date(detail.proposed_at).getTime();
   if (Number.isNaN(at) || (!Number.isNaN(proposed) && at === proposed) || detail.updated === detail.proposed_at) return null;
   const by = detail.updated_by;
-  // Review 35.9 — local mode (no signed-in user) has one person; signed in, an edit by nobody known is "someone".
+  // Local mode (no signed-in user) has one person; signed in, an edit by nobody known is "someone".
   const local = me === null;
   const user = by?.user;
   if (by?.kind === 'agent') {

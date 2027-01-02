@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — `/settings/tokens`: personal tokens for MCP and the API.
+ * `/settings/tokens`: personal tokens for MCP and the API.
  * A new token is shown once and held only in this component's state; it is
  * never written to the react-query cache, logs or storage.
  */
@@ -52,7 +52,7 @@ const msg = (err: unknown) =>
 const forbidden = (err: unknown) => err instanceof ApiError && err.problem.type === AUTH_ERROR_TYPES.forbidden;
 
 /**
- * Story 35.2 — a token's `approve` is the switch for direct writes: an active
+ * A token's `approve` is the switch for direct writes: an active
  * token that can write but not approve has its direct writes staged for review.
  * Marked once per token in the list.
  */
@@ -70,7 +70,7 @@ function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 
 
 export function TokensPage() {
   const role = useSession((s) => s.user?.role);
-  // Story 35.9 (deferred from 35.2/35.3) — a workspace user's token writes on main are staged.
+  // A workspace user's token writes on main are staged.
   const hasWorkspace = useSession((s) => effectiveWorkspace(s.user) !== null);
   const isOwner = useCan('users');
   const [all, setAll] = useState(false);
@@ -107,7 +107,7 @@ export function TokensPage() {
         {isOwner ? <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label="All users" /> : null}
       </Stack>
       {q.isError ? forbidden(q.error) ? <NoAccess /> : <Alert severity="error">{msg(q.error)}</Alert> : null}
-      {/* Review 35.2 — the table scrolls inside its own frame, never the page (ui-rules 4.1). */}
+      {/* The table scrolls inside its own frame, never the page (ui-rules 4.1). */}
       <TableContainer sx={{ overflowX: 'auto' }}>
       <Table size="small" aria-label="Tokens">
         <TableHead>
@@ -137,7 +137,7 @@ export function TokensPage() {
                   {t.effective_scopes.join(', ') || 'none'}
                   {narrowed ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>granted: {t.scopes.join(', ')}</Typography> : null}
                   {writesGoToReview(t) ? (
-                    // Review 35.2 — the reason also opens on tap and keyboard focus (ui-rules 4.5).
+                    // The reason also opens on tap and keyboard focus (ui-rules 4.5).
                     <Tooltip title={WRITES_GO_TO_REVIEW_WHY} describeChild enterTouchDelay={0} leaveTouchDelay={4000}>
                       <Chip size="small" variant="outlined" color="warning" label="Writes go to review" tabIndex={0} sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }} />
                     </Tooltip>
@@ -248,7 +248,7 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
     <AppDialog
       open={open}
       onClose={() => {
-        // Review patch 18: once sent, the token exists; it is shown, not lost.
+        // Once sent, the token exists; it is shown, not lost.
         if (busy) return;
         reset();
         onClose();

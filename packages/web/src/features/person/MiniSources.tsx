@@ -8,7 +8,7 @@ export interface MiniSourcesProps {
 }
 
 /**
- * Story 12.1 — Overview pillar. Top 3 explicit-link backlinks
+ * Overview pillar. Top 3 explicit-link backlinks
  * (sources that explicitly reference this person) + jump CTA.
  */
 export function MiniSources({ backlinks, onJumpToEvidence }: MiniSourcesProps) {

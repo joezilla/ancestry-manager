@@ -1,7 +1,7 @@
 import { apiGet, type ApiOptions, type ApiResult } from './client';
 
 /**
- * Story 8.3 — typed wrapper for `GET /api/categories`.
+ * Typed wrapper for `GET /api/categories`.
  *
  * Returns distinct `category:`-prefixed tags in use, with counts. The
  * `label` field is the user-facing tag with the prefix stripped (e.g.,
@@ -26,7 +26,7 @@ export function listCategories(
 }
 
 /**
- * Story 8.3 — wrapper for the existing `GET /api/query` with the new
+ * Wrapper for the existing `GET /api/query` with the new
  * `category_prefix` filter. Returns matching entities; the SPA's category
  * browse page renders them as `<EntityLink>` rows grouped by type.
  */

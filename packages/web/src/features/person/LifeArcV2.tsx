@@ -9,7 +9,7 @@ import { MARKER_COLOR, markerTone } from './conclusion-helpers';
 import type { Conclusion } from './types';
 
 /**
- * Story 12.2 — LifeArc gradient lifeline with surety-saturation wash.
+ * LifeArc gradient lifeline with surety-saturation wash.
  *
  * Layout:
  *   - Header: "Life arc · surety saturation" + 3-stop color key.
@@ -42,7 +42,7 @@ export function LifeArcV2({ conclusions }: LifeArcV2Props) {
   );
 
   if (!span) return null;
-  // Story 12.2 P1 (review): use the bucketing domain (rounded to 5-year
+  // Use the bucketing domain (rounded to 5-year
   // boundaries) as the X-axis so the first/last buckets don't render
   // outside the viewBox. Buckets at the natural span endpoints would
   // produce negative x and overflow at x>1000 under the old span-origin
@@ -60,7 +60,7 @@ export function LifeArcV2({ conclusions }: LifeArcV2Props) {
   const firstDecade = Math.ceil(span.startYear / 10) * 10;
   for (let d = firstDecade; d <= span.endYear; d += 10) decades.push(d);
 
-  // Event dots — Story 12.2 P1 (review): use the SAME year extractor as
+  // Event dots — use the SAME year extractor as
   // buckets (`bucketYear`) so dots and buckets agree on a single
   // year-per-conclusion contract. The old code used extractYear which
   // returns `dv.from` for between-precision, drifting dots off the
@@ -90,7 +90,7 @@ export function LifeArcV2({ conclusions }: LifeArcV2Props) {
         </Box>
       </Box>
 
-      {/* SVG bar — Story 12.2 P6 (review): role + aria-label for SR users
+      {/* SVG bar — role + aria-label for SR users
           who otherwise get nothing from the SVG. */}
       <Box
         component="svg"

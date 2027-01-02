@@ -9,7 +9,7 @@ import {
 import { actingIdentityOpt } from '../auth/acting.js';
 
 /**
- * Story 7.7 — `export_gedcom_7` operation executor.
+ * `export_gedcom_7` operation executor.
  *
  * Direct-execute write (mirrors batch-lifecycle / approve_staged_write — NOT a
  * staged op). Wraps `core.emitGedcom7()`, which is the single canonical write
@@ -70,8 +70,7 @@ export function parseExportGedcom7Args(
       'export_gedcom_7: output_relative_path must be a string',
     );
   }
-  // Path-traversal hardening — same discipline as the upload-attachment route
-  // from Story 6.1.
+  // Path-traversal hardening — same discipline as the upload-attachment route.
   if (raw.includes('\0')) {
     return validationProblem(
       requestId,
