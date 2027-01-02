@@ -125,3 +125,11 @@ Total: about **M–L**, three stories. Story 1 alone already answers "what did t
 4. **No chip on tree person cards** (the cards already carry too many pills). **Tree treatment: outline only** (option a of three; the others were a coloured left-edge stripe and a corner dot). A new person: dashed outline. A changed person: solid accent outline. Both colours are tokens with at least 3:1 non-text contrast in both themes, and the word is in the card's `aria-label` and tooltip, so the signal is never line or colour alone. The preference hides the outlines too. Lists, the photo wall, record pages and search keep their chips as proposed. Deleted people stay off the tree; they are reached from the banner and the Changed view.
 5. **Build after Epic 35.** Reuse Story 35.13's shared web building blocks where they apply (the shared confirm dialog, the side-panel toggle, cross-feature components in `ui/`, such as the Main / Branch compare dialog, and URL state through `useUrlState`).
 6. **Mockups first.** Before building, Sally updates the "Branch change markers" mockups to these decisions (no tree chips, the outline treatment, the preference) and the owner approves them.
+
+### Mockups approved (2027-01-01)
+
+The owner approved the mockups (https://claude.ai/artifact/Vi8yj4mc4WksuMQtnZvuBK) for build after Epic 35, with:
+
+- **Colours:** new = dashed `--accent` (green) outline; changed = solid `--info` (blue) outline.
+- **Phone quick view:** shows a small "New" / "Changed" chip (tree cards themselves carry no chips).
+- **Switches on phones:** "Show branch markers" and Dark mode appear in both the phone menu drawer and the avatar menu.
