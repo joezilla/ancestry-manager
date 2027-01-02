@@ -39,6 +39,7 @@ import { effectiveWorkspace, useCan } from '../../auth/use-can';
 import { OneTimeSecret, secretDialogClose } from './OneTimeSecret';
 import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';
 import { NoAccess } from '../../auth/NoAccess';
+import { ClaudePluginLines } from '../settings/ClaudePluginLines';
 
 const SCOPE_LABEL: Record<Scope, string> = { read: 'Read', write: 'Write (propose and edit)', approve: 'Approve and reject' };
 
@@ -66,6 +67,14 @@ function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 
   if (t.revoked_at) return { label: 'revoked', color: 'default' };
   if (t.expires_at && Date.parse(t.expires_at) <= Date.now()) return { label: 'expired', color: 'default' };
   return { label: 'active', color: 'success' };
+}
+
+/** Which scopes to give the plugin's token, within what the role may grant. */
+function pluginTokenHint(grantable: Scope[]): string {
+  const scopes = grantable.includes('write')
+    ? 'the read and write scopes (add approve only if Claude should approve when you ask)'
+    : 'the read scope (your role can read only)';
+  return `It then asks for the token: create one here with ${scopes}, and paste it alone, without "Bearer". MCP over HTTP must be switched on (Settings, by the owner).`;
 }
 
 export function TokensPage() {
@@ -157,6 +166,14 @@ export function TokensPage() {
         </TableBody>
       </Table>
       </TableContainer>
+
+      <Box component="section" aria-labelledby="tokens-plugin-title" sx={{ pt: 2 }}>
+        <Typography id="tokens-plugin-title" variant="h6" component="h2" gutterBottom>
+          Use a token with the Claude Code plugin
+        </Typography>
+        {/* The address is the one this browser used: Otlet sits at the root of its host. */}
+        <ClaudePluginLines address={window.location.origin} tokenHint={pluginTokenHint(grantableScopes(role))} />
+      </Box>
 
       <CreateTokenDialog
         open={creating}

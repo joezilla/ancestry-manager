@@ -54,8 +54,9 @@ network: use Tailscale, an SSH tunnel (`ssh -N -L 3000:127.0.0.1:3000 you@server
 /plugin install otlet@otlet
 ```
 
-Otlet's **Settings → MCP over HTTP** shows these two lines and the server address to enter, each with a
-copy button (never the token).
+Otlet shows these two lines and the server address to enter, each with a copy button (never the
+token): in **Settings → MCP over HTTP** (local mode, or the owner with sign-in) and in **Settings →
+Personal tokens** (everyone who signs in).
 
 From a shell: `claude plugin marketplace add joezilla/otlet`, then `claude plugin install otlet@otlet`.
 Claude Code 2.1.275 or later also takes one step: `/plugin install otlet --marketplace joezilla/otlet`

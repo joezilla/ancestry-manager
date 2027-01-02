@@ -1,6 +1,6 @@
 # Story 33.5: Wrap-up: every doc and getotlet.com say the same
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-02 by bmad-create-story on lane-k (from dev at bb7ba00). Source: epics.md Epic 33 (owner decisions 2026-12-31, cross-cutting ACs, Story 33.5), Stories 33.1-33.3 (Completion Notes, open questions), deferred-work.md (33-0 to 33-3 sections), docs/ui/ui-rules.md, docs/ui/voice-and-iconography.md, the Settings MCP panel (packages/web/src/features/settings/McpSettingsPanel.tsx + test), e2e/screens.spec.ts, the site repo joezilla/getotlet.com (src/content/docs/docs/ai/*, reference/mcp-tools.md and its generator scripts/gen-mcp-tools.mjs, src/pages/index.astro, NOTES-FOR-OWNER.md, .github/workflows/deploy.yml). The sprint-status key is 33-5-wrap-up-docs-and-getotlet. -->
 
@@ -56,7 +56,7 @@ so that whichever I read first, the steps work.
   - [x] 3.1 claude-plugin.md rewritten; connect-an-agent, what-agents-can-do, review-and-approval, settings guide, landing page.
   - [x] 3.2 Generator: Skills section from SKILL.md frontmatter; regenerate from lane-k.
   - [x] 3.3 NOTES-FOR-OWNER; build, check, link check, glued-word scan.
-- [ ] Task 4: 33.4 (AC 6): `git log dev --oneline | head`; merge and reconcile, or TODO list. (33.4 not on dev at the end of this run; TODO list below.)
+- [x] Task 4: 33.4 (AC 6): `git log dev --oneline | head`; merge and reconcile, or TODO list. (33.4 not on dev at the end of this run or of the code review; TODO list below.)
 - [x] Task 5: Verification (AC 7); story Status `review`.
 
 ## Dev Notes
@@ -87,11 +87,15 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **Repo docs** were already close after 33.1-33.3 (plugin.json and marketplace descriptions already name all six skill areas; 33-3 open question 6 is done). Changed: guide (Settings panel shows the install lines; update section says installed copies update only when the version changes; troubleshooting row for a stale marketplace from a deleted local folder), `mcp-over-http.md` (plugin adds six skill areas, not "the research-method skill"; Settings bullet lists the plugin lines), root README (panel shows the lines; update on version change), plugin README (panel hint, new Update and "If something goes wrong" sections), CHANGELOG Unreleased (Settings panel line). Plugin version stays 3.0.0 (D1).
 - **Settings → MCP over HTTP**: "Connect a client" now starts with the plugin: a sentence, a copy block with the two `/plugin` lines, a copy block with the server address (`pluginServerAddress`: the MCP URL without its path), and a line on where the token comes from (Generate token above, or a personal token in auth mode), where Claude Code keeps it, how to change it, and a link to getotlet.com/docs/ai/claude-plugin/. The existing snippets follow under "Or add the server by hand", unchanged. The plugin block never shows a token (tested with a fresh token). Checked at 390 px by screenshot (wraps, no sideways scroll) and by the screens spec at 360/390/600/1280.
 - **Tests**: 4 new unit tests in `McpSettingsPanel.test.tsx`; `e2e/screens.spec.ts` `/settings` now requires the "Claude Code plugin" block.
-- **getotlet.com** (`/Users/mreppot/src/otlet-site`, not committed): *Claude plugin* rewritten from "coming soon" to the shipped plugin (skills table, token, install, options, try-it, tool names, change, update/remove, a Claude Desktop section with the owner's three facts, troubleshooting) and moved to sidebar position 2; *Connect an agent* leads with the plugin; *What agents can do* gains "Skills for Claude"; *Review and approval* links the plugin and its approve-only-when-asked rule; *Settings* guide mentions the install lines; landing page (AI card, AI section paragraph + "Install the Claude plugin" button, FAQ, "AI peers" tile); MCP tools page regenerated from lane-k (3326fe2; picks up the newer `upload_attachment` and `get_branch_changes` texts) and now titled "MCP tools and skills" with a generated skills table (`scripts/gen-mcp-tools.mjs` reads each SKILL.md's frontmatter into `data/plugin-skills.json`); `public/llms.txt` regenerated; NOTES-FOR-OWNER updated. `npm run check` 0 errors, build 46 pages, `check:links` ok (3886 links), no glued words around links/bold/code in the changed pages. Not deployed and not checked live (no push, per brief).
+- **getotlet.com** (the site checkout, not committed): *Claude plugin* rewritten from "coming soon" to the shipped plugin (skills table, token, install, options, try-it, tool names, change, update/remove, a Claude Desktop section with the owner's three facts, troubleshooting) and moved to sidebar position 2; *Connect an agent* leads with the plugin; *What agents can do* gains "Skills for Claude"; *Review and approval* links the plugin and its approve-only-when-asked rule; *Settings* guide mentions the install lines; landing page (AI card, AI section paragraph + "Install the Claude plugin" button, FAQ, "AI peers" tile); MCP tools page regenerated from lane-k (3326fe2; picks up the newer `upload_attachment` and `get_branch_changes` texts) and now titled "MCP tools and skills" with a generated skills table (`scripts/gen-mcp-tools.mjs` reads each SKILL.md's frontmatter into `data/plugin-skills.json`); `public/llms.txt` regenerated; NOTES-FOR-OWNER updated. `npm run check` 0 errors, build 46 pages, `check:links` ok (3886 links), no glued words around links/bold/code in the changed pages. Not deployed and not checked live (no push, per brief).
 - **Site `pnpm-lock.yaml`** left untracked: CI (`deploy.yml`) runs `npm ci` from `package-lock.json`; the pnpm lock isn't needed (and was dropped on purpose in 7d8ec2d).
 - **Owner's personal person-review skill**: removed by the owner from `~/.claude/skills` on 2027-01-02 (done by the owner; nothing done here). The plugin README and guide keep the "a skill of your own with the same name" tip as a general one, since any user may have one.
 - **CLAUDE.md**: already done on dev (4713409); not edited.
 - **otlet-research description** (33-3 open question 5): left as is; it is the core method and is meant to load alongside the others. Narrow it only if Claude is seen picking it instead of a specific skill.
+- **Release TODO (after code review):**
+  1. Deploy getotlet.com only after the release carrying the plugin and this panel lands on `main` (origin/main has no `plugins/otlet` yet; the site describes both).
+  2. Regenerate the MCP tools page from the release commit: `node scripts/gen-mcp-tools.mjs --from <app checkout at the release commit>`, then `npm run gen:llms`, `npm run check:skills`, build, `check:links`. The page was re-rendered in review from the data already copied (lane-k 3326fe2, unreleased texts for `get_branch_changes` and `upload_attachment`); only its front matter and skills table changed.
+  3. Screenshot `settings-mcp.webp` was retaken in review from the invented demo archive (`scripts/capture-screenshots.mjs --only settings-mcp`); retake it again only if the panel changes before release (for example with 33.4's Desktop caption).
 - **33.4 not on dev** at the end of this run (`git log dev` top is bb7ba00). TODO once it lands (merge dev into this branch, then):
   1. Expect conflicts: lane j edits `CHANGELOG.md`, `docs/operating/claude-plugin.md`, `docs/operating/mcp-over-http.md` and `plugins/otlet/README.md`, as this story does.
   2. Guide intro: drop "Claude Desktop and claude.ai come later (Story 33.4); until then, use the bridge…" and link 33.4's sections; add the Desktop facts (Code tab shares `~/.claude` with the CLI; set address and token in the plugin options instead of pressing **Connect**; `claude plugin marketplace remove otlet` for a stale marketplace) to its Desktop section if 33.4 doesn't have them.
@@ -100,20 +104,57 @@ Claude Opus 5.5 (claude-opus-5-5)
   5. Site: add claude.ai (custom connector, HTTPS reachability, the skill zips from 33.4's script) to *Claude plugin* and *Connect an agent*; regenerate the MCP tools page if tools changed; rebuild, `check`, `check:links`.
   6. `mcp-over-http.md` "Claude Desktop" and "Using the home server" (the latter says "Claude Desktop uses the same URL and header in its remote MCP settings"): reconcile with 33.4's `/.well-known` fix and Desktop guidance.
 
+### Review Findings
+
+Code review 2027-01-02 (Blind Hunter 19 findings, Edge Case Hunter + Acceptance Auditor 16; 27 after merging duplicates). The owner pre-approved all patches.
+
+- [x] [Review][Patch] One copy button copied both `/plugin` lines joined by a newline [McpSettingsPanel.tsx] — now one copy block per line (`Add the marketplace`, `Install the plugin`), in the shared `ClaudePluginLines`.
+- [x] [Review][Patch] Token hint wrong with `MCP_HTTP_TOKEN` (no Generate button) and with a token already set (the button reads Rotate token) — `pluginTokenHint` branches on auth mode, `token.source === 'environment'`, `token.configured`; unit tests for each.
+- [x] [Review][Patch] Editors in auth mode never saw the install lines (the panel is owner-only) — `/settings/tokens` (every signed-in user) now shows the plugin block: the two lines and `window.location.origin`, no token controls, no new API route; scopes follow the role (viewer: read only). Unit tests (viewer, editor) and a Playwright check at 360/390/600/1280 with a mocked auth session (temporary spec, removed). Guide, READMEs, CHANGELOG and site say both places.
+- [x] [Review][Patch] Plugin lines shown while MCP over HTTP is off — an info alert "Switch MCP over HTTP on first" (testid `mcp-plugin-http-off`).
+- [x] [Review][Patch] Loopback address ignored a tunnel's port, `localhost` and `::1` — `mcpClientUrl`: on a loopback name (or a network bind) use `window.location.origin`; else `127.0.0.1:<port>`; tested.
+- [x] [Review][Patch] Hint lacked scopes and the restart; verbose copy label — label "Server address" with a caption below; scopes (read + write, approve optional) in auth mode; "run `/reload-plugins` or restart Claude Code".
+- [x] [Review][Patch] Tests coupled to `parentElement.textContent`, address unchecked — `data-testid` + `within()`, `toHaveBeenLastCalledWith`, address text and copy checked.
+- [x] [Review][Patch] e2e marker matched text — `ScreenMarker` accepts `{ testId }`; `/settings` checks `claude-plugin-lines`.
+- [x] [Review][Patch] CHANGELOG said the plugin "adds the `otlet-research` skill" — six skills, led by `otlet-research`.
+- [x] [Review][Patch] CHANGELOG Settings bullet split the skills bullets — moved after them, now naming both screens.
+- [x] [Review][Patch] Plugin README "If something goes wrong" narrower than the guide — adds MCP off, proxy sub-path, server down, personal token (`amt_…`, checked in `packages/core/src/auth/tokens.ts`) in auth mode, and a link to the guide's table.
+- [x] [Review][Patch] README step 2 parenthetical — moved to step 1 as its own sentence.
+- [x] [Review][Patch] Story file had personal absolute paths — repo-relative names.
+- [x] [Review][Patch] Generator kept a stale `plugin-skills.json` when the checkout has no skills — writes `[]` and warns; warns on skill folders without `SKILL.md`; reads skills before copying the snapshot, so a bad file changes nothing.
+- [x] [Review][Patch] Generator frontmatter parsing (block scalars, empty name, BOM, quoted escapes) — strips the BOM, reads double-quoted values with JSON rules and single-quoted with `''`, stops on block scalars and empty values (tried each case on a temporary copy).
+- [x] [Review][Patch] Generated page front matter unquoted — `JSON.stringify`.
+- [x] [Review][Patch] Skills table reprinted model-facing descriptions in another order — `data/plugin-skill-summaries.json` holds the site's summaries (the plugin page's wording) and the one order; the generator stops if a skill has no summary; `scripts/check-skills.mjs` (`npm run check:skills`, also in `deploy.yml`) checks the plugin page table and `/otlet:` list and the What-agents-can-do sentence against it and `plugin-skills.json`. Page re-rendered from the stored data (tools unchanged).
+- [x] [Review][Patch] Connect an agent: address "without /mcp (e.g. http://<server-ip>:3000)"; stale `settings-mcp.webp` — retaken from the demo archive (plugin block), moved to the local-mode section, alt text and screenshots README updated.
+- [x] [Review][Patch] settings.md plugin sentence inside the local-mode clause — rewritten; Personal tokens bullet mentions the lines.
+- [x] [Review][Patch] Site tools page from an unreleased commit; site describes the plugin before release — Completion Notes TODO: deploy after the release lands on main, regenerate the tools page from the release commit.
+- [x] [Review][Patch] Completion Notes TODO missing deploy, screenshot, regeneration — added.
+- [x] [Review][Patch] Landing page classes (`cta-row`, `btn-text`, `big`) — exist in `marketing.css`; checked at 360 px after a build (no sideways scroll, spacing as the other CTA rows).
+- [ ] [Review][Patch] Site Desktop section vs the guide's "come later (33.4)" line — 33.4 is not on dev at the end of the review; reconcile at the merge (Completion Notes TODO list, items 2-6).
+- [Review][Dismiss] Custom MCP path — `s.http.path` is always `/mcp` (`mcp-http-settings.ts`); the plugin address now strips the fixed `PLUGIN_MCP_PATH` the plugin appends.
+- [Review][Dismiss] "Same version as Otlet" vs plugin 3.0.0 — `claude-plugin.test.ts` pins plugin and marketplace versions to the app's, so a release bump can't skip the plugin.
+- [Review][Dismiss] `amt_…` prefix on the site's 401 row — correct (`TOKEN_PREFIX` in `packages/core/src/auth/tokens.ts`).
+- [Review][Dismiss] Landing classes undefined — they are defined (see the patch above: checked, nothing to change).
+- [Review][Defer] Personal tokens can't say whether MCP over HTTP is on (the status route is owner-only); the hint says the owner switches it on. See deferred-work.md.
+
 ### File List
 
-App (`/Users/mreppot/src/am-lane-k`):
+App (this repository):
 - `packages/web/src/features/settings/McpSettingsPanel.tsx` (modified)
+- `packages/web/src/features/settings/ClaudePluginLines.tsx` (new, review fixes)
+- `packages/web/src/features/account/TokensPage.tsx`, `packages/web/src/auth/auth-ui.test.tsx`, `packages/web/e2e/helpers.ts` (modified, review fixes)
 - `packages/web/src/features/settings/McpSettingsPanel.test.tsx` (modified)
 - `packages/web/e2e/screens.spec.ts` (modified)
 - `README.md`, `CHANGELOG.md`, `docs/operating/claude-plugin.md`, `docs/operating/mcp-over-http.md`, `plugins/otlet/README.md` (modified)
 - `_bmad-output/implementation-artifacts/33-5-docs-wrap-up.md` (new); `sprint-status.yaml` (gitignored, 33-5 → review)
 
-Site (`/Users/mreppot/src/otlet-site`):
+Site (the getotlet.com repository):
 - `src/content/docs/docs/ai/claude-plugin.md`, `connect-an-agent.md`, `what-agents-can-do.md`, `review-and-approval.md`, `provenance.md` (sidebar order only)
 - `src/content/docs/docs/guide/settings.md`, `src/content/docs/docs/reference/mcp-tools.md` (generated), `src/pages/index.astro`
 - `scripts/gen-mcp-tools.mjs`, `data/mcp-tools.json`, `data/mcp-tools.meta.json`, `data/plugin-skills.json` (new), `public/llms.txt`, `NOTES-FOR-OWNER.md`
+- Review fixes: `scripts/check-skills.mjs` (new), `data/plugin-skill-summaries.json` (new), `package.json` (`check:skills`), `.github/workflows/deploy.yml` (runs it), `scripts/capture-screenshots.mjs` (MCP shot scrolls to the plugin block), `public/screenshots/settings-mcp.webp` (retaken), `public/screenshots/README.md`
 
 ### Change Log
 
 - 2027-01-02: story created and implemented (lane-k); Status review.
+- 2027-01-02: code review (blind, edge case + acceptance); 23 patches applied, 4 dismissed, 1 deferral; 33.4 still not on dev (not merged); Status done (site deploy waits for the release).

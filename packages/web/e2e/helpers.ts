@@ -80,12 +80,17 @@ export async function open(page: Page, url: string): Promise<void> {
  * Story 35.15 review — the screen asked for is the one on screen: no redirect to another path,
  * no "not found" or error state, and (when given) the record or text the seed put there.
  */
-export async function expectScreenRendered(page: Page, url: string, marker?: string | RegExp): Promise<void> {
+/** What must be on a screen: text, or an element by its data-testid (for blocks whose wording may change). */
+export type ScreenMarker = string | RegExp | { testId: string };
+
+export async function expectScreenRendered(page: Page, url: string, marker?: ScreenMarker): Promise<void> {
   const want = new URL(url, 'http://x').pathname;
   expect(decodeURIComponent(new URL(page.url()).pathname), `${url}: redirected`).toBe(decodeURIComponent(want));
   await expect(page.getByText(/not found|something went wrong/i), `${url}: a not-found or error state`).toHaveCount(0);
   await expect(page.locator('.MuiAlert-standardError:visible, .MuiAlert-filledError:visible, .MuiAlert-outlinedError:visible'), `${url}: an error alert`).toHaveCount(0);
-  if (marker !== undefined) await expect(page.getByText(marker).first(), `${url}: the seeded content`).toBeVisible();
+  if (marker === undefined) return;
+  const where = typeof marker === 'object' && 'testId' in marker ? page.getByTestId(marker.testId) : page.getByText(marker);
+  await expect(where.first(), `${url}: the seeded content`).toBeVisible();
 }
 
 /** The document and (when there is one) the page column never scroll sideways. */

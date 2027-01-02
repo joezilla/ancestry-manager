@@ -23,29 +23,32 @@ import {
   DialogContentText,
   DialogTitle,
   FormControlLabel,
-  IconButton,
   Skeleton,
   Stack,
   Switch,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import { AppDialog } from '../../ui/AppDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from '../../ui/Link';
 import { generateMcpToken, getMcpSettings, removeMcpToken, setMcpEnabled, type McpHttpStatus } from '../../api/settings';
-import { Icon, ProblemDetailsDisplay, copyText } from '../../ui';
+import { Icon, ProblemDetailsDisplay } from '../../ui';
+import { ClaudePluginLines, CopyBlock, isLoopbackHost, pluginServerAddress } from './ClaudePluginLines';
+
+/**
+ * The MCP address to hand to clients. On a network bind, the address this
+ * browser used; on a loopback bind opened through a loopback name (a tunnel's
+ * port, localhost, ::1), also that; otherwise 127.0.0.1 and the server port.
+ */
+export function mcpClientUrl(http: { network_exposed: boolean; port: number; path: string }, location: { origin: string; hostname: string }): string {
+  if (http.network_exposed || isLoopbackHost(location.hostname)) return `${location.origin}${http.path}`;
+  return `http://127.0.0.1:${http.port}${http.path}`;
+}
 
 const KEY = ['settings', 'mcp'] as const;
 
 export function claudeCodeCommand(url: string, token: string | null): string {
   return `claude mcp add --transport http otlet ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
-}
-/** The Otlet plugin for Claude Code asks for the address and token itself, so its lines never carry the token. */
-export const PLUGIN_INSTALL_LINES = '/plugin marketplace add joezilla/otlet\n/plugin install otlet@otlet';
-/** The plugin's address option: the server's root, without the /mcp path the plugin adds. */
-export function pluginServerAddress(mcpUrl: string, mcpPath: string): string {
-  return mcpUrl.endsWith(mcpPath) ? mcpUrl.slice(0, mcpUrl.length - mcpPath.length) : mcpUrl;
 }
 export function claudeDesktopConfig(url: string, token: string | null): string {
   const args = ['-y', 'mcp-remote', url, ...(token ? ['--header', 'Authorization:${AUTH_HEADER}'] : [])];
@@ -54,36 +57,17 @@ export function claudeDesktopConfig(url: string, token: string | null): string {
   return JSON.stringify({ mcpServers: { otlet: server } }, null, 2);
 }
 
-function CopyBlock({ label, text }: { label: string; text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Box>
-      <Typography variant="overline" component="div" sx={{ color: 'var(--fg-3)' }}>
-        {label}
-      </Typography>
-      <Box sx={{ position: 'relative', bgcolor: 'var(--surface-variant)', borderRadius: 1, p: 1.5, pr: 6 }}>
-        <Box component="pre" sx={{ m: 0, fontFamily: 'var(--font-mono)', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-          {text}
-        </Box>
-        <Tooltip title={copied ? 'Copied' : 'Copy'}>
-          <IconButton
-            size="small"
-            aria-label={`Copy ${label}`}
-            sx={{ position: 'absolute', top: 6, right: 6 }}
-            onClick={() => {
-              void copyText(text).then((ok) => {
-                if (!ok) return;
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              });
-            }}
-          >
-            <Icon name={copied ? 'check' : 'content_copy'} />
-          </IconButton>
-        </Tooltip>
-      </Box>
-    </Box>
-  );
+/** Where the plugin's token comes from, by mode and by how the token is set. */
+function pluginTokenHint(s: McpHttpStatus): string {
+  const paste = 'Paste it alone, without "Bearer".';
+  if (s.auth_mode) {
+    return `It then asks for the token: create a personal token under Personal tokens with the read and write scopes (add approve only if Claude should approve when you ask). ${paste}`;
+  }
+  if (s.token.source === 'environment') return `It then asks for the token: the one set in MCP_HTTP_TOKEN on the server. ${paste}`;
+  if (s.token.configured) {
+    return `It then asks for the token: the one you copied when it was generated. Lost it? Rotate token above (clients using the old one stop working). ${paste}`;
+  }
+  return `It then asks for the token: Generate token above and copy it. ${paste}`;
 }
 
 export function McpSettingsPanel() {
@@ -116,8 +100,7 @@ export function McpSettingsPanel() {
     return <Alert severity="error">Couldn&apos;t load the MCP settings. Is the server running?</Alert>;
   }
   const s = q.data;
-  // On a network bind (server mode), the address this browser used is the one to share.
-  const url = s.http.network_exposed ? `${window.location.origin}${s.http.path}` : `http://127.0.0.1:${s.http.port}${s.http.path}`;
+  const url = mcpClientUrl(s.http, window.location);
   const tokenForSnippet = freshToken ?? (s.token.configured || s.auth_mode ? '<your token>' : null);
   const envToken = s.token.source === 'environment';
 
@@ -217,22 +200,17 @@ export function McpSettingsPanel() {
               Connect a client
             </Typography>
             <Stack spacing={1.5}>
-              <Typography variant="body2" color="text.secondary">
-                The Otlet plugin for Claude Code connects to this archive and adds the research skills. Type these lines in
-                Claude Code:
-              </Typography>
-              <CopyBlock label="Claude Code plugin" text={PLUGIN_INSTALL_LINES} />
-              <CopyBlock label="Server address (the plugin asks for it)" text={pluginServerAddress(url, s.http.path)} />
-              <Typography variant="body2" color="text.secondary" data-testid="mcp-plugin-token-hint">
-                {s.auth_mode
-                  ? 'It then asks for the token: paste a personal token alone, without "Bearer". '
-                  : 'It then asks for the token: paste the one from Generate token above, alone, without "Bearer". '}
-                Claude Code keeps it in the macOS keychain, otherwise in its credentials file. To change either later:{' '}
-                <code>/plugin</code>, Installed, otlet, Configure options.{' '}
-                <Link href="https://getotlet.com/docs/ai/claude-plugin/" target="_blank" rel="noopener noreferrer">
-                  More about the plugin
-                </Link>
-              </Typography>
+              <ClaudePluginLines
+                address={pluginServerAddress(url)}
+                before={
+                  s.http.enabled ? null : (
+                    <Alert severity="info" data-testid="mcp-plugin-http-off">
+                      Switch MCP over HTTP on first (the switch above); the plugin connects through it.
+                    </Alert>
+                  )
+                }
+                tokenHint={pluginTokenHint(s)}
+              />
               <Typography variant="subtitle2" component="h4" sx={{ pt: 1 }}>
                 Or add the server by hand
               </Typography>

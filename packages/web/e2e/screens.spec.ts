@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { SEED_FILE, type Seed } from './global-setup';
-import { expectNoSidewaysScroll, expectScreenRendered, open } from './helpers';
+import { expectNoSidewaysScroll, expectScreenRendered, open, type ScreenMarker } from './helpers';
 
 const seed = (): Seed => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
 
@@ -25,7 +25,7 @@ const seed = (): Seed => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
  * placeholder is what is checked here (the pages themselves are not).
  */
 const AUTH_ONLY = /exist only in auth mode/;
-const ROUTES = (s: Seed): Array<[string, (string | RegExp)?]> => [
+const ROUTES = (s: Seed): Array<[string, ScreenMarker?]> => [
   [`/tree/${s.person}`],
   [`/tree/views/${s.savedView}`],
   ['/people', /Brandt/],
@@ -56,7 +56,7 @@ const ROUTES = (s: Seed): Array<[string, (string | RegExp)?]> => [
   ['/history'],
   ['/timeline'],
   ['/collaborators'],
-  ['/settings', 'Claude Code plugin'], // the MCP panel's plugin install lines
+  ['/settings', { testId: 'claude-plugin-lines' }], // the MCP panel's plugin install lines
   ['/settings/server', AUTH_ONLY],
   ['/settings/tokens', AUTH_ONLY],
   ['/settings/users', AUTH_ONLY],

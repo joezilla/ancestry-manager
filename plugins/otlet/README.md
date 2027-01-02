@@ -27,13 +27,11 @@ Needs **Otlet 3.0.0 or later**; the plugin's version follows Otlet's.
 
 ## Before you install: turn on MCP and get a token
 
-Otlet's **Settings → MCP over HTTP** also shows the install lines below and the server address to
-enter, ready to copy.
-
 Otlet without sign-in (local mode):
 
 1. Open Otlet, then **Settings** (user menu, top right) → **MCP over HTTP**.
-2. Switch it on and click **Generate token**. Copy the token; it is shown once.
+2. Switch it on and click **Generate token**. Copy the token; it is shown once. The same panel
+   shows the install lines below and the server address, ready to copy.
 
 Otlet with sign-in (auth mode, or the Docker/Unraid home server):
 
@@ -41,7 +39,8 @@ Otlet with sign-in (auth mode, or the Docker/Unraid home server):
 2. Pick the scopes: **read** and **write** for research. Add **approve** only if you want Claude to be
    able to approve changes when you ask it to. A token with approve could also change main directly
    through the HTTP API; the skill tells Claude never to, but the token allows it.
-   Copy the token; it is shown once.
+   Copy the token; it is shown once. The same page shows the install lines below and the server
+   address, ready to copy (MCP over HTTP must be switched on by the owner).
 
 The server address is the one you open Otlet at, for example `http://127.0.0.1:3000`, at the root of
 its host name (Otlet isn't served under a sub-path such as `https://example.net/otlet`). For a server on
@@ -118,8 +117,14 @@ plugin's tools, and two entries may carry two different tokens.
 - `/plugin marketplace add` fails, or the `otlet` marketplace points at a folder you deleted (from
   testing a local checkout): run `claude plugin marketplace remove otlet` in a terminal, then add
   `joezilla/otlet` again.
-- 404 on `/mcp`: the address ends in `/` or `/mcp`; enter it without.
-- 401: the token is wrong or was rotated, or it was pasted with `Bearer ` in front.
+- 404 on `/mcp`: the address ends in `/` or `/mcp` (enter it without), Otlet sits under a sub-path of
+  a reverse proxy instead of at the root of its host, or MCP over HTTP is off in Otlet's Settings.
+- `plugin:otlet:otlet` failed in `/mcp`: is the server running and MCP over HTTP on?
+  `curl <address>/api/health` from the same machine.
+- 401: the token is wrong or was rotated, or it was pasted with `Bearer ` in front; with sign-in it
+  must be a personal token (`amt_…`), not the MCP-over-HTTP one.
+
+More causes in the [plugin guide](../../docs/operating/claude-plugin.md#5-troubleshooting).
 
 ## Change the address or token
 
