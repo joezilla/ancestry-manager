@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { DuplicateBatchError } from '@ancestry-manager/core';
+import { DuplicateBatchError } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   executeStartBatch,

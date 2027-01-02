@@ -1,7 +1,7 @@
 /**
  * One table of a TOML text: `key = "string"`, `key = 'string'`, `key = 123`
  * or `key = true|false` lines until the next table header. The app's config
- * (`.ancestry-manager.toml`) is small and flat, so a full TOML parser isn't
+ * (`.otlet.toml`) is small and flat, so a full TOML parser isn't
  * needed. Arrays are not supported: list settings are comma-separated strings.
  *
  * Errors name the table, line number and key, never the line's content (it

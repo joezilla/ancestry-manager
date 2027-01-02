@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 import { InboxBulkToolbar } from './InboxBulkToolbar';
 import type { InboxItem } from './use-inbox-upload-queue';
 

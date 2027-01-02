@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0, Story 32.6 — every screen at phone, tablet and desktop width
+ * Otlet 2.0, Story 32.6 — every screen at phone, tablet and desktop width
  * (docs/ui/ui-rules.md §1, §2, §4).
  */
 import { readFileSync } from 'node:fs';

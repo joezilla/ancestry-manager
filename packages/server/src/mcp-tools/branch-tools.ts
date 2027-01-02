@@ -1,4 +1,4 @@
-import { DIFF_ENTITY_TYPES, getProcessedRequest, recordProcessedRequest, type SnapshotProvenance } from '@ancestry-manager/core';
+import { DIFF_ENTITY_TYPES, getProcessedRequest, recordProcessedRequest, type SnapshotProvenance } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { actingPrincipal } from '../auth/acting.js';
 import { refProvenance } from '../auth/direct-write-policy.js';

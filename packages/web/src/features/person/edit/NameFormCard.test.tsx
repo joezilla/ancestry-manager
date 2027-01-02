@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { NameFormCard, type NameFormState } from './NameFormCard';
 import type { Conclusion } from '../types';
 
 function renderWith(ui: React.ReactElement) {
-  return render(<ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>);
+  return render(<ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>);
 }
 
 const VALID_CO_ID = 'CO-01HX5K3J9P0E2VKQ8M2NWNZA0X';

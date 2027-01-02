@@ -7,7 +7,7 @@ import {
   newRequestId,
   StagedWriteDecidedError,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from './registry.js';
 import {

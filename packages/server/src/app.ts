@@ -2,7 +2,7 @@ import { attachLiveEvents } from './live-events.js';
 import path from 'node:path';
 import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
-import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
+import { KIND_RULES, perfEnabled } from '@otlet/core';
 import { PerfAggregator } from './perf/aggregator.js';
 import { registerPerfRoutes } from './routes/perf-stats.js';
 import { registerBlobMaintenanceRoutes } from './routes/blob-maintenance.js';
@@ -19,7 +19,7 @@ import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http
 import { registerLocalOriginGuard } from './transport/local-origin-guard.js';
 import { recordRejectedToken, registerAuth, type AuthRuntime } from './auth/plugin.js';
 import { assertRouteListed, capabilityFor } from './auth/permissions.js';
-import { BranchError } from '@ancestry-manager/core';
+import { BranchError } from '@otlet/core';
 import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
 import { branchProblem } from './routes/branches.js';
 import { countWorkspaceBranches } from './branch/workspace.js';
@@ -38,7 +38,7 @@ export function isMainOnlyRoute(url: string): boolean {
 import { runAs } from './auth/acting.js';
 import { rawEnvelopeFromHeaders, runAsTokenWrite } from './auth/direct-write-policy.js';
 import { tokenPrincipal } from './auth/tokens.js';
-import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
+import { LOCAL_PRINCIPAL, type Principal } from '@otlet/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { registerServerSyncRoutes } from './routes/server-sync.js';
@@ -75,7 +75,7 @@ export interface BuildAppOptions {
    */
   mcpSettings?: McpHttpSettings;
   /**
-   * Auth mode (auth/plugin.ts). Given only when ANCESTRY_AUTH=on:
+   * Auth mode (auth/plugin.ts). Given only when OTLET_AUTH=on:
    * login, sessions, CSRF and the interim role rule. It replaces the earlier
    * "only /mcp from other machines" hook. Omitted (local mode): no auth code runs.
    */
@@ -147,7 +147,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (allowDirect && !(policy?.scope === 'ref' && policy.main === 'stage')) {
       throw new Error(`route ${methods[0]} ${route.url} allows direct_execute but has no staged form in HTTP_WRITE_POLICY`);
     }
-    // Every handler runs on the request's branch (X-Rootline-Branch,
+    // Every handler runs on the request's branch (X-Otlet-Branch,
     // else ?branch=, else main), holding that branch open while it runs; in auth
     // mode also as its principal. Routes about the app or the repo as a
     // whole run on main. `/mcp` passes the header's branch on as each tool
@@ -280,7 +280,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await registerAllRoutes(app, ctx, registry);
 
-  // Perf mode (ANCESTRY_PERF=1): aggregate core's timing events,
+  // Perf mode (OTLET_PERF=1): aggregate core's timing events,
   // monitor the event loop, and serve /api/perf_stats (404 when off).
   const perf = perfEnabled() ? new PerfAggregator({ logger: ctx.logger }) : null;
   if (perf) {

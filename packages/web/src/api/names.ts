@@ -2,7 +2,7 @@ import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query
 import { useContext } from 'react';
 import { apiPost, type ApiResult } from './client';
 
-/** Rootline 2.0 — names for record IDs (POST /api/resolve_names, at most 200 per call). */
+/** Otlet 2.0 — names for record IDs (POST /api/resolve_names, at most 200 per call). */
 export const RESOLVE_NAMES_MAX = 200;
 
 export const resolveNames = (

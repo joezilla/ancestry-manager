@@ -12,7 +12,7 @@ import type { CSSProperties } from 'react';
  *      hidden from screen readers; icons with explicit labels expose them.
  *      The wrapper toggles this automatically based on the presence of
  *      `aria-label`.
- *   2. Filled variant via prop — Rootline reserves filled icons for
+ *   2. Filled variant via prop — Otlet reserves filled icons for
  *      active/selected nav states. Setting `filled` toggles a font-variation
  *      setting at the inline-style layer.
  *   3. One grep — every icon call site goes through `<Icon>`, so a future

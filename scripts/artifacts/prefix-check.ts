@@ -13,7 +13,7 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ENTITY_DIRECTORIES, countArtifactIdPrefixes } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, countArtifactIdPrefixes } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
 

@@ -41,7 +41,7 @@ export function ServerSettingsPage() {
         <BasicsForm key={String(state.fields.git_identity_name?.value)} state={state} onSaved={refresh} />
       </Section>
       {state.lan_urls.length > 0 ? (
-        <Section title={state.lan_urls_are_container ? 'Container addresses' : 'Address'} intro={state.lan_urls_are_container ? 'These are the container’s own addresses. From other machines use the server’s address, e.g. http://<unraid-ip>:3000 (MCP: …/mcp). Set ANCESTRY_PUBLIC_ORIGIN to show it here.' : undefined}>
+        <Section title={state.lan_urls_are_container ? 'Container addresses' : 'Address'} intro={state.lan_urls_are_container ? 'These are the container’s own addresses. From other machines use the server’s address, e.g. http://<unraid-ip>:3000 (MCP: …/mcp). Set OTLET_PUBLIC_ORIGIN to show it here.' : undefined}>
           {state.lan_urls.map((u) => (
             <Typography key={u} variant="body2">
               {u} (MCP: {u}/mcp)

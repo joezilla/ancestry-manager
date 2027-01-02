@@ -21,7 +21,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getEntityRow, parseFrontmatter, readEntity, statEntity } from '@ancestry-manager/core';
+import { getEntityRow, parseFrontmatter, readEntity, statEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

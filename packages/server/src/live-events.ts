@@ -1,4 +1,4 @@
-import { countEvent, onCommitted, type ChangedEvent, type CommitInfo } from '@ancestry-manager/core';
+import { countEvent, onCommitted, type ChangedEvent, type CommitInfo } from '@otlet/core';
 import type { ServerContext } from './context.js';
 
 /**

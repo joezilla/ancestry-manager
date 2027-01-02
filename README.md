@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/readme/banner.png" width="100%" alt="Rootline. Your family archive, in plain text you own. Research it together with an AI peer.">
+  <img src=".github/readme/banner.png" width="100%" alt="Otlet. Your family archive, in plain text you own. Research it together with an AI peer.">
 </p>
 
 <p align="center">
@@ -8,29 +8,31 @@
   <a href="docs/operating/unraid.md">Unraid</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/joezilla/ancestry-manager/releases">Releases</a>
+  <a href="https://github.com/joezilla/otlet/releases">Releases</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml"><img src="https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/joezilla/otlet/actions/workflows/ci.yml"><img src="https://github.com/joezilla/otlet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
-**Rootline is a family history archive that you own, with an AI that researches alongside you.** Your tree, letters, documents and photos live as plain text in your own git repository. Claude, or any agent that speaks MCP, reads the archive, proposes what it finds and cites its sources. Nothing changes until you approve it.
+**Otlet is a family history archive that you own, with an AI that researches alongside you.** Your tree, letters, documents and photos live as plain text in your own git repository. Claude, or any agent that speaks MCP, reads the archive, proposes what it finds and cites its sources. Nothing changes until you approve it.
 
 ## Get it
 
 On a home server or NAS with Docker (linux/amd64):
 
 ```sh
-mkdir -p ~/rootline/{config,state,data}
-docker run -d --name rootline -p 3000:3000 \
-  -v ~/rootline/config:/config -v ~/rootline/state:/state -v ~/rootline/data:/data \
-  ghcr.io/joezilla/ancestry-manager:latest
+mkdir -p ~/otlet/{config,state,data}
+docker run -d --name otlet -p 3000:3000 \
+  -v ~/otlet/config:/config -v ~/otlet/state:/state -v ~/otlet/data:/data \
+  ghcr.io/joezilla/otlet:latest
 ```
 
 Open http://localhost:3000. A short setup in the browser creates your account and connects your data repository and file storage.
 
 On Unraid, install it from the template ([guide](docs/operating/unraid.md)). For the full Docker setup, see [running with Docker](docs/operating/running-with-docker.md). To run it on your own Mac or PC without Docker, see [running natively](docs/operating/running-natively.md).
+
+Set up before the rename to Otlet (after 2.1.0)? Servers, env files and folders from before keep working; see [moving to Otlet](docs/operating/moving-to-otlet.md).
 
 ## Your whole archive in one place
 
@@ -73,7 +75,7 @@ relations:
 Bookbinder in Altona. Wrote to his wife Elise for more than thirty years.
 ```
 
-Read it in any editor, keep its full history, and take it anywhere. Rootline imports and exports GEDCOM 7, and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
+Read it in any editor, keep its full history, and take it anywhere. Otlet imports and exports GEDCOM 7, and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
 
 More about the ideas behind it: [how it works](docs/how-it-works.md).
 
@@ -96,7 +98,7 @@ Every page works from a 360-pixel phone up to a wide desktop, so you can look so
 
 ## Work on it
 
-Rootline is a TypeScript monorepo: React and MUI for the app, Fastify for the server and MCP, SQLite for the search index, git for the data.
+Otlet is a TypeScript monorepo: React and MUI for the app, Fastify for the server and MCP, SQLite for the search index, git for the data.
 
 ```
 packages/
@@ -110,7 +112,7 @@ docs/        operating guides, design specs, UI rules
 
 You need Node 24 (`nvm use`) and pnpm 9. Run `pnpm install && pnpm build`, then `pnpm dev` for the server and app on http://localhost:3000 ([configuration](docs/operating/running-natively.md#configure)). Checks: `pnpm typecheck`, `pnpm lint`, `pnpm test`. Start reading with [`CLAUDE.md`](CLAUDE.md) and `_bmad-output/project-context.md`; every screen follows [`docs/ui/ui-rules.md`](docs/ui/ui-rules.md).
 
-The screenshots on this page show invented records. The banner is drawn from [one HTML file](.github/readme/banner.html).
+The screenshots on this page show invented records, made by [`packages/web/scripts/readme-screenshots.mjs`](packages/web/scripts/readme-screenshots.mjs) from a scratch archive. The banner is drawn from [one HTML file](.github/readme/banner.html).
 
 ## License
 

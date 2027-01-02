@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { BlobIntegrityError, KIND_RULES, contentDisposition, isAttachmentKind } from '@ancestry-manager/core';
+import { BlobIntegrityError, KIND_RULES, contentDisposition, isAttachmentKind } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 export const ATTACHMENT_CACHE_CONTROL = 'private, max-age=300, must-revalidate';

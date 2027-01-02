@@ -300,18 +300,18 @@ describe('BranchPool writes and announcements', () => {
   });
 });
 
-describe('BranchPool with ANCESTRY_STATE_DIR', () => {
-  const saved = process.env.ANCESTRY_STATE_DIR;
+describe('BranchPool with OTLET_STATE_DIR', () => {
+  const saved = process.env.OTLET_STATE_DIR;
   let repo: TestRepo;
   let state: string;
   beforeEach(async () => {
     repo = await makeTestRepo();
     state = await mkdtemp(path.join(tmpdir(), 'ancestry-state-'));
-    process.env.ANCESTRY_STATE_DIR = state;
+    process.env.OTLET_STATE_DIR = state;
   });
   afterEach(async () => {
-    if (saved === undefined) delete process.env.ANCESTRY_STATE_DIR;
-    else process.env.ANCESTRY_STATE_DIR = saved;
+    if (saved === undefined) delete process.env.OTLET_STATE_DIR;
+    else process.env.OTLET_STATE_DIR = saved;
     await repo.cleanup();
     await rm(state, { recursive: true, force: true });
   });

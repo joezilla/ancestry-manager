@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, BranchError, RepoBusyError, RequestIdReusedError } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, BranchError, RepoBusyError, RequestIdReusedError } from '@otlet/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { MCP_PERMISSIONS } from '../auth/permissions.js';
 import { MCP_WRITE_POLICY, isReadCapability } from '../auth/branch-write-policy.js';

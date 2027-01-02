@@ -6,7 +6,7 @@ explorer (`TREE_VIEW_V4_SPEC.md`) and the source library (`SOURCES_SPEC.md`) as 
 ## Layout
 
 - **One header, 60 px**, on every screen:
-  - the Rootline logo, then the current tree ("Family research", a switcher for researchers with
+  - the Otlet logo, then the current tree ("Family research", a switcher for researchers with
     several trees);
   - the section tabs: Tree, Sources, Timeline, Places, Collaborators;
   - global search;

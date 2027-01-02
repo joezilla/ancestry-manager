@@ -1,4 +1,4 @@
-import { isValidId, readEntity, withTransaction } from '@ancestry-manager/core';
+import { isValidId, readEntity, withTransaction } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,

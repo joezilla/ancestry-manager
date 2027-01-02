@@ -206,7 +206,7 @@ describe('BatchHeader (Story 7.5 Task 15)', () => {
       </Wrapper>,
     );
     // Batch id chip still visible.
-    // Rootline 2.0: the batch ID sits behind the tag icon (docs/ui/ui-rules.md §3).
+    // Otlet 2.0: the batch ID sits behind the tag icon (docs/ui/ui-rules.md §3).
     await waitFor(() => expect(screen.getByRole('button', { name: `Copy ID ${BATCH_ID}` })).toBeInTheDocument());
     await waitFor(() =>
       expect(
@@ -245,7 +245,7 @@ describe('BatchHeader (Story 7.5 Task 15)', () => {
         <BatchHeader batchId={BATCH_ID} />
       </Wrapper>,
     );
-    // Rootline 2.0: the batch ID sits behind the tag icon (docs/ui/ui-rules.md §3).
+    // Otlet 2.0: the batch ID sits behind the tag icon (docs/ui/ui-rules.md §3).
     await waitFor(() => expect(screen.getByRole('button', { name: `Copy ID ${BATCH_ID}` })).toBeInTheDocument());
 
     // Record how many list_batches calls happened so far.

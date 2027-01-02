@@ -64,10 +64,10 @@ describe('code split (Story 35.14)', () => {
     expect(pdfImporters).toEqual(['features/attachments/PDFViewer.tsx', 'features/attachments/pdf-worker.ts']);
   });
 
-  it('review: package.json sideEffects keeps the CSS, main.tsx and the worker bootstrap', () => {
+  it('review: package.json sideEffects keeps the CSS, main.tsx, the preference carry-over and the worker bootstrap', () => {
     const pkg = JSON.parse(src('../package.json')) as { sideEffects?: string[] };
     // Without this field the unused barrel re-exports (ui/, features/*) pull whole screens back into the entry.
-    expect(pkg.sideEffects).toEqual(['*.css', './src/main.tsx', './src/features/attachments/pdf-worker.ts']);
+    expect(pkg.sideEffects).toEqual(['*.css', './src/main.tsx', './src/storage-rename.ts', './src/features/attachments/pdf-worker.ts']);
   });
 
   it('review: every import done only for its side effect is CSS or listed in sideEffects', () => {
@@ -80,7 +80,7 @@ describe('code split (Story 35.14)', () => {
     for (const [f, t] of sourceFiles()) {
       for (const m of t.matchAll(/^import\s+'([^']+)';/gm)) {
         const spec = m[1]!;
-        if (/\.css$/.test(spec) || /^@rootline\/(css|[a-z0-9-]+-css)$/.test(spec)) continue;
+        if (/\.css$/.test(spec) || /^@otlet-design\/(css|[a-z0-9-]+-css)$/.test(spec)) continue;
         if (spec.startsWith('.') && listed.includes(path.posix.normalize(path.posix.join(path.posix.dirname(f), spec)).replace(/\.(ts|tsx)$/, ''))) continue;
         offenders.push(`${f}: import '${spec}'`);
       }

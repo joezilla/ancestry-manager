@@ -1,6 +1,6 @@
 /* global React */
 /* ============================================================
-   Rootline · Tree explorer v4
+   Otlet · Tree explorer v4
    A research view that grows from a center person. You reveal relatives
    in any direction, the layout reflows without moving what you were
    looking at, and the whole view can be saved and reopened later.
@@ -353,7 +353,7 @@ function v4NewSince(ix, view, savedAt) {
   }));
   return s;
 }
-const V4_STORE = "rootline.tree.views.v1";
+const V4_STORE = "otlet.tree.views.v1";
 function v4LoadStored() { try { return JSON.parse(localStorage.getItem(V4_STORE) || "[]"); } catch (e) { return []; } }
 function v4Store(list) { try { localStorage.setItem(V4_STORE, JSON.stringify(list)); return true; } catch (e) { return false; } }
 
@@ -653,7 +653,7 @@ function TreeExplorerV4({ embedded = false, jumpRequest = null } = {}) {
   return (
     <div className={"x4-shell" + (embedded ? " is-embedded" : "")} ref={shellRef} onKeyDown={(e) => { if (e.key === "Escape") { setQuick(null); setNaming(null); } }}>
       <header className="x4-top">
-        {!embedded && <a className="x4-brand" href="index.html"><img src="../../assets/logo-mark.svg" alt="" width="26" height="26"/><span>Rootline</span></a>}
+        {!embedded && <a className="x4-brand" href="index.html"><img src="../../assets/logo-mark.svg" alt="" width="26" height="26"/><span>Otlet</span></a>}
         {!embedded && <span className="x4-divider"/>}
         <div className="x4-title">
           <span className="x4-title-l">{active ? "Saved view" : "Unsaved view"}</span>

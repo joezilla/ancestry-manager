@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { fireEvent } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 import { FamilyTab } from './FamilyTab';
 import type { PersonFrontmatter } from './types';
 

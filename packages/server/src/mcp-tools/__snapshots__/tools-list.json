@@ -4233,7 +4233,7 @@
         "output_relative_path": {
           "type": "string",
           "pattern": "^exports/(?:[^/\\0]+/)*[^/\\0]+\\.ged$",
-          "description": "Optional. Path inside the data repo (must start with exports/, basename must be \"<stem>.ged\"). Defaults to exports/ancestry-manager-<iso>.ged."
+          "description": "Optional. Path inside the data repo (must start with exports/, basename must be \"<stem>.ged\"). Defaults to exports/otlet-<iso>.ged."
         },
         "branch": {
           "type": "string",

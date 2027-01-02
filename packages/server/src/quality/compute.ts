@@ -8,7 +8,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { perBranchState } from '../branch/per-branch-state.js';
-import { parseFrontmatter, RepoLayoutError, statEntity } from '@ancestry-manager/core';
+import { parseFrontmatter, RepoLayoutError, statEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { PersonFm } from '../tree/derive.js';
 import { loadPerson } from '../routes/tree-neighborhood.js';

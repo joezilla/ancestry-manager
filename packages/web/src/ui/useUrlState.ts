@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0 — the only way to read and write URL state
+ * Otlet 2.0 — the only way to read and write URL state
  * (docs/ui/ui-rules.md §2; lint warns on `useSearchParams` anywhere else).
  *
  * Every change says how it relates to history:

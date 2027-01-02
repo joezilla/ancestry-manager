@@ -7,7 +7,7 @@
  * Content-Type for HTTP: `application/problem+json` (set in the error-handler
  * plugin). MCP returns the same shape inside the `error` payload.
  */
-import { redactText } from '@ancestry-manager/core';
+import { redactText } from '@otlet/core';
 
 export interface ProblemDetails {
   type: string; // URL identifying the error type
@@ -72,7 +72,7 @@ export function attachmentContentProblem(requestId: string, err: { code: string;
   switch (err.code) {
     case 'no_store':
       // Fixed text (the record id in it is redacted by safeServerProblem): the hint stays.
-      return withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or ANCESTRY_BLOB_*) on this server.`, requestId }));
+      return withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or OTLET_BLOB_*) on this server.`, requestId }));
     case 'too_large':
       return problem({ type: ERROR_TYPES.validation, title: 'Attachment too large', status: 413, detail: err.message, requestId });
     case 'not_found':

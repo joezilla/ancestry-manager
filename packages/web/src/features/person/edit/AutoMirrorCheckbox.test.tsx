@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { AutoMirrorCheckbox } from './AutoMirrorCheckbox';
 
 function renderWith(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>
     </QueryClientProvider>,
   );
 }

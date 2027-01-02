@@ -13,7 +13,7 @@ import { stateDir } from '../config/paths.js';
  * matches the atomic-commit pattern (we want index updates to happen *with*
  * the file write, not after an async promise).
  *
- * The index lives at `.ancestry-manager-state/index.db` inside the data repo
+ * The index lives at `.otlet-state/index.db` inside the data repo
  * and is gitignored. Loss of the file is recoverable — rebuild from canonical
  * markdown files (rebuild.ts).
  */
@@ -43,7 +43,7 @@ export class IndexDatabase {
     const schemaSql = await loadSchema();
     db.exec(schemaSql);
     applyAdditiveMigrations(db);
-    // Time every statement in perf mode (ANCESTRY_PERF=1).
+    // Time every statement in perf mode (OTLET_PERF=1).
     if (perfEnabled()) installStatementTiming(db);
 
     return new IndexDatabase(db);
@@ -109,7 +109,7 @@ export class IndexDatabase {
  * Canonical location of the derived index inside a data repo.
  */
 /**
- * The `.gitignore` inside `.ancestry-manager-state/`: the
+ * The `.gitignore` inside `.otlet-state/`: the
  * folder holds the derived index and local settings and is never committed.
  * Written by the server (settings) and by a restore (backup import).
  */

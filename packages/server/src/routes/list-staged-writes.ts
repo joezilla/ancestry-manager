@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { list, type StagedWriteStatus } from '@ancestry-manager/core';
+import { list, type StagedWriteStatus } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

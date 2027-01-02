@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { getEntityRow, readEntity } from '@ancestry-manager/core';
+import { getEntityRow, readEntity } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';

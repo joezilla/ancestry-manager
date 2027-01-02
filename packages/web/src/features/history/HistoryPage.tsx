@@ -64,7 +64,7 @@ import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, U
  * The screen reads main's refs, so it shows the same on any viewed branch.
  */
 
-const PANEL_KEY = 'rootline.history.panelHidden';
+const PANEL_KEY = 'otlet.history.panelHidden';
 export const HISTORY_PANEL_WIDTH = 280;
 
 type View = { kind: 'all' } | { kind: 'snapshot'; slug: string } | { kind: 'branch'; name: string } | { kind: 'abandoned'; tag: string };

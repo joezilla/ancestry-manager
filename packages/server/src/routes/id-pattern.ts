@@ -1,4 +1,4 @@
-import type { EntityType } from '@ancestry-manager/core';
+import type { EntityType } from '@otlet/core';
 
 /**
  * Canonical entity-ID regex shared across HTTP routes. A change to the

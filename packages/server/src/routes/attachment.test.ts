@@ -9,7 +9,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -25,7 +25,7 @@ import type { ServerContext } from '../context.js';
 async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<void> }> {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attachment-test-'));
   await initializeDataRepo(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const validator = new SchemaValidator();
   await validator.init();

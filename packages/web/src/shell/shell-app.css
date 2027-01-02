@@ -41,7 +41,7 @@
 .sh-search { min-width: 200px; }
 
 /* =========================================================
-   Rootline 2.0 — header that never overflows, branch switcher,
+   Otlet 2.0 — header that never overflows, branch switcher,
    menu drawer below md. Breakpoints from docs/ui/ui-rules.md §4.2.
    ========================================================= */
 .sh-top { min-width: 0; }
@@ -104,7 +104,7 @@
   .sh-search kbd { display: none; }
 }
 
-/* Rootline 2.0 — pages on phones (docs/ui/ui-rules.md §4). */
+/* Otlet 2.0 — pages on phones (docs/ui/ui-rules.md §4). */
 .sh-page.has-subnav { --sh-sticky-top: 41px; }
 @media (max-width: 599.98px) {
   .sh-page { padding: var(--space-4); }

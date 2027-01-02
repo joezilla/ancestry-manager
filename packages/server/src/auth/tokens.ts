@@ -1,4 +1,4 @@
-import { AuthStore, AuthStoreError, effectiveScopes, effectiveWorkspace, sha256Hex, type Principal } from '@ancestry-manager/core';
+import { AuthStore, AuthStoreError, effectiveScopes, effectiveWorkspace, sha256Hex, type Principal } from '@otlet/core';
 
 /**
  * Server side of personal tokens: reading the bearer header,

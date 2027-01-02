@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@otlet/core';
 import {
   ATTACHMENT_CACHE_CONTROL,
   RangeNotSatisfiableError,
@@ -179,7 +179,7 @@ export function registerServeAttachmentRoute(
 /**
  * Serve a `storage: blob` record (spec §5). ETag is the
  * content hash (blobs are immutable). S3-backed: 302 to a signed URL (unless
- * `ANCESTRY_BLOB_REDIRECT=off`, the blob is still only in the outbox, or the
+ * `OTLET_BLOB_REDIRECT=off`, the blob is still only in the outbox, or the
  * store can't sign right now) with `Cache-Control: private, no-store`.
  * Otherwise streamed with Range; the whole-file stream is verified against
  * the sha256 (a damaged blob ends the response instead of sending bad bytes).

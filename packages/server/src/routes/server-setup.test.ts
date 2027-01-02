@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { git } from '@ancestry-manager/core';
+import { git } from '@otlet/core';
 import { buildApp, setupAllowed } from '../app.js';
 import { buildServerContext } from '../context.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -23,11 +23,11 @@ beforeEach(async () => {
   config = path.join(base, 'config');
   await mkdir(data);
   await mkdir(config);
-  for (const k of ['ANCESTRY_CONFIG_DIR', 'ANCESTRY_STATE_DIR', 'ANCESTRY_S3_ENDPOINT', 'ANCESTRY_GIT_NAME']) saved[k] = process.env[k];
-  process.env.ANCESTRY_CONFIG_DIR = config;
-  delete process.env.ANCESTRY_STATE_DIR;
-  delete process.env.ANCESTRY_S3_ENDPOINT;
-  delete process.env.ANCESTRY_GIT_NAME;
+  for (const k of ['OTLET_CONFIG_DIR', 'OTLET_STATE_DIR', 'OTLET_S3_ENDPOINT', 'OTLET_GIT_NAME']) saved[k] = process.env[k];
+  process.env.OTLET_CONFIG_DIR = config;
+  delete process.env.OTLET_STATE_DIR;
+  delete process.env.OTLET_S3_ENDPOINT;
+  delete process.env.OTLET_GIT_NAME;
 });
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()?.();
@@ -119,11 +119,11 @@ describe('setup API', () => {
     expect(state.json().fields['blob_store.s3_secret_access_key']).toMatchObject({ set: true, locked: false });
     expect(state.json().fields.push_interval_minutes).toMatchObject({ value: 30, source: 'app' });
     expect(JSON.parse(await readFile(path.join(config, 'secrets.json'), 'utf8')).s3_secret_access_key).toBe(SECRET);
-    process.env.ANCESTRY_GIT_NAME = 'From Env';
+    process.env.OTLET_GIT_NAME = 'From Env';
     r = await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { basics: { git_identity_name: 'Other' } } });
     expect(r.statusCode).toBe(409);
     expect(r.json().detail).toMatch(/field-locked/);
-    process.env.ANCESTRY_S3_ENDPOINT = 'https://env.example';
+    process.env.OTLET_S3_ENDPOINT = 'https://env.example';
     r = await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { blob_store: { driver: 'none' } } });
     expect(r.statusCode).toBe(409);
   });
@@ -204,7 +204,7 @@ describe('setup API', () => {
     const { app, ctx } = await makeApp();
     await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { repo: { mode: 'empty' }, basics: { git_identity_name: 'S', git_identity_email: 's@example.invalid' } } });
     // A broken blob store written behind the API's back (the API refuses it): the blobs step fails.
-    const { writeAppSettings } = await import('@ancestry-manager/core');
+    const { writeAppSettings } = await import('@otlet/core');
     await writeAppSettings(config, { blob_store: { driver: 'local', dir: path.join(data, 'blobs') } });
     await app.inject({ method: 'POST', url: '/api/server/finish' });
     await waitPhase(app, 'failed');

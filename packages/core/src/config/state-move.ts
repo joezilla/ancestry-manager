@@ -88,9 +88,9 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
   const env = args.env ?? process.env;
   const from = stateDir(args.dataRepoRoot, env);
   if (!path.isAbsolute(args.to)) throw new StateMoveError('--to must be an absolute path');
-  // The target must satisfy the same rules as ANCESTRY_STATE_DIR (without recording an owner yet).
+  // The target must satisfy the same rules as OTLET_STATE_DIR (without recording an owner yet).
   const to = path.resolve(args.to);
-  stateDir(args.dataRepoRoot, { ANCESTRY_STATE_DIR: path.join(to, '.probe-not-created') });
+  stateDir(args.dataRepoRoot, { OTLET_STATE_DIR: path.join(to, '.probe-not-created') });
   const fromReal = realpathDeepSync(from);
   const toReal = realpathDeepSync(to);
   if (isInsideOrEqual(toReal, fromReal) || isInsideOrEqual(fromReal, toReal)) {

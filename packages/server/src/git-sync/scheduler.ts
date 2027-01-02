@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { SYNC_OPERATION, onCommitted, onRefsChanged, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@ancestry-manager/core';
+import { SYNC_OPERATION, onCommitted, onRefsChanged, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@otlet/core';
 
 /**
  * The server's push scheduler (ADR-P5 decision 7,

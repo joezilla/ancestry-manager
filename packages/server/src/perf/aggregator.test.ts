@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import { Writable } from 'node:stream';
-import { countEvent, recordSpan, setPerfEnabledForTests } from '@ancestry-manager/core';
+import { countEvent, recordSpan, setPerfEnabledForTests } from '@otlet/core';
 import { DurationHistogram, PerfAggregator, counterKey } from './aggregator.js';
 
 function captureLogger(): { logger: pino.Logger; lines: Array<Record<string, unknown>> } {

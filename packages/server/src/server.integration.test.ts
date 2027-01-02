@@ -13,7 +13,8 @@ import {
   list,
   newRequestId,
   parseStagingFile,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
+import { buildInfo } from './build-info.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
@@ -104,6 +105,13 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await client.close();
     await httpCleanup();
     await mcpCleanup();
+  });
+
+  it('introduces itself as otlet with the app version, and its instructions say Otlet', () => {
+    const info = client.getServerVersion();
+    expect(info?.name).toBe('otlet');
+    expect(info?.version).toBe(buildInfo().version);
+    expect(client.getInstructions()).toMatch(/^Otlet: a personal genealogy archive/);
   });
 
   it('lists exactly the expected tools via MCP tools/list (the full surface is pinned in mcp-tools/__snapshots__/tools-list.json)', async () => {
@@ -932,7 +940,7 @@ describe('stdio MCP transport hygiene: logs must NOT write to stdout', () => {
     const child = spawn('node', [serverEntry], {
       env: {
         ...process.env,
-        ANCESTRY_DATA_REPO_ROOT: dataRoot,
+        OTLET_DATA_REPO_ROOT: dataRoot,
         // PORT=0 → OS-assigned ephemeral port; no collision with parallel runs.
         PORT: '0',
       },

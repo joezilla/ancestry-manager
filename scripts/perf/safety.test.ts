@@ -45,13 +45,13 @@ describe('perf load-test safety guard (Story 25.1)', () => {
       staging_rebuild_ms: 1,
     });
 
-  it('parses the configured data repo from .ancestry-manager.toml and every run.sh assignment', () => {
+  it('parses the configured data repo from .otlet.toml and every run.sh assignment', () => {
     expect(parseTomlDataRepoRoot('data_repo_root = "/x/data"\ngit_identity_name = "A"')).toBe('/x/data');
     expect(parseTomlDataRepoRoot("data_repo_root = '../data'")).toBe('../data');
     expect(parseTomlDataRepoRoot('nothing here')).toBeNull();
     expect(
       parseRunShDataRepoRoots(
-        'set -e\nexport ANCESTRY_DATA_REPO_ROOT=~/src/data\nANCESTRY_DATA_REPO_ROOT="$HOME/My Data" pnpm dev\n',
+        'set -e\nexport OTLET_DATA_REPO_ROOT=~/src/data\nOTLET_DATA_REPO_ROOT="$HOME/My Data" pnpm dev\n',
       ),
     ).toEqual(['~/src/data', '$HOME/My Data']);
   });
@@ -71,13 +71,13 @@ describe('perf load-test safety guard (Story 25.1)', () => {
   });
 
   it('resolves a relative toml data_repo_root against the app root, not the cwd', async () => {
-    await writeFile(path.join(appRoot, '.ancestry-manager.toml'), 'data_repo_root = "../real-data"\n');
+    await writeFile(path.join(appRoot, '.otlet.toml'), 'data_repo_root = "../real-data"\n');
     const paths = await protectedRepoPaths(appRoot, {});
     expect(paths).toEqual([realRepo]);
   });
 
   it('protects run.sh paths even when they do not exist on disk', async () => {
-    await writeFile(path.join(appRoot, 'run.sh'), `export ANCESTRY_DATA_REPO_ROOT=${root}/not-yet-there\n`);
+    await writeFile(path.join(appRoot, 'run.sh'), `export OTLET_DATA_REPO_ROOT=${root}/not-yet-there\n`);
     expect(await protectedRepoPaths(appRoot, {})).toEqual([path.join(root, 'not-yet-there')]);
   });
 
@@ -97,7 +97,7 @@ describe('perf load-test safety guard (Story 25.1)', () => {
 
   it('refuses the configured data repo, or a sandbox inside it, even with a marker', async () => {
     await writeFile(path.join(realRepo, SANDBOX_MARKER), marker(sandbox));
-    const protectedPaths = await protectedRepoPaths(appRoot, { ANCESTRY_DATA_REPO_ROOT: realRepo });
+    const protectedPaths = await protectedRepoPaths(appRoot, { OTLET_DATA_REPO_ROOT: realRepo });
     await expect(assertSafeSandbox(realRepo, protectedPaths)).rejects.toThrow(/configured data repo/);
     const nested = path.join(realRepo, 'perf');
     await mkdir(nested);
@@ -107,13 +107,13 @@ describe('perf load-test safety guard (Story 25.1)', () => {
 
   it('accepts a separate marked sandbox and returns its marker', async () => {
     await writeFile(path.join(sandbox, SANDBOX_MARKER), marker(realRepo));
-    const protectedPaths = await protectedRepoPaths(appRoot, { ANCESTRY_DATA_REPO_ROOT: realRepo });
+    const protectedPaths = await protectedRepoPaths(appRoot, { OTLET_DATA_REPO_ROOT: realRepo });
     const m = await assertSafeSandbox(sandbox, protectedPaths);
     expect(m.skip_attachments).toBe(true);
   });
 
   it('refuses to prepare into a protected, nested, source or non-empty directory', async () => {
-    const protectedPaths = await protectedRepoPaths(appRoot, { ANCESTRY_DATA_REPO_ROOT: realRepo });
+    const protectedPaths = await protectedRepoPaths(appRoot, { OTLET_DATA_REPO_ROOT: realRepo });
     await expect(assertSafePrepareTarget(realRepo, protectedPaths)).rejects.toThrow(/lies inside|is, contains/);
     await expect(assertSafePrepareTarget(path.join(realRepo, 'tmp-sandbox'), protectedPaths)).rejects.toBeInstanceOf(
       SafetyError,

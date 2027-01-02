@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 import { PersonView } from './PersonView';
 import PeopleDetailEdit from '../../routes/people-detail-edit';
 import { newRequestId } from '../../api/types';
@@ -149,7 +149,7 @@ describe('PersonView (Story 12.1 layout)', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
-  // Rootline 2.0, Story 32.3: another tab is a different thing, so it pushes (docs/ui/ui-rules.md §2.3).
+  // Otlet 2.0, Story 32.3: another tab is a different thing, so it pushes (docs/ui/ui-rules.md §2.3).
   it('Back returns to the tab you were on', async () => {
     const id = 'P-01HXTABURL000000000000000B';
     mockHappyPath(id);

@@ -21,7 +21,7 @@ export interface ToolCall {
 
 /**
  * How a main-only tool treats the branch the call is on (the `branch` argument,
- * else the X-Rootline-Branch header):
+ * else the X-Otlet-Branch header):
  *   - `fill`: the argument that takes that branch when it is absent;
  *   - `foreign`: a `branch` argument naming another branch would be ignored
  *     silently, so it is refused with `detail` — `always` (any branch but

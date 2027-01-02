@@ -12,7 +12,7 @@ import {
   type AlbumTreeRow,
   type FindPhotosFilter,
   type PhotoRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { metaOf } from '../routes/person-gallery.js';
 

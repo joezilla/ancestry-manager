@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { MemoryRouter } from 'react-router';
 import { InboxView } from './InboxView';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 
 /**
  * Story 6.1 — InboxView smoke tests. The drop event is simulated by

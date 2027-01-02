@@ -24,7 +24,7 @@ export type { SnapshotProvenance } from './refs-util.js';
 
 export interface SnapshotInfo {
   slug: string;
-  /** `snap/<slug>`: the name to view it with (X-Rootline-Branch, MCP `branch`). */
+  /** `snap/<slug>`: the name to view it with (X-Otlet-Branch, MCP `branch`). */
   name: string;
   title: string;
   reasoning: string | null;

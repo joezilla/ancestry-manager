@@ -1,6 +1,6 @@
 import { readEntity, type TransactionContext,
   validateDateValue,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {

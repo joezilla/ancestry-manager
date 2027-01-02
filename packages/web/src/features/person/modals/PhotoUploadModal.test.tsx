@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { PhotoUploadModal } from './PhotoUploadModal';
 
 function renderWith(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -238,7 +238,7 @@ describe('PhotoUploadModal (Story 12.7 AC1)', () => {
     fireEvent.click(screen.getByTestId('photo-upload-cancel'));
     rerender(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ThemeProvider theme={rootlineTheme}>
+        <ThemeProvider theme={otletTheme}>
           <PhotoUploadModal
             open
             onClose={() => {}}

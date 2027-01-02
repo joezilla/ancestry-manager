@@ -13,7 +13,7 @@ import {
   newPersonId,
   repoWriteLockWaiters,
   withRepoWriteLock,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from './app.js';
 import { buildDefaultRegistry } from './operations/index.js';
 import type { ServerContext } from './context.js';
@@ -49,12 +49,12 @@ const queued = (dataRepoRoot: string): Promise<void> =>
   vi.waitFor(() => expect(repoWriteLockWaiters(dataRepoRoot)).toBe(1), { timeout: 10_000, interval: 5 });
 
 describe('repo write lock at the server boundary (Story 25.2)', () => {
-  const prevTimeout = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+  const prevTimeout = process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
   let cleanup: (() => Promise<void>) | null = null;
 
   afterEach(async () => {
-    if (prevTimeout === undefined) delete process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
-    else process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = prevTimeout;
+    if (prevTimeout === undefined) delete process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
+    else process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = prevTimeout;
     await cleanup?.();
     cleanup = null;
   });
@@ -63,7 +63,7 @@ describe('repo write lock at the server boundary (Story 25.2)', () => {
     const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-writelock-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const index = await IndexDatabase.open(path.join(dataRoot, '.ancestry-manager-state', 'index.db'));
+    const index = await IndexDatabase.open(path.join(dataRoot, '.otlet-state', 'index.db'));
     const validator = new SchemaValidator();
     await validator.init();
     const ctx: ServerContext = {
@@ -88,7 +88,7 @@ describe('repo write lock at the server boundary (Story 25.2)', () => {
 
   it('HTTP: a write blocked past the wait limit answers 503 busy with Retry-After', async () => {
     const { app, ctx } = await makeApp();
-    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '50';
+    process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '50';
     const holder = holdLock(ctx.dataRepoRoot);
     const res = await app.inject({
       method: 'POST',
@@ -123,7 +123,7 @@ describe('repo write lock at the server boundary (Story 25.2)', () => {
 
   it('HTTP: a route with its own catch-all (saved views) answers busy, not 500', async () => {
     const { app, ctx } = await makeApp();
-    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '50';
+    process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '50';
     const center = newPersonId();
     const view = { center, visible: [center], parent_choice: {}, pinned: {}, zoom: 1 };
     const holder = holdLock(ctx.dataRepoRoot);
@@ -140,7 +140,7 @@ describe('repo write lock at the server boundary (Story 25.2)', () => {
     const agent = { 'content-type': 'application/json', 'x-ai-model': 'test-model', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'lock-test-v1' };
     const started = await app.inject({ method: 'POST', url: '/api/start_batch', headers: agent, payload: { description: 'busy end_batch' } });
     const batchId = (started.json() as { batch_id: string }).batch_id;
-    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '50';
+    process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '50';
     const holder = holdLock(ctx.dataRepoRoot);
     const res = await app.inject({ method: 'POST', url: '/api/end_batch', headers: agent, payload: { batch_id: batchId } });
     holder.release();
@@ -200,7 +200,7 @@ describe('repo write lock at the server boundary (Story 25.2)', () => {
   it('MCP: a write blocked past the wait limit returns a busy tool error, not internal', async () => {
     const h = await makeHarness();
     cleanup = () => h.close();
-    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '50';
+    process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '50';
     const holder = holdLock(h.ctx.dataRepoRoot);
     const res = await h.call('create_person', { display_name: 'Busy, Agent', _provenance: PROV });
     holder.release();

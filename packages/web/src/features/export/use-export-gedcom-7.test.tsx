@@ -27,7 +27,7 @@ const REQUEST_ID = '01HX7TESTREQUEST7TESTREQU7';
 
 const SUCCESS_BODY = {
   ok: true as const,
-  gedcom_file_path: 'exports/ancestry-manager-2026-05-14T15-00-00-000Z.ged',
+  gedcom_file_path: 'exports/otlet-2026-05-14T15-00-00-000Z.ged',
   fidelity_report_path: 'reports/gedcom-export-2026-05-14T15-00-00-000Z.md',
   commit_sha: '0123456789abcdef0123456789abcdef01234567',
   entities_emitted: { persons: 1, sources: 0, artifacts: 0, places: 0, events: 0 },

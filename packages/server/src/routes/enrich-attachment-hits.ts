@@ -20,7 +20,7 @@
  * snippet content or extracted text values.
  */
 
-import { findAttachmentParents, type AttachmentHit, type AttachmentParent, readEntity } from '@ancestry-manager/core';
+import { findAttachmentParents, type AttachmentHit, type AttachmentParent, readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 export interface AttachmentHitWithParent {

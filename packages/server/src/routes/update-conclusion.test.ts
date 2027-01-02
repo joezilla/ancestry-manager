@@ -12,7 +12,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -39,7 +39,7 @@ async function makeCtxWithSeededPerson(): Promise<{
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-update-conclusion-test-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
 
   const personId = newPersonId();
@@ -72,7 +72,7 @@ conclusions:
   await writeFile(path.join(peopleDir, `${personId}.md`), md, 'utf8');
 
   // Re-index so the entities table has the row.
-  const { rebuildIndex } = await import('@ancestry-manager/core');
+  const { rebuildIndex } = await import('@otlet/core');
   await rebuildIndex(index, dataRoot);
 
   const validator = new SchemaValidator();
@@ -415,7 +415,7 @@ conclusions:
 # Otto Reppot
 `;
       await writeFile(personFilePath, seedMd, 'utf8');
-      const { rebuildIndex } = await import('@ancestry-manager/core');
+      const { rebuildIndex } = await import('@otlet/core');
       await rebuildIndex(ctx.index, ctx.dataRepoRoot);
 
       // Stage update_conclusion to flip the SECOND conclusion to preferred:true.

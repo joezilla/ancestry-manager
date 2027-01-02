@@ -1,6 +1,6 @@
 # UI rules
 
-The short, checkable rules for every screen in the web app (Rootline 2.0 onwards). The reasoning and the details are in the UX spec (`_bmad-output/planning-artifacts/ux-design-specification.md` §11.4, §11.8, §11.9, §12). When the two disagree, this file wins until the spec is fixed.
+The short, checkable rules for every screen in the web app (Otlet 2.0 onwards). The reasoning and the details are in the UX spec (`_bmad-output/planning-artifacts/ux-design-specification.md` §11.4, §11.8, §11.9, §12). When the two disagree, this file wins until the spec is fixed.
 
 Every BMAD story, dev and code-review run loads this file. A change that breaks a rule needs a written reason in its story.
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createBlobStore, git, gitInit, initializeDataRepo, newAttachmentId, newFrontmatterBase, writeEntityFile, type EntityFile } from '@ancestry-manager/core';
+import { createBlobStore, git, gitInit, initializeDataRepo, newAttachmentId, newFrontmatterBase, writeEntityFile, type EntityFile } from '@otlet/core';
 import { main as exportMain } from './export.js';
 import { main as importMain } from './import.js';
 
@@ -16,7 +16,7 @@ import { main as importMain } from './import.js';
 
 const SCAN = Buffer.from('a synthetic scan, not a real document');
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-const ENV_KEYS = ['ANCESTRY_BLOB_DRIVER', 'ANCESTRY_BLOB_DIR', 'ANCESTRY_DATA_REPO_ROOT', 'ANCESTRY_S3_ENDPOINT'] as const;
+const ENV_KEYS = ['OTLET_BLOB_DRIVER', 'OTLET_BLOB_DIR', 'OTLET_DATA_REPO_ROOT', 'OTLET_S3_ENDPOINT'] as const;
 
 describe('backup CLI with blobs (Story 26.7 T10a)', () => {
   let root: string;
@@ -77,8 +77,8 @@ describe('backup CLI with blobs (Story 26.7 T10a)', () => {
   it('a full export restores into a new, empty store; a data-only export says what it leaves out', async () => {
     const oldStore = path.join(root, 'old-store');
     await (await localStore(oldStore)).put({ sha256: sha(SCAN), size: SCAN.length }, Readable.from([SCAN]));
-    process.env.ANCESTRY_BLOB_DRIVER = 'local';
-    process.env.ANCESTRY_BLOB_DIR = oldStore;
+    process.env.OTLET_BLOB_DRIVER = 'local';
+    process.env.OTLET_BLOB_DIR = oldStore;
 
     const full = path.join(root, 'full');
     await exportMain(['--repo', repo, '--out', full, '--with-blobs']);
@@ -89,7 +89,7 @@ describe('backup CLI with blobs (Story 26.7 T10a)', () => {
 
     // The new system: its own, empty store.
     const newStore = path.join(root, 'new-store');
-    process.env.ANCESTRY_BLOB_DIR = newStore;
+    process.env.OTLET_BLOB_DIR = newStore;
     await mkdir(newStore);
     await importMain(['--from', full, '--to', path.join(root, 'restored')]);
     expect(process.exitCode ?? 0).toBe(0);
@@ -111,12 +111,12 @@ describe('backup CLI with blobs (Story 26.7 T10a)', () => {
 
     const oldStore = path.join(root, 'old-store');
     await (await localStore(oldStore)).put({ sha256: sha(SCAN), size: SCAN.length }, Readable.from([SCAN]));
-    process.env.ANCESTRY_BLOB_DRIVER = 'local';
-    process.env.ANCESTRY_BLOB_DIR = oldStore;
+    process.env.OTLET_BLOB_DRIVER = 'local';
+    process.env.OTLET_BLOB_DIR = oldStore;
     const full = path.join(root, 'full');
     await exportMain(['--repo', repo, '--out', full, '--with-blobs']);
-    delete process.env.ANCESTRY_BLOB_DRIVER;
-    delete process.env.ANCESTRY_BLOB_DIR;
+    delete process.env.OTLET_BLOB_DRIVER;
+    delete process.env.OTLET_BLOB_DIR;
 
     // No store here: refused unless the blobs are skipped.
     await importMain(['--from', full, '--to', path.join(root, 'r1')]);

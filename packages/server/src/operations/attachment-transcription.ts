@@ -7,7 +7,7 @@
  * Staged over MCP (an agent's transcription is a proposal); the web app
  * applies the user's own edits directly (direct_execute).
  */
-import { getEntityRow, readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { getEntityRow, readEntity, type TransactionContext } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { OperationDefinition } from './types.js';

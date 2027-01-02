@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { EditHeader } from './EditHeader';
 
 function mountAtEdit(ui: React.ReactElement) {
   const router = createMemoryRouter(
     [
       { path: '/people/:id', element: <div>person view</div> },
-      { path: '/people/:id/edit', element: <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider> },
+      { path: '/people/:id/edit', element: <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider> },
     ],
     { initialEntries: ['/people/P-X/edit'] },
   );

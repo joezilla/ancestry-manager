@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0, Story 32.6 — fill the scratch archive with invented records
+ * Otlet 2.0, Story 32.6 — fill the scratch archive with invented records
  * (people, a source with a long title, a collection, an album, two proposals)
  * and write their IDs for the checks to visit.
  *

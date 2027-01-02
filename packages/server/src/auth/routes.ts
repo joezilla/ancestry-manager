@@ -14,12 +14,12 @@ import {
   type Role,
   type UserPatch,
   type UserStatus,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { audit, authProblem, clearSessionCookie, safeEqual, startSession, type AuthRuntime } from './plugin.js';
 import { clientKey, LOGIN_FAILURE_WINDOW_MS, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS } from './throttle.js';
-import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@ancestry-manager/core';
+import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@otlet/core';
 import { allowed } from './permissions.js';
 
 /**

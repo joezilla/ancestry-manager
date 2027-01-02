@@ -6,7 +6,7 @@ import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@ancestry-manager/core';
+import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -17,7 +17,7 @@ import { createAuthRuntime, SESSION_COOKIE } from './plugin.js';
 import { resolveAuthMode } from './mode.js';
 import { CAPABILITIES, HTTP_PERMISSIONS, MCP_PERMISSIONS, assertRouteListed, capabilityFor, capabilityForTool } from './permissions.js';
 import { mcpToolGate, principalFromAuthInfo } from '../mcp-tools/register.js';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 
 /**
  * Story 27.3 — the permission table matches the code exactly (spec §4 rule 3),
@@ -63,7 +63,7 @@ beforeAll(async () => {
   const logger = pino({ level: 'silent' });
   const ctx = { dataRepoRoot: repo, index, validator, eventHub: new StagedWritesEventHub(), batchCommitBuffer: new BatchCommitBuffer(), logger, identity: { name: 'Configured', email: 'configured@example.test' }, port: 0, now: () => new Date().toISOString() } as ServerContext;
   store = AuthStore.openInMemory();
-  const auth = createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger, setupCode: () => null });
+  const auth = createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger, setupCode: () => null });
   const exposure = resolveHttpExposure({});
   const mcpSettings = await McpHttpSettings.load({ dataRepoRoot: repo, exposure, port: 0 });
   const registry = buildDefaultRegistry();
@@ -167,7 +167,7 @@ describe('buildApp refuses an unlisted route (both modes)', () => {
       const a = await buildApp({
         ctx,
         registry: buildDefaultRegistry(),
-        ...(authOn ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger: pino({ level: 'silent' }), setupCode: () => null }) } : {}),
+        ...(authOn ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger: pino({ level: 'silent' }), setupCode: () => null }) } : {}),
       });
       expect(() => a.get('/api/zz_not_in_the_table', async () => ({}))).toThrow(/has no entry in HTTP_PERMISSIONS/);
       await a.close();

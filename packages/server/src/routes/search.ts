@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { findAttachmentParents, readEntity, search, searchAttachments, type SearchHit } from '@ancestry-manager/core';
+import { findAttachmentParents, readEntity, search, searchAttachments, type SearchHit } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

@@ -2,7 +2,7 @@
  * `perf:baseline`: run the load scenarios against a sandbox and
  * write the baseline report.
  *
- *   pnpm --filter @ancestry-manager/scripts perf:baseline --sandbox <dir> \
+ *   pnpm --filter @otlet/scripts perf:baseline --sandbox <dir> \
  *     [--writes 200] [--readers 4] [--idle-seconds 60] [--timeout-ms 60000] [--out <dir>]
  *
  * Starts the BUILT server (packages/server/dist) against the sandbox with
@@ -86,7 +86,7 @@ async function waitForServer(target: Target, child: ChildProcess, timeoutMs: num
     try {
       const res = await fetch(`${target.baseUrl}/api/perf_stats`, { signal: AbortSignal.timeout(5000) });
       if (res.status === 200) return;
-      if (res.status === 404) throw new StartupError('server is up but perf mode is off (ANCESTRY_PERF not applied)');
+      if (res.status === 404) throw new StartupError('server is up but perf mode is off (OTLET_PERF not applied)');
       if (res.status !== 503) throw new StartupError(`unexpected status ${res.status} from /api/perf_stats`);
     } catch (err) {
       if (err instanceof StartupError) throw err;
@@ -97,11 +97,11 @@ async function waitForServer(target: Target, child: ChildProcess, timeoutMs: num
   throw new StartupError(`server did not become ready within ${timeoutMs} ms`);
 }
 
-/** The server writes its pid into <data repo>/.ancestry-manager-state/server.lock: prove it opened the sandbox. */
+/** The server writes its pid into <data repo>/.otlet-state/server.lock: prove it opened the sandbox. */
 async function assertServerUsesSandbox(sandbox: string, child: ChildProcess): Promise<void> {
   let lockPid = '';
   try {
-    lockPid = (await readFile(path.join(sandbox, '.ancestry-manager-state', 'server.lock'), 'utf8')).trim();
+    lockPid = (await readFile(path.join(sandbox, '.otlet-state', 'server.lock'), 'utf8')).trim();
   } catch {
     // fall through
   }
@@ -310,10 +310,10 @@ export async function main(): Promise<void> {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   // The server log records request URLs (search terms, ids), so it stays in
   // the sandbox — deleted with it — and never lands in the report folder.
-  const logPath = path.join(sandbox, '.ancestry-manager-state', `perf-server-${stamp}.log`);
+  const logPath = path.join(sandbox, '.otlet-state', `perf-server-${stamp}.log`);
   await mkdir(path.dirname(logPath), { recursive: true });
   const log = createWriteStream(logPath);
-  const batchChunkSize = Number(process.env.ANCESTRY_BATCH_CHUNK_SIZE ?? 10) || 10;
+  const batchChunkSize = Number(process.env.OTLET_BATCH_CHUNK_SIZE ?? 10) || 10;
 
   say(`starting server on :${port} against ${sandbox} (log: ${logPath})`);
   const child = spawn(process.execPath, [SERVER_ENTRY], {
@@ -321,16 +321,16 @@ export async function main(): Promise<void> {
     env: {
       ...process.env,
       // The sandbox keeps its own state folder, whatever the caller's environment says.
-      ANCESTRY_STATE_DIR: '',
-      ANCESTRY_SERVER_MODE: '',
+      OTLET_STATE_DIR: '',
+      OTLET_SERVER_MODE: '',
       // ...and never the caller's config folder (its app-written blob store and secrets).
-      ANCESTRY_CONFIG_DIR: '',
-      ANCESTRY_DATA_REPO_ROOT: sandbox,
+      OTLET_CONFIG_DIR: '',
+      OTLET_DATA_REPO_ROOT: sandbox,
       PORT: String(port),
       HOST: '127.0.0.1',
       MCP_TRANSPORT: 'streamable-http',
       MCP_HTTP_TOKEN: token,
-      ANCESTRY_PERF: '1',
+      OTLET_PERF: '1',
       // info, not debug: extra logging would add load to the run being measured.
       LOG_LEVEL: 'info',
       STATIC_SPA_DISABLED: '1',

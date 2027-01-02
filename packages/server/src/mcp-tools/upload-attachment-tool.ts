@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { KIND_RULES } from '@ancestry-manager/core';
+import { KIND_RULES } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
 import { storeUploadedFile, type UploadAttachmentResult } from '../routes/upload-attachment.js';

@@ -23,7 +23,7 @@ import type { EntityType } from '../types/id.js';
 /**
  * Ajv-backed schema validator.
  *
- * Loads every JSON Schema 2020-12 file from @ancestry-manager/schema's
+ * Loads every JSON Schema 2020-12 file from @otlet/schema's
  * spec/json-schema directory at construction time, registers them with Ajv,
  * and exposes per-entity-type validate functions plus a generic validate-by-id.
  *
@@ -125,7 +125,7 @@ export class SchemaValidator {
     if (schemaFiles.length === 0) {
       throw new Error(
         `SchemaValidator: no .schema.json files found in ${this.schemaDir}. ` +
-          'Did @ancestry-manager/schema get published correctly?',
+          'Did @otlet/schema get published correctly?',
       );
     }
 

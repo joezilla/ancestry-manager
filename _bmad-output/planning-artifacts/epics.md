@@ -3135,3 +3135,49 @@ alone would also answer `deleted`) says "Added on main after this branch started
 **Given** an abandoned hypothesis's page in History
 **When** its changed list renders
 **Then** it uses the same status (`discarded/…` over HTTP) and chips, and no markers appear elsewhere for it.
+
+## Epic 37: Big imports stay fast (planned 2027-01-02, owner request; build after Story 33.0)
+
+A bulk photo import over MCP (about 330 `upload_attachment` calls in 10 minutes, `:dev` image on the Unraid box,
+R2 blob store) slowed `upload_attachment` from about 100 ms to 4.5 s on average (19.7 s worst) and one R2 put timed
+out; web thumbnails averaged 1.8 s (worst 20 s) meanwhile. CPU and memory were idle: the home uplink to R2 was the
+bottleneck, and every upload waited for its own R2 put inside the request (`CachedBlobStore.put` awaits the upload
+from the outbox copy), while thumbnails of new photos waited for R2 round trips (`getDerived` / `putDerived`).
+
+**Owner-approved direction (2027-01-02):** an upload is stored locally (outbox, verified and fsynced) and answered at
+once; the existing outbox drainer sends it to the remote store in the background with bounded concurrency;
+thumbnails and serving read the local copy while it is pending. Nothing may be lost.
+
+**Why a new epic:** Epic 25 (performance under MCP load) was closed by the owner on 2026-12-23, and Epic 26 (blob
+storage) is complete except the data-repo history rewrite (26.10); this is follow-up work on the 26.3 outbox that
+deserves its own small scope and room for follow-ups found on the box.
+
+**Dependencies:** Story 33.0 (rename to Otlet) lands first: package names are `@otlet/*`, the state folder is
+`.otlet-state/`, and any new setting uses an `OTLET_*` name.
+
+Cross-cutting ACs, every story:
+- Nothing queued is ever deleted before the remote store has it; GC never deletes a pending or referenced blob
+  (`blobGcGate`, upload ledger and outbox references, all branches).
+- Local-driver mode (no R2) behaves as today.
+- No real family data in fixtures, logs or test names; invented names only.
+
+### Story 37.1: Uploads answer from the local outbox; the remote store fills in the background
+
+As the owner running a big import with an AI peer,
+I want `upload_attachment` to answer as soon as the file is safely on this machine, and browsing to keep using the
+local copy while it is sent to R2 in the background,
+So that imports and the web app stay fast on a slow uplink, with nothing lost.
+
+**Acceptance Criteria (summary; full list in the story file):**
+- With a remote test double whose puts stall, `upload_attachment` (HTTP and MCP) p95 stays under 300 ms over 50
+  uploads, and no upload request waits on the remote store.
+- The drainer sends at most `OTLET_BLOB_UPLOAD_CONCURRENCY` (default 2) blobs at once, oldest first, with
+  per-blob retry and backoff; a single timeout does not stall the whole queue for minutes.
+- Thumbnails and file serving of a pending blob make no remote call.
+- Restart mid-backlog resumes every pending upload; sha256 is checked on queue, on send and on promote.
+- GC, the upload ledger and `blobGcGate` guarantees hold; `backup:export --with-blobs` includes pending blobs.
+- `/api/health`, `/api/blob_queue`, the header chip and Settings / Storage show the backlog, in-flight and stuck
+  uploads; disk full answers a clear 507; permanently failing uploads are surfaced, never dropped.
+- Local-driver mode is unchanged.
+
+Story file: `_bmad-output/implementation-artifacts/37-1-uploads-answer-from-local-outbox.md`.

@@ -3,7 +3,7 @@
  *
  * Mirrors `packages/core/src/types/attachment.ts` (the canonical
  * `AttachmentFrontmatter`). Duplicated here because the web bundle cannot
- * import from `@ancestry-manager/core` at runtime (architecture rule
+ * import from `@otlet/core` at runtime (architecture rule
  * documented in `features/backlinks/types.ts`).
  *
  * Wire shape uses snake_case (Rule 4 — snake_case at every data boundary).

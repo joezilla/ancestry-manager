@@ -1,4 +1,4 @@
-import { git, workspaceUserOf } from '@ancestry-manager/core';
+import { git, workspaceUserOf } from '@otlet/core';
 
 /**
  * git-refs-spec §2, §6, §11; ADR-P6 decisions 6 and 13: per-person

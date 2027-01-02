@@ -1,7 +1,7 @@
--- ancestry_manager derived index schema (SQLite + FTS5).
+-- Otlet derived index schema (SQLite + FTS5).
 --
 -- This index is REBUILDABLE from the canonical markdown files (NFR8, NFR10).
--- It lives at `.ancestry-manager-state/index.db` in the data repo and is
+-- It lives at `.otlet-state/index.db` in the data repo and is
 -- gitignored. Loss of the index file is recoverable; never treat it as
 -- canonical.
 --

@@ -47,7 +47,7 @@ describe('Markdown', () => {
     md(`See [[person:${P}|Otto]] and [[source:${S}#${EV}]].`);
     const otto = screen.getByRole('link', { name: 'Otto' });
     expect(otto.getAttribute('href')).toBe(`/people/${P}`);
-    // Rootline 2.0: an unnamed citation reads "Unknown source" (the ID stays in the tooltip), never the bare ID.
+    // Otlet 2.0: an unnamed citation reads "Unknown source" (the ID stays in the tooltip), never the bare ID.
     const src = screen.getByRole('link', { name: 'Unknown source' });
     expect(src.getAttribute('href')).toBe(`/sources/${S}#${EV}`);
   });

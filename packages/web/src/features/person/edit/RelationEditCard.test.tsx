@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import {
   RelationEditCard,
   type RelationCardState,
@@ -12,7 +12,7 @@ function renderWith(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -336,7 +336,7 @@ describe('RelationEditCard — Story 18.1 link type (pedigree)', () => {
     expect(next.current.pedigree).toBe('candidate');
     rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={rootlineTheme}>
+        <ThemeProvider theme={otletTheme}>
           <RelationEditCard state={next} focalPersonId="P-01HX5K3J9P0E2VKQ8M2NWNZA00" onChange={onChange} onDelete={() => {}} />
         </ThemeProvider>
       </QueryClientProvider>,

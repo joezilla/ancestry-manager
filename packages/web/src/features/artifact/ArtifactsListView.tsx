@@ -123,7 +123,7 @@ export function ArtifactsListView() {
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.id} hover>
-                    {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the name is the link; the ID sits behind the tag icon. */}
+                    {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the name is the link; the ID sits behind the tag icon. */}
                     <TableCell>
                       <EntityLink id={r.id} displayName={r.display_name || 'Untitled artifact'} showId />
                     </TableCell>

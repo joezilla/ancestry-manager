@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 
 /**
  * Review 35.3 — an `ai/` branch's open-commit facts, as the transports read them
@@ -8,7 +8,7 @@ import type { Principal } from '@ancestry-manager/core';
  */
 
 const readBranchMeta = vi.fn();
-vi.mock('@ancestry-manager/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@ancestry-manager/core')>()), readBranchMeta: (...a: unknown[]) => readBranchMeta(...a) }));
+vi.mock('@otlet/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@otlet/core')>()), readBranchMeta: (...a: unknown[]) => readBranchMeta(...a) }));
 
 const { decideRefWrite } = await import('./branch-write-policy.js');
 

@@ -4,7 +4,7 @@ import { AUTH_ERROR_TYPES, authHooks } from './auth-hooks';
 import { MAIN_BRANCH, viewedBranch } from '../branch/branch-store';
 
 /** The branch a request works on (server: app.ts). */
-export const BRANCH_HEADER = 'x-rootline-branch';
+export const BRANCH_HEADER = 'x-otlet-branch';
 
 export interface ApiResult<T> {
   data: T;

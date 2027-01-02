@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getBacklinks, readEntity } from '@ancestry-manager/core';
+import { getBacklinks, readEntity } from '@otlet/core';
 import { makeHarness, PROV, type Harness } from './test-harness.js';
 import { createEvidenceOperation } from '../operations/create-evidence.js';
 import { TODO_REF } from '../operations/todos.js';

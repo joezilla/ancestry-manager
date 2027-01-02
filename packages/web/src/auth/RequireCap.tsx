@@ -15,7 +15,7 @@ export function AuthOnly({ what, children }: { what: string; children: ReactNode
   if (mode === 'auth') return <>{children}</>;
   return (
     <Alert severity="info" role="status">
-      {what} exist only in auth mode (ANCESTRY_AUTH=on). In local mode the app has a single user and needs no login.
+      {what} exist only in auth mode (OTLET_AUTH=on). In local mode the app has a single user and needs no login.
     </Alert>
   );
 }

@@ -59,7 +59,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
     }
   }
 
-  // Rootline 2.0 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
+  // Otlet 2.0 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
   // Same value as theme.breakpoints.down('sm'); a plain query so it also works without a ThemeProvider.
   const narrow = useMediaQuery('(max-width: 599.98px)');
   if (narrow) {
@@ -196,7 +196,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       }}
                     />
                   </TableCell>
-                  {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the change in words, its ID behind the tag icon. */}
+                  {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the change in words, its ID behind the tag icon. */}
                   <TableCell>
                     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                       <span title={row.operation}>{operationLabel(row.operation)}</span>

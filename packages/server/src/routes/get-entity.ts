@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { readEntity } from '@ancestry-manager/core';
+import { readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   notFoundProblem,

@@ -5,7 +5,7 @@ import { IdCopy } from './IdCopy';
 import { Link } from './Link';
 
 /**
- * The library column's rows (Rootline design system,
+ * The library column's rows (Otlet design system,
  * LibraryPanel): at least 56 px tall, a 40 px tile, the name and a count line;
  * the selected row in the accent with `aria-current="page"`. Used by Albums,
  * Sources and History.

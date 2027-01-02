@@ -1,7 +1,7 @@
 import { Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { useLocation } from 'react-router';
 import { Navigate } from '../ui/Link';
-import { RootlineShell } from '../shell/RootlineShell';
+import { OtletShell } from '../shell/OtletShell';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../api/health';
 import { useSession } from './session-store';
@@ -38,7 +38,7 @@ export function AuthGate() {
     if (user.must_change_password) return <Navigate to={`/account/password?next=${encodeURIComponent(here)}`} replace />;
     return <ServerSetupGuard />;
   }
-  return <RootlineShell />;
+  return <OtletShell />;
 }
 
 /** In server mode, until the owner finishes the server setup, the app is the setup wizard. */
@@ -52,7 +52,7 @@ function ServerSetupGuard() {
     );
   }
   if (health.data?.status === 'setup-required') return <Navigate to="/setup/server" replace />;
-  return <RootlineShell />;
+  return <OtletShell />;
 }
 
 function Unreachable() {

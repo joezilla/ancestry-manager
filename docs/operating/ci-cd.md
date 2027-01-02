@@ -26,7 +26,7 @@ The **test job** runs on Node 24 with the pinned pnpm, in this order:
 The **image job** only starts when the tests pass. It:
 1. builds `docker/Dockerfile` for `linux/amd64`, with the version from `git describe --tags --always`, e.g. `v1.5.0-12-gabc1234`;
 2. runs [`docker/smoke.sh`](../../docker/smoke.sh) against the built image (a fresh install, the first-run setup through the API, ffprobe metadata for an uploaded WAV, a recreate, a graceful stop);
-3. **only if that passes**, pushes the image to `ghcr.io/joezilla/ancestry-manager` and attaches a build provenance attestation.
+3. **only if that passes**, pushes the image to `ghcr.io/joezilla/otlet` and, with the same tags, to the old name `ghcr.io/joezilla/ancestry-manager` (kept for servers set up before the rename, until the CHANGELOG says it stops; see [moving to Otlet](moving-to-otlet.md)), and attaches a build provenance attestation to each.
 
 A newer push to the same branch cancels a run that's still going.
 

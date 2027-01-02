@@ -1,4 +1,4 @@
-/* Rootline 2.0 (web interface guidelines): visible keyboard focus and hover for IdCopy. */
+/* Otlet 2.0 (web interface guidelines): visible keyboard focus and hover for IdCopy. */
 .id-copy:hover { background: var(--surface-variant) !important; color: var(--fg-1) !important; }
 .id-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .id-copy-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

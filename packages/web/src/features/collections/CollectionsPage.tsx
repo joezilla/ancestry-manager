@@ -82,7 +82,7 @@ import {
 
 export const collectionKeys = { all: ['collections'] as const };
 
-const PANEL_KEY = 'rootline.sources.panelHidden';
+const PANEL_KEY = 'otlet.sources.panelHidden';
 const STEP = 200;
 
 export function CollectionsPage() {

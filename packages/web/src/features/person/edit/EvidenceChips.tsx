@@ -47,7 +47,7 @@ export function EvidenceChips({ evidenceRefs }: EvidenceChipsProps) {
   );
 }
 
-/** Rootline 2.0 (docs/ui/ui-rules.md §3): the cited source by name; the full reference in the tooltip and behind the tag icon. */
+/** Otlet 2.0 (docs/ui/ui-rules.md §3): the cited source by name; the full reference in the tooltip and behind the tag icon. */
 function EvidenceChip({ evidenceRef }: { evidenceRef: string }) {
   const sourceId = evidenceRef.split('#')[0] ?? evidenceRef;
   const { name, loading } = useEntityName(sourceId);

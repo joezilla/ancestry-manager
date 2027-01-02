@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { MAIN_BRANCH, flushBatchCommits } from '@ancestry-manager/core';
+import { MAIN_BRANCH, flushBatchCommits } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { actingBranchName, withBranch } from '../branch/acting-branch.js';
 

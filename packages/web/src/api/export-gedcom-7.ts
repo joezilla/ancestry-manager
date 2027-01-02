@@ -11,7 +11,7 @@ import { apiPost, type ApiResult } from './client';
 export interface ExportGedcom7Args {
   /**
    * Optional. Path inside the data repo (must start with `exports/`).
-   * Defaults server-side to `exports/ancestry-manager-<iso>.ged`.
+   * Defaults server-side to `exports/otlet-<iso>.ged`.
    *
    * v0.5: HTTP/MCP-only. The SPA mutation always sends an empty body — there
    * is no path-picker UI. If/when a "choose export location" UI lands, the

@@ -577,7 +577,7 @@ describe('Story 26.9 review fixes', () => {
     const a = await propose('b-disk');
     await propose('b-disk');
     expect((await approveOne(a.id)).ok).toBe(true);
-    const dbPath = path.join(root, '.ancestry-manager-state', 'index.sqlite');
+    const dbPath = path.join(root, '.otlet-state', 'index.sqlite');
     await import('node:fs/promises').then((fs) => fs.mkdir(path.dirname(dbPath), { recursive: true }));
     let disk = await Db.open(dbPath);
     await rebuild(disk, root);

@@ -1,11 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Rootline 2.0, Story 32.6 — real-browser checks at phone, tablet and desktop
+ * Otlet 2.0, Story 32.6 — real-browser checks at phone, tablet and desktop
  * widths (docs/ui/ui-rules.md §4.8): no page scrolls sideways, every menu
  * destination can be reached, Back returns to where you were.
  *
- *   pnpm build && pnpm --filter @ancestry-manager/web e2e
+ *   pnpm build && pnpm --filter @otlet/web e2e
  *
  * Runs against a scratch archive with invented records (e2e/serve.mjs), never
  * the owner's data.

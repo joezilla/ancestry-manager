@@ -4,7 +4,7 @@ import {
   queryEntities,
   readEntity,
   slugifyDisplayName,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,

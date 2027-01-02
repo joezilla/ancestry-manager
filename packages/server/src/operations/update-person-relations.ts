@@ -2,7 +2,7 @@ import {
   readEntity,
   reciprocalKindOf,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import {
   isProblemDetails,
   validationProblem,

@@ -1,11 +1,11 @@
-# ancestry_manager — Native Schema Specification
+# Otlet — Native Schema Specification
 
 **Version:** 1
 **Status:** Draft (v0.1 deliverable)
 **Date:** 2026-05-10
 **License:** Apache 2.0 (see root `LICENSE`)
 
-This document specifies the **native canonical schema** of the `ancestry_manager` archive: the on-disk representation of every entity, the cross-references between them, and the invariants the system maintains. It is paired with machine-readable JSON Schema 2020-12 files in `json-schema/`.
+This document specifies the **native canonical schema** of the Otlet archive: the on-disk representation of every entity, the cross-references between them, and the invariants the system maintains. It is paired with machine-readable JSON Schema 2020-12 files in `json-schema/`.
 
 The schema is a **superset of GEDCOM 7**: every concept GEDCOM 7 expresses can be represented here, plus first-class Artifacts with custody chains, a three-layer evidence model (Source → Evidence → Conclusion) that preserves disagreement rather than collapsing it, statement-level provenance with surety on every claim, AI-peer provenance fields treated identically to human provenance, and per-entity visibility classifications. GEDCOM 5.5.1 import and GEDCOM 7 export are documented-lossy paths to and from this canonical model; the model itself is the source of truth.
 
@@ -17,7 +17,7 @@ This specification is sufficient — together with its JSON Schema files — for
 
 The schema is governed by five irreducible principles, restated here from the product brief because they constrain every design choice below:
 
-1. **The research artifact must outlive the tool.** Plain-text markdown + stable opaque IDs + git. Readable in any text editor without `ancestry_manager` installed (NFR8). Recoverable from a fresh clone of the git repo alone (NFR10).
+1. **The research artifact must outlive the tool.** Plain-text markdown + stable opaque IDs + git. Readable in any text editor without Otlet installed (NFR8). Recoverable from a fresh clone of the git repo alone (NFR10).
 2. **A claim and its source are separate things.** Three-layer evidence model — Source → Evidence → Conclusion — never collapsed. Conflicting claims preserved with reasoning notes, not chosen away.
 3. **Friction at capture causes permanent loss.** Sources may exist with only a tag (no transcription, no Person assignment) and remain fully valid records.
 4. **Objects exist outside any tool.** Artifacts are first-class entities with permanent accession IDs and full custody chains.
@@ -49,13 +49,13 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 │   └── doc/
 ├── reports/        (generated artifacts — GEDCOM fidelity reports, backup-restore tests)
 ├── .ancestry-layout.json          (entity folder layout; absent = flat — see below)
-└── .ancestry-manager-state/       (derived index — gitignored; rebuildable)
+└── .otlet-state/       (derived index — gitignored; rebuildable)
     └── index.db
 ```
 
-The app's runtime settings file, `.ancestry-manager.toml`, lives in the **app** folder (where the server is started), not in the data repo.
+The app's runtime settings file, `.otlet.toml`, lives in the **app** folder (where the server is started), not in the data repo.
 
-`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
+`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.otlet-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
 
 ### 2.0 `staging/`: open proposals only (Story 26.9)
 
@@ -427,7 +427,7 @@ The native schema is a **superset of GEDCOM 7**. Interchange relationships:
 
 This specification is published under the Apache License 2.0 — the same license as the application code. It is intended as a reference implementation for an interop standard for personal genealogy archives — not as a closed source moat.
 
-The schema package is published to npm as `@ancestry-manager/schema` and pinned to the v1.0.0 release.
+The schema package is published to npm as `@otlet/schema` and pinned to the v1.0.0 release.
 
 External implementations are welcome and encouraged. Compatible implementations should:
 

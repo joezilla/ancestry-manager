@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ALLOW = new Set([
   'packages/core/src/config/paths.ts',
-  // The perf sandbox adds the legacy folder to .git/info/exclude and checks the sandbox's own lock (its env clears ANCESTRY_STATE_DIR).
+  // The perf sandbox adds the legacy folder to .git/info/exclude and checks the sandbox's own lock (its env clears OTLET_STATE_DIR).
   'scripts/perf/prepare.ts',
   'scripts/perf/baseline.ts',
 ]);
@@ -30,7 +30,7 @@ async function sources(dir: string, out: string[] = []): Promise<string[]> {
 }
 
 describe('state folder paths come from stateDir()', () => {
-  it('no source file hard-codes .ancestry-manager-state outside comments and the allowlist', async () => {
+  it('no source file hard-codes .otlet-state outside comments and the allowlist', async () => {
     const roots = ['packages/core/src', 'packages/server/src', 'packages/web/src', 'scripts'].map((r) => path.join(ROOT, r));
     const offenders: string[] = [];
     for (const r of roots) {
@@ -41,7 +41,7 @@ describe('state folder paths come from stateDir()', () => {
         lines.forEach((line, i) => {
           const t = line.trim();
           if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return;
-          if (line.includes('.ancestry-manager-state')) offenders.push(`${rel}:${i + 1}`);
+          if (line.includes('.otlet-state')) offenders.push(`${rel}:${i + 1}`);
           // 28.2 review: the legacy name constant must not be used to build paths elsewhere either.
           if (/\b(LEGACY_STATE_DIR_NAME|STATE_DIR_NAME)\b/.test(line) && !LEGACY_NAME_ALLOW.has(rel)) offenders.push(`${rel}:${i + 1} (legacy name)`);
         });

@@ -2,7 +2,7 @@
  * RECIPROCAL_KIND map (web mirror).
  *
  * Mirrors `packages/core/src/relations/reciprocal.ts`. Two copies exist
- * because `web` cannot import from `@ancestry-manager/core` at runtime
+ * because `web` cannot import from `@otlet/core` at runtime
  * (per package topology in project-context.md). A drift-detection test
  * in `entities.test.ts` asserts the two stay structurally equal.
  *

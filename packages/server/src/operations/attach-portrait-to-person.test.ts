@@ -11,7 +11,7 @@ import {
   gitInit,
   initializeDataRepo,
   newPersonId,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
 import type { ServerContext } from '../context.js';
 
@@ -131,7 +131,7 @@ describe('attach_portrait_to_person.apply — symlink rejection (H12)', () => {
     const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-symlink-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -155,7 +155,7 @@ updated_by:
 
 `;
     await writeFile(path.join(peopleDir, `${personId}.md`), md, 'utf8');
-    const { rebuildIndex } = await import('@ancestry-manager/core');
+    const { rebuildIndex } = await import('@otlet/core');
     await rebuildIndex(index, dataRoot);
     const ctx: ServerContext = {
       dataRepoRoot: dataRoot,

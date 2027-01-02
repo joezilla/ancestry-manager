@@ -150,7 +150,7 @@ describe('ProposedDiff', () => {
       />,
       { wrapper: makeWrapper() },
     );
-    // Rootline 2.0 (docs/ui/ui-rules.md §3): IDs in the payload show as links by name
+    // Otlet 2.0 (docs/ui/ui-rules.md §3): IDs in the payload show as links by name
     // (from get_staged_write's names); one without a known name reads "Unknown person".
     expect(screen.getByRole('link', { name: 'Letter from Karl to Elise, 1912' })).toHaveAttribute('href', `/sources/${sourceId}`);
     expect(screen.getByRole('link', { name: /Unknown person|…/ })).toHaveAttribute('href', `/people/${personId}`);

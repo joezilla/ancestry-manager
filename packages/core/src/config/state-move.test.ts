@@ -13,7 +13,7 @@ describe('moveStateDir', () => {
   beforeEach(async () => {
     base = await mkdtemp(path.join(tmpdir(), 'ancestry-state-move-'));
     repo = path.join(base, 'repo');
-    legacy = path.join(repo, '.ancestry-manager-state');
+    legacy = path.join(repo, '.otlet-state');
     await mkdir(path.join(legacy, 'blob-outbox', 'ab'), { recursive: true });
     await writeFile(path.join(legacy, '.gitignore'), '*\n');
     await writeFile(path.join(legacy, 'mcp-http.json'), '{"x":1}\n', { mode: 0o600 });

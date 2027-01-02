@@ -1,4 +1,4 @@
-import { findStagedAttachmentInBatch, getEntityRow } from '@ancestry-manager/core';
+import { findStagedAttachmentInBatch, getEntityRow } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { OperationExecutionCtx } from './types.js';
 

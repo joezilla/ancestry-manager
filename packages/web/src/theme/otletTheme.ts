@@ -1,11 +1,11 @@
 import { createTheme, type Theme, type ThemeOptions } from '@mui/material/styles';
 
 /**
- * Rootline ↔ MUI theme bridge.
+ * Otlet ↔ MUI theme bridge.
  *
- * Maps the Rootline design tokens (`design/colors_and_type.css`, loaded
- * globally in `main.tsx` via `import '@rootline/css'`) to MUI v9's theme
- * shape so every MUI component renders in Rootline appearance without per-
+ * Maps the Otlet design tokens (`design/colors_and_type.css`, loaded
+ * globally in `main.tsx` via `import '@otlet-design/css'`) to MUI v9's theme
+ * shape so every MUI component renders in Otlet appearance without per-
  * component overrides.
  *
  * **Why hex literals (not `var(--primary-40)`) in the palette**:
@@ -23,12 +23,12 @@ import { createTheme, type Theme, type ThemeOptions } from '@mui/material/styles
  *     `colors_and_type.css` (`--text-display`, `--text-headline`, etc.) and
  *     this file consumes those vars at the typography layer.
  *   - Does NOT enforce `textTransform: 'uppercase'` anywhere except
- *     `overline` — Rootline voice is sentence case (UX spec §3.4, §11.1).
+ *     `overline` — Otlet voice is sentence case (UX spec §3.4, §11.1).
  *
  * Reference: UX spec §5.3 and `design/README.md`.
  */
 
-// Rootline palette hexes — KEEP IN SYNC with `design/colors_and_type.css`.
+// Otlet palette hexes — KEEP IN SYNC with `design/colors_and_type.css`.
 // These are the values declared at :root in the design CSS.
 const PRIMARY_30 = '#11572d';
 const PRIMARY_40 = '#1f6b4a'; // Forest / Heritage Green — brand color
@@ -58,8 +58,8 @@ const PRIMARY_80 = '#a0d0bb';
 
 export type ColorMode = 'light' | 'dark';
 
-/** The Rootline theme in light or dark. */
-export function buildRootlineTheme(mode: ColorMode): Theme {
+/** The Otlet theme in light or dark. */
+export function buildOtletTheme(mode: ColorMode): Theme {
   const base = createTheme(LIGHT_OPTIONS);
   if (mode === 'light') return base;
   return createTheme({
@@ -113,7 +113,7 @@ const LIGHT_OPTIONS: ThemeOptions = {
       secondary: NEUTRAL_40,
       disabled: NEUTRAL_70,
     },
-    divider: 'rgba(26, 26, 23, 0.08)', // matches Rootline --border-1
+    divider: 'rgba(26, 26, 23, 0.08)', // matches Otlet --border-1
   },
 
   typography: {
@@ -145,7 +145,7 @@ const LIGHT_OPTIONS: ThemeOptions = {
       fontSize: 'var(--text-overline)',
       fontWeight: 500,
       letterSpacing: '0.12em',
-      textTransform: 'uppercase', // ONLY exception — overline is intentionally tracked-caps per Rootline.
+      textTransform: 'uppercase', // ONLY exception — overline is intentionally tracked-caps per Otlet.
     },
     button: { fontSize: 'var(--text-body)', fontWeight: 600, textTransform: 'none' },
   },
@@ -176,7 +176,7 @@ const LIGHT_OPTIONS: ThemeOptions = {
     MuiButton: {
       styleOverrides: {
         root: {
-          borderRadius: 999, // pill (Rootline)
+          borderRadius: 999, // pill (Otlet)
           textTransform: 'none', // sentence case (UX spec §11.1)
           paddingInline: 18,
           fontWeight: 600,
@@ -195,7 +195,7 @@ const LIGHT_OPTIONS: ThemeOptions = {
     },
     MuiDialog: {
       styleOverrides: {
-        // Rootline 2.0: 16px from the screen edge on phones (docs/ui/ui-rules.md §4).
+        // Otlet 2.0: 16px from the screen edge on phones (docs/ui/ui-rules.md §4).
         // Not for a full-screen dialog (ui-rules §4.4), which the margin used to shrink.
         paper: ({ ownerState }) =>
           ownerState.fullScreen
@@ -241,4 +241,4 @@ const LIGHT_OPTIONS: ThemeOptions = {
   },
 };
 
-export const rootlineTheme = buildRootlineTheme('light');
+export const otletTheme = buildOtletTheme('light');

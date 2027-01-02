@@ -1,4 +1,4 @@
-import type { TransactionContext, AgentProvenance, Principal } from '@ancestry-manager/core';
+import type { TransactionContext, AgentProvenance, Principal } from '@otlet/core';
 import type { ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 

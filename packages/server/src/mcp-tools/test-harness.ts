@@ -12,7 +12,7 @@ import {
   gitInit,
   initializeDataRepo,
   type BlobStore,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';

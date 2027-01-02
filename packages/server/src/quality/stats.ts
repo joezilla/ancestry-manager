@@ -7,7 +7,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { perBranchState } from '../branch/per-branch-state.js';
 import path from 'node:path';
-import { git } from '@ancestry-manager/core';
+import { git } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 export interface ActivityStats {

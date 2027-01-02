@@ -57,7 +57,7 @@ describe('PdfThumbnailCache', () => {
   });
 
   const src = (version = '"1-2"') => ({ attachmentId: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X', absolutePath: pdf, version });
-  const thumbsDir = () => path.join(root, '.ancestry-manager-state', 'thumbs');
+  const thumbsDir = () => path.join(root, '.otlet-state', 'thumbs');
 
   it('saves the PNG once and reuses it, also across cache instances', async () => {
     const render = vi.fn(renderPdfThumbnail);

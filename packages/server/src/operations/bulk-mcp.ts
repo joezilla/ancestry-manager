@@ -1,7 +1,7 @@
 import {
   BULK_MAX_ITEMS,
   getProposedStagedWriteIdsByBatch,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from './registry.js';
 import { executeBulkApproveStagedWrites, parseBulkApproveArgs } from './bulk-approve.js';

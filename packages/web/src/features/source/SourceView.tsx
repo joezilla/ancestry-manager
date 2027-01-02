@@ -213,7 +213,7 @@ function SourceHeading({ source }: HeadingProps) {
   return (
     <>
       {/* Page title in the display serif (design system: page titles). */}
-      {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the ID behind the tag icon next to the title. */}
+      {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the ID behind the tag icon next to the title. */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
         <Typography
           variant="h4"

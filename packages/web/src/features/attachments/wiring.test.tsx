@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
 import { MemoryRouter, Routes, Route } from 'react-router';
-import { rootlineTheme } from '../../theme/rootlineTheme';
+import { otletTheme } from '../../theme/otletTheme';
 
 /**
  * Story 14.1 Task 7.8 + 7.9 — per-view wiring smokes.
@@ -50,7 +50,7 @@ function renderWith(children: ReactNode, initialPath?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const Wrapper = ({ children: c }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <MemoryRouter initialEntries={initialPath ? [initialPath] : ['/']}>{c}</MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>

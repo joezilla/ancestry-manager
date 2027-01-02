@@ -18,7 +18,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readEntity, withTransaction } from '@ancestry-manager/core';
+import { readEntity, withTransaction } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { ExtractError} from './extract-pdf-text.js';
 import { type PdfExtractResult } from './extract-pdf-text.js';

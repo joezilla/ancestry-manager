@@ -1,6 +1,6 @@
 /* global React */
 /* ============================================================
-   Rootline · Source library
+   Otlet · Source library
    Archives, registers and scans, with per-scan indexes, research
    questions and the negative evidence they leave behind.
    Spec: SOURCES_SPEC.md
@@ -70,7 +70,7 @@ function slMatcher(q, variants) {
 /* ------------------------------------------------------------
    LOCAL EDITS (readings, links, notes) layered over the source data
    ------------------------------------------------------------ */
-const SL_STORE = "rootline.sources.edits.v1";
+const SL_STORE = "otlet.sources.edits.v1";
 function slLoad() { try { return JSON.parse(localStorage.getItem(SL_STORE) || "{}"); } catch (e) { return {}; } }
 function slSave(v) { try { localStorage.setItem(SL_STORE, JSON.stringify(v)); return true; } catch (e) { return false; } }
 const slKey = (cid, n, ei, ii) => `${cid}#${n}#${ei}#${ii}`;
@@ -191,7 +191,7 @@ function SourceLibrary({ dataUrl = window.SOURCES_DATA_URL || "data/sources-data
             </label>
           </div>
         ) : <>
-        <a className="sl-brand" href="#"><img src="../../assets/logo-mark.svg" alt="" width="26" height="26"/>Rootline</a>
+        <a className="sl-brand" href="#"><img src="../../assets/logo-mark.svg" alt="" width="26" height="26"/>Otlet</a>
         <span className="sl-divider"/>
         <span className="sl-section">Sources</span>
         <div className="sl-search">

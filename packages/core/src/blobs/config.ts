@@ -12,7 +12,7 @@ import type { BlobStore } from './types.js';
  * Blob-store configuration (spec §2, ADR-P1 i).
  *
  * Read from the environment, or from `[blob_store]` in
- * `.ancestry-manager.toml`; the environment wins. Secrets are never put in
+ * `.otlet.toml`; the environment wins. Secrets are never put in
  * error messages. No driver configured → no blob store (`null`): the app
  * keeps using binaries in git.
  */
@@ -46,18 +46,18 @@ const DEFAULT_CACHE_MAX_BYTES = 10 * 1024 ** 3;
 
 /** env key → `[blob_store]` toml key. */
 const KEYS = {
-  ANCESTRY_BLOB_DRIVER: 'driver',
-  ANCESTRY_BLOB_DIR: 'dir',
-  ANCESTRY_S3_ENDPOINT: 's3_endpoint',
-  ANCESTRY_S3_BUCKET: 's3_bucket',
-  ANCESTRY_S3_REGION: 's3_region',
-  ANCESTRY_S3_ACCESS_KEY_ID: 's3_access_key_id',
-  ANCESTRY_S3_SECRET_ACCESS_KEY: 's3_secret_access_key',
-  ANCESTRY_BLOB_CACHE_DIR: 'cache_dir',
-  ANCESTRY_BLOB_CACHE_MAX_BYTES: 'cache_max_bytes',
-  ANCESTRY_SIGNED_URL_SECONDS: 'signed_url_seconds',
-  ANCESTRY_SIGNED_URL_MEDIA_SECONDS: 'signed_url_media_seconds',
-  ANCESTRY_BLOB_REDIRECT: 'redirect',
+  OTLET_BLOB_DRIVER: 'driver',
+  OTLET_BLOB_DIR: 'dir',
+  OTLET_S3_ENDPOINT: 's3_endpoint',
+  OTLET_S3_BUCKET: 's3_bucket',
+  OTLET_S3_REGION: 's3_region',
+  OTLET_S3_ACCESS_KEY_ID: 's3_access_key_id',
+  OTLET_S3_SECRET_ACCESS_KEY: 's3_secret_access_key',
+  OTLET_BLOB_CACHE_DIR: 'cache_dir',
+  OTLET_BLOB_CACHE_MAX_BYTES: 'cache_max_bytes',
+  OTLET_SIGNED_URL_SECONDS: 'signed_url_seconds',
+  OTLET_SIGNED_URL_MEDIA_SECONDS: 'signed_url_media_seconds',
+  OTLET_BLOB_REDIRECT: 'redirect',
 } as const;
 type EnvKey = keyof typeof KEYS;
 
@@ -93,26 +93,26 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
     return n;
   };
 
-  const driver = get('ANCESTRY_BLOB_DRIVER');
+  const driver = get('OTLET_BLOB_DRIVER');
   if (driver === undefined) return null;
-  const signedUrlSeconds = integer('ANCESTRY_SIGNED_URL_SECONDS', DEFAULT_SIGNED_URL_SECONDS, 1, 604_800);
-  const signedUrlMediaSeconds = integer('ANCESTRY_SIGNED_URL_MEDIA_SECONDS', DEFAULT_SIGNED_URL_MEDIA_SECONDS, 1, 604_800);
-  const redirectRaw = get('ANCESTRY_BLOB_REDIRECT')?.toLowerCase();
+  const signedUrlSeconds = integer('OTLET_SIGNED_URL_SECONDS', DEFAULT_SIGNED_URL_SECONDS, 1, 604_800);
+  const signedUrlMediaSeconds = integer('OTLET_SIGNED_URL_MEDIA_SECONDS', DEFAULT_SIGNED_URL_MEDIA_SECONDS, 1, 604_800);
+  const redirectRaw = get('OTLET_BLOB_REDIRECT')?.toLowerCase();
   if (redirectRaw !== undefined && !['on', 'off', 'true', 'false'].includes(redirectRaw)) {
-    throw new BlobConfigError(`${name('ANCESTRY_BLOB_REDIRECT')} must be on or off`);
+    throw new BlobConfigError(`${name('OTLET_BLOB_REDIRECT')} must be on or off`);
   }
   const redirect = redirectRaw === undefined || redirectRaw === 'on' || redirectRaw === 'true';
-  const cacheDir = get('ANCESTRY_BLOB_CACHE_DIR');
-  const cache: CacheConfig = { ...(cacheDir ? { dir: cacheDir } : {}), maxBytes: integer('ANCESTRY_BLOB_CACHE_MAX_BYTES', DEFAULT_CACHE_MAX_BYTES, 0, Number.MAX_SAFE_INTEGER) };
+  const cacheDir = get('OTLET_BLOB_CACHE_DIR');
+  const cache: CacheConfig = { ...(cacheDir ? { dir: cacheDir } : {}), maxBytes: integer('OTLET_BLOB_CACHE_MAX_BYTES', DEFAULT_CACHE_MAX_BYTES, 0, Number.MAX_SAFE_INTEGER) };
 
-  if (cacheDir && !path.isAbsolute(cacheDir)) throw new BlobConfigError(`${name('ANCESTRY_BLOB_CACHE_DIR')} must be an absolute path ("~" is not expanded)`);
+  if (cacheDir && !path.isAbsolute(cacheDir)) throw new BlobConfigError(`${name('OTLET_BLOB_CACHE_DIR')} must be an absolute path ("~" is not expanded)`);
   if (driver === 'local') {
-    const dir = required('ANCESTRY_BLOB_DIR');
-    if (!path.isAbsolute(dir)) throw new BlobConfigError(`${name('ANCESTRY_BLOB_DIR')} must be an absolute path ("~" is not expanded)`);
+    const dir = required('OTLET_BLOB_DIR');
+    if (!path.isAbsolute(dir)) throw new BlobConfigError(`${name('OTLET_BLOB_DIR')} must be an absolute path ("~" is not expanded)`);
     return { driver, dir, signedUrlSeconds, signedUrlMediaSeconds, redirect, cache };
   }
   if (driver === 's3') {
-    const endpoint = required('ANCESTRY_S3_ENDPOINT');
+    const endpoint = required('OTLET_S3_ENDPOINT');
     let url: URL | undefined;
     try {
       url = new URL(endpoint);
@@ -120,25 +120,25 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
       url = undefined;
     }
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
-      throw new BlobConfigError(`${name('ANCESTRY_S3_ENDPOINT')} must be an http(s) URL`);
+      throw new BlobConfigError(`${name('OTLET_S3_ENDPOINT')} must be an http(s) URL`);
     }
     if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
-      throw new BlobConfigError(`${name('ANCESTRY_S3_ENDPOINT')} must not include a path; give the bucket in ANCESTRY_S3_BUCKET`);
+      throw new BlobConfigError(`${name('OTLET_S3_ENDPOINT')} must not include a path; give the bucket in OTLET_S3_BUCKET`);
     }
     return {
       driver,
       endpoint,
-      bucket: required('ANCESTRY_S3_BUCKET'),
-      region: get('ANCESTRY_S3_REGION') ?? 'auto',
-      accessKeyId: required('ANCESTRY_S3_ACCESS_KEY_ID'),
-      secretAccessKey: required('ANCESTRY_S3_SECRET_ACCESS_KEY'),
+      bucket: required('OTLET_S3_BUCKET'),
+      region: get('OTLET_S3_REGION') ?? 'auto',
+      accessKeyId: required('OTLET_S3_ACCESS_KEY_ID'),
+      secretAccessKey: required('OTLET_S3_SECRET_ACCESS_KEY'),
       signedUrlSeconds,
       signedUrlMediaSeconds,
       redirect,
       cache,
     };
   }
-  throw new BlobConfigError(`${name('ANCESTRY_BLOB_DRIVER')} must be "local" or "s3"`);
+  throw new BlobConfigError(`${name('OTLET_BLOB_DRIVER')} must be "local" or "s3"`);
 }
 
 /** A safe one-line description for logs (never secrets). */
@@ -185,8 +185,8 @@ export interface ConfiguredBlobStore {
  * - no driver → `null`;
  * - `local` → the local driver, bare (no cache, no outbox);
  * - `s3` → the S3 driver wrapped in a `CachedBlobStore`; cache in `cache_dir`
- *   (default `<repo>/.ancestry-manager-state/blob-cache`), outbox in
- *   `<repo>/.ancestry-manager-state/blob-outbox`, cap `cache_max_bytes`.
+ *   (default `<repo>/.otlet-state/blob-cache`), outbox in
+ *   `<repo>/.otlet-state/blob-outbox`, cap `cache_max_bytes`.
  *
  * The drainer is not started here: the caller starts it once the app is up.
  */
@@ -207,10 +207,10 @@ export async function openConfiguredBlobStore(args: {
     // Cache eviction must never reach queued blobs, and a cache inside the repo (outside its ignored state folder) would be committed.
     const [cacheReal, outboxReal, stateReal, repoReal] = await Promise.all([realpathDeep(cacheDir), realpathDeep(outboxDir), realpathDeep(state), realpathDeep(dataRepoRoot)]);
     if (isInside(cacheReal, outboxReal) || isInside(outboxReal, cacheReal)) {
-      throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) must not overlap the upload queue folder (blob-outbox in the state folder)');
+      throw new BlobConfigError('OTLET_BLOB_CACHE_DIR (or cache_dir in [blob_store]) must not overlap the upload queue folder (blob-outbox in the state folder)');
     }
     if (isInside(cacheReal, repoReal) && !isInside(cacheReal, stateReal)) {
-      throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) is inside the data repo; use a folder outside it (or leave it unset)');
+      throw new BlobConfigError('OTLET_BLOB_CACHE_DIR (or cache_dir in [blob_store]) is inside the data repo; use a folder outside it (or leave it unset)');
     }
   }
   const cached = await createCachedBlobStore(await createBlobStore(config, { dataRepoRoot }), {
@@ -224,8 +224,8 @@ export async function openConfiguredBlobStore(args: {
 
 /**
  * The blob-store settings for a CLI or the server, from all
- * sources (env > `.ancestry-manager.toml` > app-written files) in the config
- * folder (`ANCESTRY_CONFIG_DIR`, else `fallbackDir`).
+ * sources (env > `.otlet.toml` > app-written files) in the config
+ * folder (`OTLET_CONFIG_DIR`, else `fallbackDir`).
  */
 export async function loadBlobStoreConfigFromSettings(env: Record<string, string | undefined> = process.env, fallbackDir: string = process.cwd()): Promise<BlobStoreConfig | null> {
   const snap = await loadSettingsSnapshot(env, fallbackDir);

@@ -1,9 +1,11 @@
-// Must be the first import so the Rootline CSS custom
+// Must be the first import so the Otlet CSS custom
 // properties (`--primary-40`, `--font-display`, etc.) are mounted on
 // `:root` before any component constructs a theme or reads `var(--…)`.
-// Resolved through the `@rootline/css` Vite alias to the canonical
+// Resolved through the `@otlet-design/css` Vite alias to the canonical
 // `design/colors_and_type.css` file. Mirror alias in vitest.config.ts.
-import '@rootline/css';
+import '@otlet-design/css';
+// Preferences saved under the old names move to the new ones before anything reads them.
+import './storage-rename';
 // Dark mode: the palette mirrored under html.dark (after the tokens, so it wins).
 import './theme/dark.css';
 
@@ -16,7 +18,7 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { LiveUpdatesProvider } from './live/LiveUpdatesProvider';
-import { buildRootlineTheme } from './theme/rootlineTheme';
+import { buildOtletTheme } from './theme/otletTheme';
 import { useColorMode, watchSystemColorScheme } from './theme/color-mode';
 import { allQueryClients, getQueryClient } from './api/query-client';
 import { installAuthHooks, onUserReset, useSession } from './auth/session-store';
@@ -53,7 +55,7 @@ function BranchScopedApp() {
 /** The MUI theme follows the colour mode (light, dark or the system's). */
 function ThemedApp({ children }: { children: React.ReactNode }) {
   const mode = useColorMode((s) => s.mode);
-  const theme = useMemo(() => buildRootlineTheme(mode), [mode]);
+  const theme = useMemo(() => buildOtletTheme(mode), [mode]);
   return <ThemeProvider theme={theme}>{children}</ThemeProvider>;
 }
 

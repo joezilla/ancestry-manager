@@ -19,7 +19,7 @@ import {
   withTransaction,
   type Provenance,
   type TodoRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';

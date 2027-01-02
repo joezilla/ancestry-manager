@@ -18,17 +18,17 @@ export default defineConfig({
       // Rollup can resolve the import; tree-shaking handles the rest.
       // The same alias is mirrored in `vitest.config.ts` for the test runtime.
       { find: 'openseadragon', replacement: path.resolve(__dirname, 'src/test-stubs/openseadragon.ts') },
-      // Story 12.1 — single source of truth for Rootline tokens. The CSS file
+      // Story 12.1 — single source of truth for Otlet tokens. The CSS file
       // lives in the repo's `design/` directory (the canonical home of the
       // design system). The web SPA imports it via this alias so we don't
       // duplicate the file under packages/web. Mirrored in vitest.config.ts.
-      { find: '@rootline/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
-      // Epic 18 / app shell — the tree and shell stylesheets (docs/design/rootline-app)
+      { find: '@otlet-design/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
+      // Epic 18 / app shell — the tree and shell stylesheets (docs/design/otlet-app)
       // and the logo (design/assets) are aliased, never copied, so the design kit stays the single source of
       // truth for the page the reference prototype defines.
-      { find: '@rootline/tree-v4-css', replacement: path.resolve(__dirname, '../../docs/design/rootline-app/tree-v4.css') },
-      { find: '@rootline/shell-css', replacement: path.resolve(__dirname, '../../docs/design/rootline-app/shell.css') },
-      { find: '@rootline/assets', replacement: path.resolve(__dirname, '../../design/assets') },
+      { find: '@otlet-design/tree-v4-css', replacement: path.resolve(__dirname, '../../docs/design/otlet-app/tree-v4.css') },
+      { find: '@otlet-design/shell-css', replacement: path.resolve(__dirname, '../../docs/design/otlet-app/shell.css') },
+      { find: '@otlet-design/assets', replacement: path.resolve(__dirname, '../../design/assets') },
     ],
   },
   server: {
@@ -45,9 +45,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     // Story 35.14 — no source maps by default, so the production image ships
-    // none (they were ~10 MB). `ROOTLINE_SOURCEMAP=1 vite build` turns them on
+    // none (they were ~10 MB). `OTLET_SOURCEMAP=1 vite build` turns them on
     // for debugging a build.
-    sourcemap: process.env.ROOTLINE_SOURCEMAP === '1',
+    sourcemap: process.env.OTLET_SOURCEMAP === '1',
     // Story 35.14 — the JS is split per screen, the CSS is not: it is small
     // (~55 kB, ~11 kB gzipped) and one stylesheet in the entry rules out a
     // flash of unstyled content when a screen's code arrives. The order is

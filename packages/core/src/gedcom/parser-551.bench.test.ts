@@ -10,7 +10,7 @@
  * regressions, not to micro-optimize.
  *
  * The bench is skipped by default. Run with:
- *   RUN_BENCH=1 pnpm --filter @ancestry-manager/core test parser-551.bench
+ *   RUN_BENCH=1 pnpm --filter @otlet/core test parser-551.bench
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';

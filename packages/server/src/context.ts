@@ -41,7 +41,7 @@ import {
   ensureMainCheckout,
   migrateDiscardedRefs,
   isGitWorkTree,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { actingBranch, installBranchAccessors, runInBranch, type MainHandles } from './branch/acting-branch.js';
 
 /**
@@ -129,7 +129,7 @@ export interface ServerContext {
   batchCommitBuffer: BatchCommitBuffer;
   /**
    * Single-writer enforcement — releases the per-process PID lockfile at
-   * `<data_repo_root>/.ancestry-manager-state/server.lock`. Wired into the
+   * `<data_repo_root>/.otlet-state/server.lock`. Wired into the
    * graceful-shutdown handler in `index.ts`. Tests that build a context
    * via `buildServerContext` get this auto-populated; tests that
    * construct a `ServerContext` literal can omit it (treated as no-op).
@@ -144,7 +144,7 @@ export interface ServerContext {
   /**
    * Test-only override for per-kind validation rules in the
    * `upload_attachment` route. Production always uses `KIND_RULES` from
-   * `@ancestry-manager/core`. Tests inject a shrunken table here (e.g.,
+   * `@otlet/core`. Tests inject a shrunken table here (e.g.,
    * `doc.hard_max = 200` bytes) so they can exercise the per-kind size-cap
    * + practical-cap-warning paths without uploading megabytes.
    *
@@ -168,7 +168,7 @@ export interface ServerContext {
    */
   ffprobeStatus?: import('./attachments/ffprobe-availability.js').FfprobeStatus;
   /**
-   * The configured blob store (`[blob_store]` / `ANCESTRY_BLOB_*`),
+   * The configured blob store (`[blob_store]` / `OTLET_BLOB_*`),
    * or undefined when none is configured (binaries stay in git). Nothing
    * reads or writes through it unless a store is configured.
    */
@@ -179,7 +179,7 @@ export interface ServerContext {
   signedUrlSeconds?: number;
   /** Signed URL lifetime for audio, video and PDF (default 21600 = 6 h). */
   signedUrlMediaSeconds?: number;
-  /** Serve S3 blobs by 302 to a signed URL (default true; `ANCESTRY_BLOB_REDIRECT=off` streams). */
+  /** Serve S3 blobs by 302 to a signed URL (default true; `OTLET_BLOB_REDIRECT=off` streams). */
   blobRedirect?: boolean;
 }
 
@@ -244,7 +244,7 @@ export interface BuildServerContextOptions {
   now?: () => string;
   /**
    * Blob-store settings (test injection). Default: read from the
-   * environment and `[blob_store]` in `.ancestry-manager.toml`. `null` = none.
+   * environment and `[blob_store]` in `.otlet.toml`. `null` = none.
    */
   blobStoreConfig?: BlobStoreConfig | null;
 }
@@ -254,8 +254,8 @@ export interface BuildServerContextOptions {
  *
  * Resolution order for `dataRepoRoot`:
  *   1. `options.dataRepoRoot`
- *   2. `ANCESTRY_DATA_REPO_ROOT` env var
- *   3. `.ancestry-manager.toml` `data_repo_root` key (cwd-relative)
+ *   2. `OTLET_DATA_REPO_ROOT` env var
+ *   3. `.otlet.toml` `data_repo_root` key (cwd-relative)
  *
  * If none of those produce a valid directory, throws — the bootstrap script
  * is expected to log a clear message and exit.
@@ -263,12 +263,12 @@ export interface BuildServerContextOptions {
 export async function buildServerContext(
   options: BuildServerContextOptions = {},
 ): Promise<ServerContext> {
-  // Settings from env > .ancestry-manager.toml > app-written files (ADR-P5 decision 4).
+  // Settings from env > .otlet.toml > app-written files (ADR-P5 decision 4).
   const settings = await loadSettingsSnapshot(process.env);
   const dataRepoRoot = options.dataRepoRoot ?? resolveDataRepoRoot(settings).value;
   if (!dataRepoRoot || dataRepoRoot.length === 0) {
     throw new Error(
-      'data_repo_root is not configured. Set ANCESTRY_DATA_REPO_ROOT env var or add data_repo_root="<path>" to .ancestry-manager.toml.',
+      'data_repo_root is not configured. Set OTLET_DATA_REPO_ROOT env var or add data_repo_root="<path>" to .otlet.toml.',
     );
   }
 
@@ -375,7 +375,7 @@ export async function buildServerContext(
 
   // Per-batch chunked-commit buffer. Default chunk size 10;
   // overridable via env var for operations tuning.
-  const chunkSizeEnv = process.env.ANCESTRY_BATCH_CHUNK_SIZE;
+  const chunkSizeEnv = process.env.OTLET_BATCH_CHUNK_SIZE;
   const chunkSize = chunkSizeEnv ? Number.parseInt(chunkSizeEnv, 10) : 10;
   const batchCommitBuffer = new BatchCommitBuffer({
     chunkSize: Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : 10,
@@ -414,7 +414,7 @@ export async function buildServerContext(
 
   // Remove attachment temp files a crash left behind (upload spools, accessor copies).
   try {
-    const { sweepAttachmentTemp } = await import('@ancestry-manager/core');
+    const { sweepAttachmentTemp } = await import('@otlet/core');
     const removed = await sweepAttachmentTemp(dataRepoRoot);
     if (removed > 0) logger.info({ removed }, 'removed stale attachment temp files');
   } catch (err) {
@@ -502,7 +502,7 @@ export async function buildServerContext(
 
 /**
  * Acquire the per-process PID lockfile under
- * `<data_repo_root>/.ancestry-manager-state/server.lock`.
+ * `<data_repo_root>/.otlet-state/server.lock`.
  *
  * Behavior:
  *   - If the lockfile doesn't exist: create it exclusively (O_EXCL) with
@@ -527,7 +527,7 @@ const heldLocks = new Set<string>();
 
 export async function acquireServerLock(dataRepoRoot: string): Promise<() => void> {
   // One lock per repo, always in the repo's own (ignored) state
-  // folder, so a server and a CLI with different ANCESTRY_STATE_DIR still see each other.
+  // folder, so a server and a CLI with different OTLET_STATE_DIR still see each other.
   const lockPath = serverLockPath(dataRepoRoot);
   const lockDir = path.dirname(lockPath);
   await mkdir(lockDir, { recursive: true });
@@ -576,7 +576,7 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
       const alive = lockHolderAlive(holder);
       if (alive) {
         throw new Error(
-          `ancestry-manager server is already running (pid ${existingPid}) against data_repo_root=${dataRepoRoot}. Stop the other process or point this one at a different data_repo_root.`,
+          `otlet server is already running (pid ${existingPid}) against data_repo_root=${dataRepoRoot}. Stop the other process or point this one at a different data_repo_root.`,
         );
       }
       // Stale: silently overwrite and continue (standard Unix pidfile

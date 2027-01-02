@@ -9,7 +9,7 @@ import { stateDir } from '../config/paths.js';
 /**
  * The identity store `auth.db` (ADR-P4 decision 2, spec §2).
  *
- * It lives in `<data repo>/.ancestry-manager-state/auth.db` (mode 0600), is
+ * It lives in `<data repo>/.otlet-state/auth.db` (mode 0600), is
  * never committed (the state dir's .gitignore is `*`), and is separate from
  * `index.db`: index rebuilds, recovery and backup imports never touch it. It
  * has its own better-sqlite3 connection, outside the git write lock. Used by

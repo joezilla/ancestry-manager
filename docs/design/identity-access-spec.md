@@ -6,12 +6,12 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 
 ## 1. Modes and configuration (27.2)
 
-| Setting | Env | `.ancestry-manager.toml` | Default | Notes |
+| Setting | Env | `.otlet.toml` | Default | Notes |
 |---|---|---|---|---|
-| Auth mode | `ANCESTRY_AUTH=on\|off` | `[auth] enabled = true` | off | env wins |
-| Trusted proxy hops | `ANCESTRY_TRUST_PROXY=<cidr>[,<cidr>…]` | `[auth] trust_proxy = "<cidr>,…"` (a comma-separated string: the app's TOML reader has no arrays) | none | refused when auth is off |
-| Session idle / absolute | `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | `[auth] session_idle_days`, `session_max_days` | 7 / 30 **(D8)** | |
-| Public origin | `ANCESTRY_PUBLIC_ORIGIN=https://…` | `[auth] public_origin` | derived from `Host` on loopback | required when `trust_proxy` is set; used for Origin checks and share-link URLs |
+| Auth mode | `OTLET_AUTH=on\|off` | `[auth] enabled = true` | off | env wins |
+| Trusted proxy hops | `OTLET_TRUST_PROXY=<cidr>[,<cidr>…]` | `[auth] trust_proxy = "<cidr>,…"` (a comma-separated string: the app's TOML reader has no arrays) | none | refused when auth is off |
+| Session idle / absolute | `OTLET_SESSION_IDLE_DAYS`, `OTLET_SESSION_MAX_DAYS` | `[auth] session_idle_days`, `session_max_days` | 7 / 30 **(D8)** | |
+| Public origin | `OTLET_PUBLIC_ORIGIN=https://…` | `[auth] public_origin` | derived from `Host` on loopback | required when `trust_proxy` is set; used for Origin checks and share-link URLs |
 
 **Startup rules** (`server/src/auth/mode.ts`, pure and unit-tested like `transport/http-exposure.ts`):
 
@@ -19,12 +19,12 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 |---|---|---|
 | off | loopback | today's behaviour, unchanged. *Story 35.1:* every request must be addressed to this machine's names (`localhost`, `127.0.0.1`, `[::1]`, any loopback literal, `MCP_ALLOWED_HOSTS`), not come from another site or port (`Sec-Fetch-Site` other than `same-origin`/`none`, or an `Origin` that isn't the request's own name and port; `null` refused), and not come through a proxy (forwarding headers); responses carry `frame-ancestors 'self'`; `/mcp` keeps its own Host rule (`server/src/transport/local-origin-guard.ts`) |
 | off | non-loopback | 11.4's rule: only `/mcp` with a token; REST and SPA answer 403 to non-loopback clients |
-| off | any, with `ANCESTRY_TRUST_PROXY` | **refuse to start**: "a proxy needs auth: set ANCESTRY_AUTH=on" |
+| off | any, with `OTLET_TRUST_PROXY` | **refuse to start**: "a proxy needs auth: set OTLET_AUTH=on" |
 | on | any | every route goes through the permission table (§4); `MCP_HTTP_TOKEN` set → **refuse to start** with a message saying how to create a personal token (§6.5). *As built in 27.2: until 27.4, `/mcp` keeps its 11.4 token check in both modes and this refusal is not active; a network bind in auth mode no longer needs an MCP token, and Story 11.4's "only /mcp from other machines" hook is replaced by the login gate.* |
 
 ## 2. `auth.db` (27.2)
 
-Path: `<data repo>/.ancestry-manager-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL strings (`MIGRATIONS` in `core/src/auth/store.ts`, as built in 27.2), each applied in an IMMEDIATE transaction that re-reads the version (so two processes can open a new file at once); the version is kept in `schema_meta`, and a version newer than the code knows is refused. Migration 2 (27.2 review) adds `login_failures (user_id, addr, failures, last_failed_at, locked_until)`: failed logins are counted per user **and client address** (owner's decision, 2026-12-25). The `-wal`/`-shm` files are chmod 0600 on open too.
+Path: `<data repo>/.otlet-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL strings (`MIGRATIONS` in `core/src/auth/store.ts`, as built in 27.2), each applied in an IMMEDIATE transaction that re-reads the version (so two processes can open a new file at once); the version is kept in `schema_meta`, and a version newer than the code knows is refused. Migration 2 (27.2 review) adds `login_failures (user_id, addr, failures, last_failed_at, locked_until)`: failed logins are counted per user **and client address** (owner's decision, 2026-12-25). The `-wal`/`-shm` files are chmod 0600 on open too.
 
 ```sql
 CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -562,7 +562,7 @@ Relations in a placeholder carry only `kind`, `other_id` and `pedigree`; `reason
 
 ## 9. Proxy (27.2, with 28.2/28.3)
 
-- `trustProxy` is set to the `ANCESTRY_TRUST_PROXY` list (Fastify accepts an array of CIDRs). It is never `true`.
+- `trustProxy` is set to the `OTLET_TRUST_PROXY` list (Fastify accepts an array of CIDRs). It is never `true`.
 - With it set, `request.ip` and `request.protocol` come from `X-Forwarded-For` / `X-Forwarded-Proto` through the trusted hops only.
 - Vercel rewrites `/api/*`, `/mcp` and `/s/*` to the API origin (ADR-P5), and the browser sees one origin. **No CORS headers are ever sent.**
 

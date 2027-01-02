@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0 — words for records and operations, so the UI never
+ * Otlet 2.0 — words for records and operations, so the UI never
  * falls back to a bare ID or a technical name (docs/ui/ui-rules.md §3.3, §3.6).
  */
 

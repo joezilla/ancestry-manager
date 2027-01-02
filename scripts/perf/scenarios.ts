@@ -8,7 +8,7 @@
 import { performance } from 'node:perf_hooks';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { newRequestId } from '@ancestry-manager/core';
+import { newRequestId } from '@otlet/core';
 
 export interface Target {
   baseUrl: string;

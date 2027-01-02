@@ -307,7 +307,7 @@ describe('auth.db on disk', () => {
     const s2 = AuthStore.open(repo);
     expect(s2.getUserByUsername('erin')).toBeDefined();
     s2.close();
-    expect(await readFile(path.join(repo, '.ancestry-manager-state', '.gitignore'), 'utf8')).toContain('*');
+    expect(await readFile(path.join(repo, '.otlet-state', '.gitignore'), 'utf8')).toContain('*');
   });
 
   it('an index delete and full rebuild leave auth.db byte-identical', async () => {

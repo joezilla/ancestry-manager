@@ -39,7 +39,7 @@ export function PersonView() {
   const { entityQuery, backlinksQuery } = usePersonDetail(id);
   // The open tab lives in the URL (`?tab=facts`) so it can be linked to and
   // survives a refresh. Overview is the default and keeps the URL clean.
-  // Rootline 2.0 (docs/ui/ui-rules.md §2.3): another tab is a different thing,
+  // Otlet 2.0 (docs/ui/ui-rules.md §2.3): another tab is a different thing,
   // so it pushes and Back returns to the tab you were on.
   const { get: getParam, set: setUrl } = useUrlParams();
   const tab = parsePersonTab(getParam('tab'));

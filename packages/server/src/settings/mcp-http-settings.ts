@@ -2,7 +2,7 @@
  * MCP over HTTP — runtime settings (the Settings screen), layered over the
  * environment (transport/http-exposure.ts).
  *
- * Stored in `<data repo>/.ancestry-manager-state/mcp-http.json` (mode 0600):
+ * Stored in `<data repo>/.otlet-state/mcp-http.json` (mode 0600):
  * app configuration, not research data, so it lives in the untracked state
  * directory and is never committed. That directory gets its own `.gitignore`
  * (`*`) so a stray `git add -A` in the data repo can't pick it up either.
@@ -17,10 +17,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { STATE_DIR_GITIGNORE, stateDir } from '@ancestry-manager/core';
+import { STATE_DIR_GITIGNORE, stateDir } from '@otlet/core';
 import { hostAllowed, type HttpExposure } from '../transport/http-exposure.js';
 
-export { LEGACY_STATE_DIR_NAME as STATE_DIR_NAME } from '@ancestry-manager/core';
+export { LEGACY_STATE_DIR_NAME as STATE_DIR_NAME } from '@otlet/core';
 export const MCP_SETTINGS_FILE = 'mcp-http.json';
 
 interface Stored {

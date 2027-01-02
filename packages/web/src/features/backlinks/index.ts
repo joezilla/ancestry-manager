@@ -6,7 +6,7 @@
  * Lives outside `features/person/` because backlinks are an archive-wide
  * concept, not Person-specific.
  *
- * Rootline 2.0: direct links only; tag matches (and the promote-to-Evidence
+ * Otlet 2.0: direct links only; tag matches (and the promote-to-Evidence
  * flow built on them) were removed.
  */
 

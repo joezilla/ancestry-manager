@@ -14,7 +14,7 @@
  * so their metadata is cached by id.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getBacklinksWithDisplayNames, readEntity } from '@ancestry-manager/core';
+import { getBacklinksWithDisplayNames, readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

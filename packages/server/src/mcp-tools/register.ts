@@ -4,7 +4,7 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ServerContext } from '../context.js';
-import { BranchError, LOCAL_PRINCIPAL, MAIN_BRANCH, newRequestId, perfEnabled, recordSpan, type Principal } from '@ancestry-manager/core';
+import { BranchError, LOCAL_PRINCIPAL, MAIN_BRANCH, newRequestId, perfEnabled, recordSpan, type Principal } from '@otlet/core';
 import { allowed, capabilityForTool } from '../auth/permissions.js';
 import { runAs } from '../auth/acting.js';
 import { runAsTokenWrite } from '../auth/direct-write-policy.js';
@@ -20,7 +20,7 @@ import {
 } from '../problem-details.js';
 import { thrownProblem } from '../problem-mapper.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
+import { acquireBranch, branchHeader, parseBranchName, runInBranch } from '../branch/acting-branch.js';
 import { branchErrorType } from '../routes/branches.js';
 import { assertToolWritePolicyListed, decideRefWrite, isReadCapability, refWriteRefusalByName, writePolicyForTool } from '../auth/branch-write-policy.js';
 import { buildToolTable, MAIN_ONLY_TOOLS } from './tool-table.js';
@@ -63,7 +63,7 @@ function assertBranchRule(def: ToolDef, mainOnly: true | undefined, rule: ToolEn
 
 /**
  * The branch a call works on, after applying the tool's branch rule to its
- * arguments (in place): the `branch` argument, else the X-Rootline-Branch
+ * arguments (in place): the `branch` argument, else the X-Otlet-Branch
  * header (streamable HTTP), else main (null). In order: fill `at` from that
  * branch; refuse a foreign `branch` argument (BranchError 400 invalid_branch);
  * fill `name` from that branch. A main-only tool never opens a branch (null).
@@ -143,14 +143,14 @@ export function registerAllTools(
     const entry = byName.get(name);
 
     // The branch to work on: the `branch` argument, else the HTTP request's
-    // X-Rootline-Branch (streamable HTTP), else main. Taken out of the args
+    // X-Otlet-Branch (streamable HTTP), else main. Taken out of the args
     // before the run (schemas refuse unknown properties).
     const { branch: branchArg, ...toolArgs } = args;
     const cap = capabilityForTool(name);
     const policy = writePolicyForTool(name);
     let lease;
     try {
-      const header = extra?.requestInfo?.headers?.['x-rootline-branch'];
+      const header = branchHeader(extra?.requestInfo?.headers as Record<string, unknown> | undefined);
       const wanted = branchForCall(entry, branchArg, header, toolArgs);
       // Someone else's workspace is refused by its name, before the branch is looked up.
       if (policy?.scope === 'ref' && !isReadCapability(cap)) {

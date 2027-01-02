@@ -23,7 +23,7 @@ import {
   parseStagingFile,
   sha256Hex,
   viaTokenTrailerArgs,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
@@ -85,7 +85,7 @@ async function harness(opts: { withUsers?: boolean } = {}): Promise<H> {
       ids[u] = store.createUser({ username: u, display_name: dn, role, commit_email: `${u}@example.test`, password_hash: await hashPassword(PW) }).id;
     }
   }
-  const rt = createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger, setupCode: () => (store.countActiveOwners() === 0 ? 'ABCD-EF12' : null) });
+  const rt = createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger, setupCode: () => (store.countActiveOwners() === 0 ? 'ABCD-EF12' : null) });
   const exposure = resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http' });
   const settings = await McpHttpSettings.load({ dataRepoRoot: repo, exposure, port: 0 });
   const app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure, mcpSettings: settings, auth: rt });
@@ -388,7 +388,7 @@ describe('personal tokens', () => {
     await writeFile(path.join(h.repo, 'attachments', 'img', 'portrait.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     const pt = await h.app.inject({ method: 'POST', url: '/api/attach_portrait_to_person', headers: bearer(t.plain), payload: { person_id, attachment_id: 'portrait.jpg', direct_execute: true } });
     expect(pt.json(), pt.body).toMatchObject({ status: 'attached' });
-    const { parseFrontmatter } = await import('@ancestry-manager/core');
+    const { parseFrontmatter } = await import('@otlet/core');
     const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
     expect(fm.created_by).toEqual(agentProv);
     expect(fm.updated_by).toEqual(agentProv);
@@ -547,7 +547,7 @@ describe('personal tokens', () => {
     const s = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
     const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Session Person', direct_execute: true } });
     expect(r.json(), r.body).toMatchObject({ status: 'created' });
-    const { parseFrontmatter } = await import('@ancestry-manager/core');
+    const { parseFrontmatter } = await import('@otlet/core');
     const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${(r.json() as { person_id: string }).person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
     expect(fm.created_by).toEqual({ kind: 'human', user: 'olive' });
     expect(await lastMessage(h.repo)).not.toContain('Via-Token');
@@ -587,7 +587,7 @@ describe('personal tokens', () => {
     const s = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
     const person_id = ((await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Vogt, Ida', direct_execute: true } })).json() as { person_id: string }).person_id;
     const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer agent', scopes: ['read', 'write'], expiresDays: 30 });
-    const { parseFrontmatter } = await import('@ancestry-manager/core');
+    const { parseFrontmatter } = await import('@otlet/core');
     const todoBy = async (id: string) => (parseFrontmatter(await readFile(path.join(h.repo, 'todos', `${id}.md`), 'utf8')).frontmatter as Record<string, unknown>).created_by;
     const a = await h.app.inject({ method: 'POST', url: '/api/todos', headers: bearer(writer.plain), payload: { subject: person_id, title: 'Find the birth record', kind: 'missing' } });
     expect(a.statusCode, a.body).toBe(201);
@@ -608,7 +608,7 @@ describe('personal tokens', () => {
     const person_id = ((await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Vogt, Ida', direct_execute: true } })).json() as { person_id: string }).person_id;
     const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer agent', scopes: ['read', 'write'], expiresDays: 30 });
     const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted agent', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
-    const { parseFrontmatter } = await import('@ancestry-manager/core');
+    const { parseFrontmatter } = await import('@otlet/core');
     const personFile = async () => readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8');
     const stage = async (tag: string) => ((await h.app.inject({ method: 'POST', url: '/api/update_person_metadata', headers: bearer(writer.plain), payload: { entity_id: person_id, frontmatter: { tags: [tag] } } })).json() as { request_id: string }).request_id;
     // HTTP, no x-ai-* headers on the approval: the token's own provenance
@@ -646,7 +646,7 @@ describe('personal tokens', () => {
     const { attachment_id, kind, mime, local_path, sha256, size_bytes } = u;
     const ca = await h.app.inject({ method: 'POST', url: '/api/create_attachment', headers: bearer(trusted.plain), payload: { attachment_id, kind, mime, local_path, sha256, size_bytes, direct_execute: true } });
     expect(ca.json(), ca.body).toMatchObject({ status: 'applied' });
-    const { parseFrontmatter, readEntity } = await import('@ancestry-manager/core');
+    const { parseFrontmatter, readEntity } = await import('@otlet/core');
     const att = (await readEntity(h.repo, 'attachment', String(attachment_id))).frontmatter as Record<string, unknown>;
     expect(att.created_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
     // the web app's human-ui shim sent by a token: recorded as the token, never as "you"
@@ -692,8 +692,8 @@ describe('personal tokens', () => {
 
 describe('startup and helpers', () => {
   it('MCP_HTTP_TOKEN with auth on refuses to start; fine in local mode', () => {
-    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ ANCESTRY_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(AuthModeError);
-    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ ANCESTRY_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(/personal token/);
+    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ OTLET_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(AuthModeError);
+    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ OTLET_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(/personal token/);
     expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({}), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).not.toThrow();
   });
 

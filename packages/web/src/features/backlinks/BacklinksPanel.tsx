@@ -20,7 +20,7 @@ export interface BacklinksPanelProps {
    */
   error?: unknown;
   /**
-   * The record whose backlinks these are. Kept for callers; since Rootline 2.0
+   * The record whose backlinks these are. Kept for callers; since Otlet 2.0
    * the panel no longer needs them (they served the tag-match promote flow).
    */
   targetId?: string | undefined;
@@ -32,7 +32,7 @@ export interface BacklinksPanelProps {
  * The records that link to this one directly (`[[type:ID]]` references,
  * evidence citing a person, …), by name.
  *
- * Rootline 2.0 (owner decision 2026-12-30): records that merely share a tag
+ * Otlet 2.0 (owner decision 2026-12-30): records that merely share a tag
  * are no longer listed. Broad tags matched thousands of records, which made
  * the list useless and pages slow; browse by tag in Categories instead.
  */

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { git, gitInit } from '@ancestry-manager/core';
+import { git, gitInit } from '@otlet/core';
 import { buildServerContext } from '../context.js';
 
 /** Story 29.4 AC2/AC8 — at start the data repo's checkout must be on main. */

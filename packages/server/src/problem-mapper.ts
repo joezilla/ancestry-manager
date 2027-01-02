@@ -1,4 +1,4 @@
-import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError, RequestIdReusedError } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError, RequestIdReusedError } from '@otlet/core';
 import {
   attachmentContentProblem,
   blobIntegrityProblem,

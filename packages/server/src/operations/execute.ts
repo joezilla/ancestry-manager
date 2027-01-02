@@ -11,7 +11,7 @@ import {
   stage,
   type TransactionResult,
   withRepoWriteLock,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   envelopeToAgentProvenance,
@@ -34,8 +34,8 @@ import { actingBranchName, actingBranchOf } from '../branch/acting-branch.js';
 import { applyOnBranch } from './apply-on-branch.js';
 import { ledgerPrincipalOf, stagedRetryOfDirect } from './direct-ledger.js';
 import { tokenWriteProvenance } from '../auth/direct-write-policy.js';
-import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
-import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
+import { LOCAL_PRINCIPAL } from '@otlet/core';
+import { identityConfigArgs, viaTokenTrailerArgs } from '@otlet/core';
 
 /**
  * Stable digest of an operation call. Keys are sorted at every

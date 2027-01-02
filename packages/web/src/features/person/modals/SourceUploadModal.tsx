@@ -11,7 +11,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
 // Web-side mirror of core's KIND_RULES (the web
-// bundle cannot depend on `@ancestry-manager/core` at runtime; see
+// bundle cannot depend on `@otlet/core` at runtime; see
 // `attachment-rules.ts` for the rationale and `attachment-rules.test.ts`
 // for the structural parity guard).
 import {
@@ -440,7 +440,7 @@ export function SourceUploadModal({
       onClose={handleClose}
       overline="Add source"
       title="Cite a new piece of evidence"
-      subtitle="Sources are the foundation of every claim. Upload the original (scan, PDF, photo), tell Rootline what it is, and optionally extract a first evidence statement linking it to people."
+      subtitle="Sources are the foundation of every claim. Upload the original (scan, PDF, photo), tell Otlet what it is, and optionally extract a first evidence statement linking it to people."
       testId="source-upload-modal"
       maxWidth="lg"
       footer={
@@ -733,7 +733,7 @@ export function SourceUploadModal({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder='e.g. "Massachusetts Marriage Records, 1916"'
-            helperText="how Rootline will list it"
+            helperText="how Otlet will list it"
             required
             size="small"
             fullWidth
@@ -851,7 +851,7 @@ export function SourceUploadModal({
             multiline
             minRows={4}
             placeholder={'e.g. "Margaret Walsh, daughter of Daniel Walsh and Brigid née O\'Donovan, baptised 19 March 1894…"'}
-            helperText="transcribe verbatim — Rootline keeps both the literal and your normalized interpretation"
+            helperText="transcribe verbatim — Otlet keeps both the literal and your normalized interpretation"
             size="small"
             fullWidth
             slotProps={{ htmlInput: { 'data-testid': 'source-upload-statement' } }}
@@ -911,7 +911,7 @@ export function SourceUploadModal({
             }}
           >
             <Icon name="tips_and_updates" />
-            Skip this step and Rootline will add the source unanchored — you can
+            Skip this step and Otlet will add the source unanchored — you can
             extract evidence statements any time from the Evidence tab.
           </Box>
 

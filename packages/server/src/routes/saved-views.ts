@@ -10,7 +10,7 @@
  * each one's visible set to compute "N new relatives since saved".
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { queryEntities } from '@ancestry-manager/core';
+import { queryEntities } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem } from '../problem-details.js';
 import { sendProblem, sendBusyIfBusy } from '../plugins/error-handler.js';

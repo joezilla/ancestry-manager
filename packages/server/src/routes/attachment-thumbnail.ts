@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentContentError, readAttachmentBuffer, readEntity } from '@ancestry-manager/core';
+import { AttachmentContentError, readAttachmentBuffer, readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   isProblemDetails,
@@ -21,7 +21,7 @@ import { canReadAttachment, etagMatches } from '../attachments/serving-policy.js
  *
  * With a blob store the thumbnail is a derived blob
  * (`derived/<sha256>/<variant>`), rendered once per content; without one it is
- * saved under `.ancestry-manager-state/thumbs/` as before. Git files are
+ * saved under `.otlet-state/thumbs/` as before. Git files are
  * resolved through `executeAttachment` (the byte routes' traversal defenses);
  * blob files through the content accessor.
  *

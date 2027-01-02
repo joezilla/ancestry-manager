@@ -20,7 +20,7 @@ import {
   writeAppSettings,
   writeSecrets,
   type AppBlobStoreSettings,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, withSafeDetail } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -66,7 +66,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
     const isCheckout = await hasCommits(ctx.dataRepoRoot);
     let remoteUrl: string | null = null;
     if (isCheckout) {
-      const { git } = await import('@ancestry-manager/core');
+      const { git } = await import('@otlet/core');
       remoteUrl = (await git(ctx.dataRepoRoot, ['remote', 'get-url', 'origin']).catch(() => '')).trim() || null;
     }
     const state = ctx.serverSetup ?? { phase: setupDone() ? 'ready' : 'needs-config' };
@@ -79,8 +79,8 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
       repo: { dir: ctx.dataRepoRoot, is_checkout: isCheckout, remote_url: remoteUrl, choice: state.repo ?? null },
       ...(state.progress ? { progress: state.progress } : {}),
       ...(state.error ? { error: state.error } : {}),
-      lan_urls: process.env.ANCESTRY_PUBLIC_ORIGIN ? [process.env.ANCESTRY_PUBLIC_ORIGIN] : lanUrls(ctx.port),
-      lan_urls_are_container: !process.env.ANCESTRY_PUBLIC_ORIGIN,
+      lan_urls: process.env.OTLET_PUBLIC_ORIGIN ? [process.env.OTLET_PUBLIC_ORIGIN] : lanUrls(ctx.port),
+      lan_urls_are_container: !process.env.OTLET_PUBLIC_ORIGIN,
       sync: ctx.gitSync?.getStatus() ?? null,
     };
   });
@@ -206,7 +206,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
         const remote = str(b.remote_url);
         if (!remote) return fail(request, reply, 422, 'remote_url is required');
         validateRemoteUrl(remote);
-        const { git } = await import('@ancestry-manager/core');
+        const { git } = await import('@otlet/core');
         const remotes = (await git(ctx.dataRepoRoot, ['remote'])).split('\n').map((x) => x.trim());
         if (remotes.includes('origin')) return fail(request, reply, 409, 'remote-exists: this archive already has a GitHub remote', ERROR_TYPES.conflict);
         const ssh = await sshCommandFor(cfg());

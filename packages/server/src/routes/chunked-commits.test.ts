@@ -11,7 +11,7 @@ import {
   git,
   SchemaValidator,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -54,7 +54,7 @@ async function makeServer(chunkSize = 10): Promise<TestCtx> {
     '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
     'commit', '-m', 'bootstrap',
   ]);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const validator = new SchemaValidator();
   await validator.init();
@@ -211,7 +211,7 @@ describe('Story 7.2 — chunked commits + idempotency', () => {
 
     // Drop the staged_writes table + rebuild from disk.
     tctx.ctx.index.db.exec('DELETE FROM staged_writes');
-    const { rebuild, list } = await import('@ancestry-manager/core');
+    const { rebuild, list } = await import('@otlet/core');
     const rebuildResult = await rebuild(tctx.ctx.index, tctx.ctx.dataRepoRoot);
     expect(rebuildResult.count).toBe(15);
     const rows = list(tctx.ctx.index, {}).rows;

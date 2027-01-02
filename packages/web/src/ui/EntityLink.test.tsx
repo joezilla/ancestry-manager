@@ -29,7 +29,7 @@ describe('EntityLink', () => {
     expect(link.getAttribute('href')).toBe(expectedHref);
   });
 
-  // Rootline 2.0, Story 32.4 (docs/ui/ui-rules.md §3.3): never a bare ID as the label.
+  // Otlet 2.0, Story 32.4 (docs/ui/ui-rules.md §3.3): never a bare ID as the label.
   it('with no name known, reads "Unknown person" (the ID stays in the tooltip)', () => {
     renderInRouter(<EntityLink id="P-01HXPERSON00000000000000A" displayName={null} />);
     const link = screen.getByRole('link', { name: 'Unknown person' });

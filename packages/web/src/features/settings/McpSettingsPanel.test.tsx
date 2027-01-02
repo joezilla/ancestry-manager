@@ -94,14 +94,14 @@ describe('McpSettingsPanel', () => {
   });
 
   it('builds client configs with and without a token', () => {
-    expect(claudeCodeCommand('http://127.0.0.1:3000/mcp', null)).toBe('claude mcp add --transport http ancestry http://127.0.0.1:3000/mcp');
+    expect(claudeCodeCommand('http://127.0.0.1:3000/mcp', null)).toBe('claude mcp add --transport http otlet http://127.0.0.1:3000/mcp');
     expect(claudeCodeCommand('http://h:3000/mcp', 'T')).toContain('--header "Authorization: Bearer T"');
     const withToken = JSON.parse(claudeDesktopConfig('http://h:3000/mcp', 'T'));
-    expect(withToken.mcpServers.ancestry).toEqual({
+    expect(withToken.mcpServers.otlet).toEqual({
       command: 'npx',
       args: ['-y', 'mcp-remote', 'http://h:3000/mcp', '--header', 'Authorization:${AUTH_HEADER}'],
       env: { AUTH_HEADER: 'Bearer T' },
     });
-    expect(JSON.parse(claudeDesktopConfig('http://h/mcp', null)).mcpServers.ancestry.env).toBeUndefined();
+    expect(JSON.parse(claudeDesktopConfig('http://h/mcp', null)).mcpServers.otlet.env).toBeUndefined();
   });
 });

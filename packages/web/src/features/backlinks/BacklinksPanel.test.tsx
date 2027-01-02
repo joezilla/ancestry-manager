@@ -80,7 +80,7 @@ describe('BacklinksPanel', () => {
     expect(artifactLink.getAttribute('href')).toBe('/artifacts/A-01HXARTIFACT0000000000000A');
   });
 
-  it('with display_name null, reads "Unknown source", never the bare ID (Rootline 2.0)', () => {
+  it('with display_name null, reads "Unknown source", never the bare ID (Otlet 2.0)', () => {
     const backlinks: Backlink[] = [
       bl({ source_id: 'S-01HXSOURCE00000000000000AB', link_kind: 'explicit', display_name: null }),
     ];
@@ -101,7 +101,7 @@ describe('BacklinksPanel', () => {
   });
 
 
-  // Rootline 2.0: records that only share a tag are not listed.
+  // Otlet 2.0: records that only share a tag are not listed.
   it('lists direct links only; tag-match rows (from an older server) are ignored', () => {
     renderInRouter(
       <BacklinksPanel

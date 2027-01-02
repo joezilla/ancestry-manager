@@ -1,5 +1,5 @@
 /* =========================================================
-   Rootline · App shell (header + section tabs)
+   Otlet · App shell (header + section tabs)
    ========================================================= */
 html, body, #root { height: 100%; margin: 0; }
 .sh-app { height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--fg-1); font-family: var(--font-sans); }

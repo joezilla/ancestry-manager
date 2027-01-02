@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { git, type ChangedEvent, type StagedWriteEvent } from '@ancestry-manager/core';
+import { git, type ChangedEvent, type StagedWriteEvent } from '@otlet/core';
 import { buildApp, isMainOnlyRoute } from '../app.js';
 import { enableBranches } from '../context.js';
 import { HTTP_PERMISSIONS } from '../auth/permissions.js';
@@ -24,7 +24,7 @@ describe('branch routes and resolution', () => {
     const r = await app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
     return { status: r.statusCode, body: r.json() as Body };
   };
-  const on = (branch: string) => ({ 'x-rootline-branch': branch });
+  const on = (branch: string) => ({ 'x-otlet-branch': branch });
   const albums = async (headers: Record<string, string> = {}) => ((await call('GET', '/api/albums', undefined, headers)).body.albums as Body[]).map((a) => a.title);
   const proposals = async (branch?: string) => ((await h.call('list_staged_writes', { status: 'proposed', ...(branch ? { branch } : {}) })).body.rows as unknown[]).length;
 
@@ -227,7 +227,7 @@ describe('branch routes and resolution', () => {
   it('branch names outside Latin-1 and with % work through the (encoded) header and the query', async () => {
     for (const name of ['import/żółw', '100%-sure']) {
       expect((await call('POST', '/api/branches', { name })).status, name).toBe(201);
-      expect((await call('GET', '/api/albums', undefined, { 'x-rootline-branch': encodeURIComponent(name) })).status, name).toBe(200);
+      expect((await call('GET', '/api/albums', undefined, { 'x-otlet-branch': encodeURIComponent(name) })).status, name).toBe(200);
       expect((await call('GET', `/api/albums?branch=${encodeURIComponent(name)}`)).status, name).toBe(200);
       expect((await h.call('list_albums', { branch: name })).ok, name).toBe(true);
     }
@@ -288,7 +288,7 @@ describe('branch routes and resolution', () => {
     expect(seen.map((e) => `${e.type}:${e.branch ?? 'main'}`)).toEqual(['batch_started:dev', 'batch_finished:dev', 'staged:main']);
   });
 
-  it('MCP over HTTP takes the branch from X-Rootline-Branch when a tool call gives none', async () => {
+  it('MCP over HTTP takes the branch from X-Otlet-Branch when a tool call gives none', async () => {
     await call('POST', '/api/branches', { name: 'dev' });
     await app.inject({ method: 'POST', url: '/api/create_album', headers: { ...UI, ...on('dev') }, payload: { title: 'Dev album', direct_execute: true } });
     const exposure = resolveHttpExposure({});

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BlobNotFoundError, BlobUnavailableError, blobKey, createCachedBlobStore, createLocalBlobStore, type BlobStore } from '@ancestry-manager/core';
+import { BlobNotFoundError, BlobUnavailableError, blobKey, createCachedBlobStore, createLocalBlobStore, type BlobStore } from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';

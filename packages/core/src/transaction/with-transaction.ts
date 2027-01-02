@@ -136,7 +136,7 @@ export interface AttachmentTextRow {
 const ALLOWED_WRITE_FILE_ROOTS = ['reports', 'attachments', 'staging', 'exports', 'translations'];
 
 /** How many of a transaction's file writes run at once. */
-export const TX_WRITE_CONCURRENCY = Number(process.env.ANCESTRY_TX_WRITE_CONCURRENCY) > 0 ? Number(process.env.ANCESTRY_TX_WRITE_CONCURRENCY) : 16;
+export const TX_WRITE_CONCURRENCY = Number(process.env.OTLET_TX_WRITE_CONCURRENCY) > 0 ? Number(process.env.OTLET_TX_WRITE_CONCURRENCY) : 16;
 
 export interface WithTransactionOptions {
   /** Required: the data repo root path. */

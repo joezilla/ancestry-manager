@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BlobUnavailableError, createLocalBlobStore, type BlobStore } from '@ancestry-manager/core';
+import { BlobUnavailableError, createLocalBlobStore, type BlobStore } from '@otlet/core';
 import { buildMinimalPdf } from './test-pdf-fixture.js';
 import { ThumbnailError } from './render-pdf-thumbnail.js';
 import { FAILURE_MEMORY_MAX, RenderLimiter, ThumbnailService, VARIANTS, imageDimensions, rememberFailure, renderImageThumbnail } from './thumbnails.js';
@@ -54,7 +54,7 @@ describe('ThumbnailService (Story 26.5)', () => {
     const svc = new ThumbnailService({ dataRepoRoot: root, blobStore: () => store });
     await svc.get({ attachmentId: 'AT-2', kind: 'img', sha256: sha(bytes), version: '"1-2"', absolutePath: file });
     expect(await store.getDerived(sha(bytes), VARIANTS.img.variant)).not.toBeNull();
-    await expect(readdir(path.join(root, '.ancestry-manager-state', 'thumbs'))).rejects.toThrow();
+    await expect(readdir(path.join(root, '.otlet-state', 'thumbs'))).rejects.toThrow();
   });
 
   it('no store: saved under thumbs/ as before', async () => {
@@ -62,7 +62,7 @@ describe('ThumbnailService (Story 26.5)', () => {
     const svc = new ThumbnailService({ dataRepoRoot: root, blobStore: () => undefined });
     const r = await svc.get({ attachmentId: 'AT-3', kind: 'img', sha256: sha(bytes), version: 'abc', read: async () => bytes });
     expect(r.etag).toBe('"AT-3-img-w320-abc"');
-    expect(await readdir(path.join(root, '.ancestry-manager-state', 'thumbs'))).toEqual(['AT-3-img-w320-abc.webp']);
+    expect(await readdir(path.join(root, '.otlet-state', 'thumbs'))).toEqual(['AT-3-img-w320-abc.webp']);
   });
 
   it('a failed save to the store still serves the thumbnail (and reports it)', async () => {

@@ -1,5 +1,5 @@
 {
-  "name": "@ancestry-manager/scripts",
+  "name": "@otlet/scripts",
   "version": "2.1.0",
   "private": true,
   "description": "v0.1 acceptance-gate CLI tooling: Path A roundtrip, Path B verifier, acceptance-gate orchestrator (Story 1.10). Perf load test (Story 25.1). Full export and import (Story 26.8).",
@@ -33,7 +33,7 @@
     "auth:revoke-token": "tsx auth/revoke-token.ts"
   },
   "dependencies": {
-    "@ancestry-manager/core": "workspace:*",
+    "@otlet/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "tsx": "^4.23.16"
   }

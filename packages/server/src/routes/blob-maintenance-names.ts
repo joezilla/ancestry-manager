@@ -9,7 +9,7 @@
  *   knows (core `describeBlobsFromHistory`), with the current name of the
  *   record it was last attached to when that record still exists.
  */
-import { describeBlobsFromHistory, type BlobLastKnown, type IndexDatabase } from '@ancestry-manager/core';
+import { describeBlobsFromHistory, type BlobLastKnown, type IndexDatabase } from '@otlet/core';
 
 export interface UsedBy {
   id: string;

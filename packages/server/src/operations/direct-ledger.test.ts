@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { git, newRequestId, recordProcessedRequest } from '@ancestry-manager/core';
+import { git, newRequestId, recordProcessedRequest } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from './index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
@@ -79,7 +79,7 @@ describe('direct-write ledger (review 35.4)', () => {
 
     it('on a branch, a retry that flips between direct and the staged form answers what was applied, with its ids', async () => {
       const name = String((await h.call('open_branch', { title: 'Albums', _provenance: PROV })).body.name);
-      const on = { 'x-rootline-branch': encodeURIComponent(name) };
+      const on = { 'x-otlet-branch': encodeURIComponent(name) };
       const post = (requestId: string, payload: Record<string, unknown>) =>
         app.inject({ method: 'POST', url: '/api/create_album', headers: { ...UI, ...on, 'x-request-id': requestId }, payload });
       const albums = async () => (await git(h.ctx.dataRepoRoot, ['ls-tree', '-r', '--name-only', `refs/heads/${name}`, 'albums'])).split('\n').filter(Boolean).length;

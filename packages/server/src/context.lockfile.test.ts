@@ -30,7 +30,7 @@ describe('acquireServerLock (single-writer enforcement)', () => {
   });
 
   it('happy path: acquire + release + re-acquire succeeds', async () => {
-    const lockPath = path.join(dataRepoRoot, '.ancestry-manager-state', 'server.lock');
+    const lockPath = path.join(dataRepoRoot, '.otlet-state', 'server.lock');
 
     const release1 = await acquireServerLock(dataRepoRoot);
     expect(existsSync(lockPath)).toBe(true);
@@ -48,7 +48,7 @@ describe('acquireServerLock (single-writer enforcement)', () => {
   });
 
   it('a lock holding our own pid is a leftover from a killed run (container restart) and is taken over', async () => {
-    const lockPath = path.join(dataRepoRoot, '.ancestry-manager-state', 'server.lock');
+    const lockPath = path.join(dataRepoRoot, '.otlet-state', 'server.lock');
     await mkdir(path.dirname(lockPath), { recursive: true });
     await writeFile(lockPath, String(process.pid));
     const release = await acquireServerLock(dataRepoRoot);
@@ -66,7 +66,7 @@ describe('acquireServerLock (single-writer enforcement)', () => {
     const release = await acquireServerLock(dataRepoRoot);
     try {
       await expect(acquireServerLock(dataRepoRoot)).rejects.toThrow(
-        /ancestry-manager server is already running \(pid \d+\) against data_repo_root=/,
+        /otlet server is already running \(pid \d+\) against data_repo_root=/,
       );
       // The error message must include the actual data_repo_root so the
       // user can immediately tell which repo the conflict is on.
@@ -161,7 +161,7 @@ describe('acquireServerLock (single-writer enforcement)', () => {
   }, 15_000);
 
   it('stale lock auto-recovery: a lockfile with a dead PID is silently overwritten', async () => {
-    const lockDir = path.join(dataRepoRoot, '.ancestry-manager-state');
+    const lockDir = path.join(dataRepoRoot, '.otlet-state');
     const lockPath = path.join(lockDir, 'server.lock');
     await mkdir(lockDir, { recursive: true });
 
@@ -180,7 +180,7 @@ describe('acquireServerLock (single-writer enforcement)', () => {
   });
 
   it('stale lock auto-recovery: an unparseable lockfile is silently overwritten', async () => {
-    const lockDir = path.join(dataRepoRoot, '.ancestry-manager-state');
+    const lockDir = path.join(dataRepoRoot, '.otlet-state');
     const lockPath = path.join(lockDir, 'server.lock');
     await mkdir(lockDir, { recursive: true });
     writeFileSync(lockPath, 'not-a-pid');

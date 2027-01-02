@@ -73,7 +73,7 @@ const SPACE_FACTOR = 1.1;
 
 export function appVersion(): string {
   // The Docker image records its build version (git describe) here.
-  const fromImage = process.env.ANCESTRY_APP_VERSION?.trim();
+  const fromImage = process.env.OTLET_APP_VERSION?.trim();
   if (fromImage) return fromImage;
   try {
     const require = createRequire(import.meta.url);

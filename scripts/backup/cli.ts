@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BackupError, GitError, redactError, redactText, registerRedactionRoot, safeErrorSummary, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, type BlobStore } from '@ancestry-manager/core';
+import { BackupError, GitError, redactError, redactText, registerRedactionRoot, safeErrorSummary, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, type BlobStore } from '@otlet/core';
 import { overlaps, protectedRepoPaths, resolvePath } from '../perf/safety.js';
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -13,7 +13,7 @@ export class UsageError extends Error {}
 
 /**
  * The blob store configured in the environment or in
- * `[blob_store]` of the app's `.ancestry-manager.toml`, opened directly (no
+ * `[blob_store]` of the app's `.otlet.toml`, opened directly (no
  * local cache or outbox: an export reads the store itself, an import writes
  * into it). `null` when none is configured.
  */
@@ -80,7 +80,7 @@ export function say(message: string, label = 'backup'): void {
 
 /**
  * The data repos a command names (`--repo`, `--data-repo`,
- * `--to`, and `ANCESTRY_DATA_REPO_ROOT`) are redaction roots, so a failure
+ * `--to`, and `OTLET_DATA_REPO_ROOT`) are redaction roots, so a failure
  * prints their paths as `<data-repo>/…`.
  */
 export function registerCliRedactionRoots(argv: readonly string[] = process.argv, env: Record<string, string | undefined> = process.env): void {
@@ -91,7 +91,7 @@ export function registerCliRedactionRoots(argv: readonly string[] = process.argv
     if (eq > 0 && flags.has(a.slice(0, eq))) registerRedactionRoot(a.slice(eq + 1));
     else if (flags.has(a) && argv[i + 1] !== undefined) registerRedactionRoot(argv[i + 1]);
   }
-  registerRedactionRoot(env.ANCESTRY_DATA_REPO_ROOT);
+  registerRedactionRoot(env.OTLET_DATA_REPO_ROOT);
 }
 
 /** Print a failure and set exit code 1 (any failure: usage, verification or unexpected). */

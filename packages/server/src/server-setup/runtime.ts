@@ -10,7 +10,7 @@ import {
   resolveGitIdentity,
   resolvePushIntervalMinutes,
   type SettingsSnapshot,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { GitSyncScheduler } from '../git-sync/scheduler.js';
 import { sshCommandFor } from '../git-sync/deploy-key.js';

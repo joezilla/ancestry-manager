@@ -25,7 +25,7 @@ const INDEX_HEAD_FILE = 'index-head';
 /**
  * Where an index keeps its `index-head`. Main uses the repo's state
  * folder; a branch worktree passes its own folder (never `stateDir(worktreeRoot)`,
- * which points inside the worktree or throws under `ANCESTRY_STATE_DIR`).
+ * which points inside the worktree or throws under `OTLET_STATE_DIR`).
  */
 export interface StateFolderOption {
   stateFolder?: string;

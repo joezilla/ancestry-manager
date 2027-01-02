@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { getEntityRow, readEntity } from '@ancestry-manager/core';
+import { getEntityRow, readEntity } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, makeHarnessTemplate, PROV, type Harness, type HarnessTemplate } from '../mcp-tools/test-harness.js';

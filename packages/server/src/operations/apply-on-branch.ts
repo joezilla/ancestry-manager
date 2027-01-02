@@ -1,4 +1,4 @@
-import { branchKey, incrementBatchWriteCount, withTransaction, type AgentProvenance } from '@ancestry-manager/core';
+import { branchKey, incrementBatchWriteCount, withTransaction, type AgentProvenance } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { ProvenanceEnvelope } from '../provenance/validate.js';
 import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '../problem-details.js';

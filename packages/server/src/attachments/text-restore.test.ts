@@ -21,7 +21,7 @@ import {
   replaceAttachmentTextRows,
   searchAttachments,
   type BlobStore,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ExtractionQueue } from './extraction-queue.js';
 import { extractPdfText } from './extract-pdf-text.js';

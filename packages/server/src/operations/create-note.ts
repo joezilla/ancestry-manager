@@ -1,5 +1,5 @@
 import { MARKDOWN_SUPPORT } from '../mcp-text-format.js';
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type TransactionContext } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {

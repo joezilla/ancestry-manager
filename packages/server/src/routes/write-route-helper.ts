@@ -4,7 +4,7 @@ import {
   getProcessedRequestRow,
   validateBatchId,
   withTransaction,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { requestFingerprint, stageOperation } from '../operations/execute.js';
@@ -18,7 +18,7 @@ import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
 import { directExecutionProvenance, directWriteProvenance } from '../auth/direct-write-policy.js';
 import { writeModeOf } from '../auth/branch-write-policy.js';
-import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
+import { LOCAL_PRINCIPAL } from '@otlet/core';
 
 export interface WriteRouteOptions {
   /**

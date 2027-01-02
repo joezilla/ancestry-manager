@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { effectiveWorkspace, sha256Hex, type AuthStore, type Principal, type Role } from '@ancestry-manager/core';
+import { effectiveWorkspace, sha256Hex, type AuthStore, type Principal, type Role } from '@otlet/core';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { MCP_HTTP_PATH } from '../transport/streamable-http.js';

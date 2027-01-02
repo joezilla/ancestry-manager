@@ -50,7 +50,7 @@ import {
   AttachmentContentError,
   BlobNotFoundError,
   BlobUnavailableError,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { detectMimeFromStream } from '../routes/upload-attachment-validate.js';
 import { extractPdfText, ExtractError, type PdfExtractResult } from '../attachments/extract-pdf-text.js';
 import { extractAvMetadata, type AVMetadata } from '../attachments/extract-av-metadata.js';

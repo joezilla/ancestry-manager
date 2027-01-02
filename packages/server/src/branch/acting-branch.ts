@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
-import { assertSnapshotName, BranchError, isBranchNameShape, isSnapshotName, MAIN_BRANCH, type BranchContext, type BranchLease, type BranchPool, type IndexDatabase } from '@ancestry-manager/core';
+import { assertSnapshotName, BranchError, isBranchNameShape, isSnapshotName, MAIN_BRANCH, type BranchContext, type BranchLease, type BranchPool, type IndexDatabase } from '@otlet/core';
 
 /**
  * ADR-P6 decision 2: the branch a request works on.
@@ -118,12 +118,23 @@ export function parseBranchName(raw: unknown, opts: { encoded?: boolean } = {}):
   return name;
 }
 
+/** The request header that names the branch (lower case, as Node gives headers). */
+export const BRANCH_HEADER = 'x-otlet-branch';
+/** The header's name before the rename to Otlet, still read for one release (MCP clients may send it). */
+export const PRE_OTLET_BRANCH_HEADER = 'x-rootline-branch';
+
+/** The branch header's value: the current name, else the old one. */
+export function branchHeader(headers: Record<string, unknown> | undefined): unknown {
+  const current = headers?.[BRANCH_HEADER];
+  return current !== undefined && current !== '' ? current : headers?.[PRE_OTLET_BRANCH_HEADER];
+}
+
 /**
- * The branch a request asks for: `X-Rootline-Branch` (percent-encoded), else
- * `?branch=`, else null (main).
+ * The branch a request asks for: `X-Otlet-Branch` (percent-encoded; the old
+ * `X-Rootline-Branch` too), else `?branch=`, else null (main).
  */
 export function requestedBranch(headers: Record<string, unknown>, query: unknown): string | null {
-  const header = headers['x-rootline-branch'];
+  const header = branchHeader(headers);
   if (header !== undefined && header !== '') return parseBranchName(header, { encoded: true });
   return parseBranchName((query as Record<string, unknown> | undefined)?.branch);
 }

@@ -59,14 +59,14 @@ function detectPrefix(entityId: string): PrefixInfo | null {
 export interface EntityLinkProps {
   id: string;
   /**
-   * Visible text: the record's name. Rootline 2.0 (docs/ui/ui-rules.md §3):
+   * Visible text: the record's name. Otlet 2.0 (docs/ui/ui-rules.md §3):
    * when it isn't given, the name is looked up (batched with every other
    * lookup on the page); when the record has none, the link reads "Unknown
    * person" (by ID type), never the bare ID. Lint asks callers to pass it
    * when they already have it.
    */
   displayName?: string | null | undefined;
-  /** Rootline 2.0: put the IdCopy tag icon after the name (where the record is a row's or card's subject). */
+  /** Otlet 2.0: put the IdCopy tag icon after the name (where the record is a row's or card's subject). */
   showId?: boolean;
   /**
    * When true (default), renders a "(event — no detail page)" qualifier next
@@ -101,7 +101,7 @@ export interface EntityLinkProps {
 export function EntityLink({ id, displayName, showQualifier = true, anchor, tone = 'link', showId = false }: EntityLinkProps) {
   const info = detectPrefix(id);
   // `||` so an empty display_name counts as unknown.
-  // Rootline 2.0: unknown reads "Unknown person" (etc.), the ID stays in the
+  // Otlet 2.0: unknown reads "Unknown person" (etc.), the ID stays in the
   // tooltip and behind IdCopy (docs/ui/ui-rules.md §3.3).
   const looked = useEntityName(id, !displayName);
   const visible = displayName || looked.name || (looked.loading ? '…' : unknownLabel(id));

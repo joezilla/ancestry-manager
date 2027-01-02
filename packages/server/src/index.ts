@@ -1,8 +1,8 @@
-// @ancestry-manager/server
+// @otlet/server
 //
 // Entry point. Bootstraps the Fastify HTTP server (localhost-only per FR65 +
 // NFR16) and the co-resident Anthropic MCP server. Both share the
-// @ancestry-manager/core data-access library by direct import.
+// @otlet/core data-access library by direct import.
 //
 // Wires (adds Streamable HTTP at /mcp, see transport/http-exposure.ts):
 //   - Fastify app (plugins: request-id, logging, error-handler)
@@ -21,7 +21,7 @@ import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
 import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type HttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
-import { readConfigToml, registerRedactionRoot } from '@ancestry-manager/core';
+import { readConfigToml, registerRedactionRoot } from '@otlet/core';
 import { crashLine } from './log-redaction.js';
 import { assertServerModeAuth, resolveServerMode } from './server-mode.js';
 import { runShutdownHooks } from './shutdown-hooks.js';
@@ -34,7 +34,7 @@ import { startAuth, type AuthStartup } from './auth/startup.js';
  * exists only on macOS and Windows; the untracked cache works everywhere.
  * Default: OFF — measured in the 25.3 report: with both settings on,
  * `staging.flush` p50 was unchanged and `git commit` only ~8 % faster
- * (below the 20 % bar). ANCESTRY_GIT_FSMONITOR=1 turns both on.
+ * (below the 20 % bar). OTLET_GIT_FSMONITOR=1 turns both on.
  */
 export function resolveGitPerformance(
   env: string | undefined,
@@ -48,7 +48,7 @@ const DEFAULT_GIT_PERFORMANCE = false;
 
 /** git >= 2.36 with the built-in fsmonitor daemon available. */
 export async function fsmonitorUsable(cwd: string): Promise<boolean> {
-  const { git } = await import('@ancestry-manager/core');
+  const { git } = await import('@otlet/core');
   try {
     const m = /git version (\d+)\.(\d+)/.exec(await git(cwd, ['version']));
     if (!m || Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 36)) return false;
@@ -60,7 +60,7 @@ export async function fsmonitorUsable(cwd: string): Promise<boolean> {
 }
 
 // Re-export the public surface so downstream packages (and tests) can import
-// from `@ancestry-manager/server` without deep paths.
+// from `@otlet/server` without deep paths.
 export { buildApp } from './app.js';
 export { buildServerContext } from './context.js';
 export { buildMcpServer } from './mcp.js';
@@ -76,15 +76,15 @@ async function main(): Promise<void> {
   ctx.serverMode = serverMode.enabled;
   ctx.shutdownHooks ??= [];
   // Git speed settings, per command (the data repo's config is
-  // never changed). ANCESTRY_GIT_FSMONITOR=1|0 overrides the default.
-  const gitPerf = resolveGitPerformance(process.env.ANCESTRY_GIT_FSMONITOR, process.platform);
+  // never changed). OTLET_GIT_FSMONITOR=1|0 overrides the default.
+  const gitPerf = resolveGitPerformance(process.env.OTLET_GIT_FSMONITOR, process.platform);
   if (gitPerf.fsmonitor && !(await fsmonitorUsable(ctx.dataRepoRoot))) {
     // On git < 2.36 `core.fsmonitor=true` would run `true` as a
     // hook that reports "nothing changed" — never enable it there.
     ctx.logger.warn({}, 'git fsmonitor requested but unavailable (needs git >= 2.36 with the built-in daemon); leaving it off');
     gitPerf.fsmonitor = false;
   }
-  const { configureGitPerformance } = await import('@ancestry-manager/core');
+  const { configureGitPerformance } = await import('@otlet/core');
   configureGitPerformance(gitPerf);
   if (gitPerf.fsmonitor) {
     // Stop the daemon on every exit path, not only SIGINT/SIGTERM.
@@ -110,13 +110,13 @@ async function main(): Promise<void> {
   let authStartup: AuthStartup | null = null;
   try {
     exposure = resolveHttpExposure(process.env);
-    // ANCESTRY_AUTH / [auth] (auth/mode.ts).
+    // OTLET_AUTH / [auth] (auth/mode.ts).
     const tomlText = await readConfigToml(process.env);
     authMode = resolveAuthMode(serverMode.authEnv, tomlText);
     // The guarantee holds whatever the strings were.
     assertServerModeAuth(serverMode, authMode);
     assertNoSharedMcpTokenInAuthMode(authMode, process.env);
-    // Settings screen (stored in .ancestry-manager-state/, never committed).
+    // Settings screen (stored in .otlet-state/, never committed).
     mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
     // In auth mode the app itself is gated by login, so a network bind no
     // longer needs an MCP token (/mcp keeps its own token check).
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
       if (exposure.networkExposed && !authMode.publicOrigin?.startsWith('https:')) {
         ctx.logger.warn(
           { host: exposure.host },
-          'auth mode on a network bind without https: passwords and session cookies cross the network unencrypted; put a TLS proxy in front (ANCESTRY_TRUST_PROXY, ANCESTRY_PUBLIC_ORIGIN)',
+          'auth mode on a network bind without https: passwords and session cookies cross the network unencrypted; put a TLS proxy in front (OTLET_TRUST_PROXY, OTLET_PUBLIC_ORIGIN)',
         );
       }
     }
@@ -164,11 +164,11 @@ async function main(): Promise<void> {
     }
     // SQLite on Unraid's user share (/mnt/user, FUSE) risks corruption: say so loudly.
     const { fuseFolders, readMounts } = await import('./server-setup/mount-check.js');
-    const { stateDir } = await import('@ancestry-manager/core');
+    const { stateDir } = await import('@otlet/core');
     for (const f of fuseFolders(await readMounts(), { state: stateDir(ctx.dataRepoRoot), data: ctx.dataRepoRoot })) {
       ctx.logger.warn(
         { folder: f.label, path: f.path, fs: f.fsType },
-        `the ${f.label} folder is on a FUSE user share (${f.fsType}); on Unraid use a pool path such as /mnt/cache/appdata/ancestry-manager/${f.label} instead of /mnt/user/... (SQLite and git need it)`,
+        `the ${f.label} folder is on a FUSE user share (${f.fsType}); on Unraid use a pool path such as /mnt/cache/appdata/otlet/${f.label} instead of /mnt/user/... (SQLite and git need it)`,
       );
     }
     const snapshot = await runtime.reloadSettings();
@@ -179,7 +179,7 @@ async function main(): Promise<void> {
     } else {
       if (!snapshot.app.setup_completed_at) {
         // A checkout set up by hand (or a setup that stopped after the repo step): record it, best effort.
-        const { configDir, writeAppSettings } = await import('@ancestry-manager/core');
+        const { configDir, writeAppSettings } = await import('@otlet/core');
         await writeAppSettings(configDir(process.env), { setup_completed_at: new Date().toISOString() }).catch(() => undefined);
       }
       await runtime.prepareServerSync(ctx, snapshot);
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
     // Local mode: if the data repo's HEAD moved while the app was
     // stopped (another branch checked out by hand), bring the index in line.
     try {
-      const { catchUpLocalIndex } = await import('@ancestry-manager/core');
+      const { catchUpLocalIndex } = await import('@otlet/core');
       const caught = await catchUpLocalIndex(ctx.dataRepoRoot, ctx.index);
       if (caught.action === 'refreshed') ctx.logger.info({ paths: caught.paths }, 'index: caught up with the checked-out branch');
     } catch (err) {
@@ -303,7 +303,7 @@ async function main(): Promise<void> {
       }
       // Nothing new can arrive now — wait for queued writes
       // (e.g. background extraction) to finish before closing the index.
-      const { whenRepoIdle } = await import('@ancestry-manager/core');
+      const { whenRepoIdle } = await import('@otlet/core');
       // Every open checkout, asked again after each wait: a flush or a job may have opened another.
       const openRoots = () => [ctx.main?.root ?? ctx.dataRepoRoot, ...(ctx.branches?.openNames() ?? []).map((n) => ctx.branches!.get(n)?.root).filter((r): r is string => !!r)];
       const allIdle = async (): Promise<void> => {
@@ -328,7 +328,7 @@ async function main(): Promise<void> {
       await runShutdownHooks(ctx.shutdownHooks ?? [], ctx.logger, { queueIdle });
       if (gitPerf.fsmonitor) {
         // Don't leave the built-in fsmonitor daemon running against the repo.
-        const { git } = await import('@ancestry-manager/core');
+        const { git } = await import('@otlet/core');
         await within(git(ctx.dataRepoRoot, ['fsmonitor--daemon', 'stop']).catch(() => ''), 5_000);
       }
       // Branch indexes close first (worktrees stay for the next start).
@@ -353,7 +353,7 @@ async function main(): Promise<void> {
 // Boot only when executed directly (not when imported by tests).
 if (import.meta.url === `file://${process.argv[1]}`) {
   // Before settings load, the data repo from the environment is redacted already.
-  registerRedactionRoot(process.env.ANCESTRY_DATA_REPO_ROOT);
+  registerRedactionRoot(process.env.OTLET_DATA_REPO_ROOT);
   // A crash (an uncaught throw, an unhandled rejection) prints the redacted error,
   // not Node's raw stack with paths, ids and git stderr; the exit code stays 1.
   process.on('uncaughtException', (err) => {
@@ -376,7 +376,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 /** `git commit --trailer` (Via-Token) needs git 2.32+. */
 async function warnIfGitTooOldForTrailers(cwd: string, logger: { warn(o: Record<string, unknown>, m?: string): void }): Promise<void> {
   try {
-    const { git } = await import('@ancestry-manager/core');
+    const { git } = await import('@otlet/core');
     const m = /git version (\d+)\.(\d+)/.exec(await git(cwd, ['version']));
     if (m && (Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 32))) {
       logger.warn({ git: `${m[1]}.${m[2]}` }, 'auth mode: git 2.32 or newer is needed for commits made with personal tokens (Via-Token trailer); upgrade git');

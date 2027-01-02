@@ -1,61 +1,65 @@
-# Story 28.4 — ancestry-manager on a home server (ADR-P5, server-deployment-spec §9).
+# Story 28.4 — Otlet on a home server (ADR-P5, server-deployment-spec §9).
 #
-#   ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager docker compose -f docker/docker-compose.yml up -d --build
+#   OTLET_APPDATA=/mnt/cache/appdata/otlet docker compose -f docker/docker-compose.yml up -d --build
 #
-# Everything the app keeps lives in three host folders under ANCESTRY_APPDATA
+# Everything the app keeps lives in three host folders under OTLET_APPDATA
 # (config, state, data), owned by PUID:PGID (Unraid: 99:100). The image holds
 # only code, so the container can be deleted and recreated at any time.
 # All settings live in one env file: the .env next to this file, or the stack's
 # ENV file in Unraid Compose Manager (template: docker/stack.env.example). The
 # first-run setup in the browser covers anything left unset.
-name: ancestry-manager
+# An env file from before the rename to Otlet (ANCESTRY_* names) still works for
+# one release: each setting falls back to its old name, except OTLET_APPDATA,
+# which compose itself needs and asks for by name. Moving an existing stack
+# from the old project and container name: docs/operating/moving-to-otlet.md.
+name: otlet
 services:
-  ancestry-manager:
+  otlet:
     build:
       context: ..
       dockerfile: docker/Dockerfile
       args:
         APP_VERSION: "${APP_VERSION:-local}"
     # Builds locally by default. To run the published image instead, set
-    # ANCESTRY_IMAGE=ghcr.io/joezilla/ancestry-manager:latest and use `up -d --pull always --no-build`.
-    image: "${ANCESTRY_IMAGE:-ancestry-manager:${APP_VERSION:-local}}"
-    container_name: ancestry-manager
+    # OTLET_IMAGE=ghcr.io/joezilla/otlet:latest and use `up -d --pull always --no-build`.
+    image: "${OTLET_IMAGE:-${ANCESTRY_IMAGE:-otlet:${APP_VERSION:-local}}}"
+    container_name: otlet
     user: "${PUID:-99}:${PGID:-100}"
     restart: unless-stopped
     # The server drains on SIGTERM: up to 30 s HTTP, 5 s MCP, 30 s write queue, 12 s uploads,
     # 10 s shutdown hooks (final push). 120 s leaves room for all of it.
     stop_grace_period: 120s
     ports:
-      - "${ANCESTRY_PORT:-3000}:3000"
+      - "${OTLET_PORT:-${ANCESTRY_PORT:-3000}}:3000"
     # App settings are passed through from the env file. An empty value counts as
     # unset, so anything you leave out falls back to the browser setup or the default.
     environment:
       TZ: "${TZ:-UTC}"
-      ANCESTRY_PUSH_INTERVAL_MINUTES: "${ANCESTRY_PUSH_INTERVAL_MINUTES:-}"
-      ANCESTRY_GIT_NAME: "${ANCESTRY_GIT_NAME:-}"
-      ANCESTRY_GIT_EMAIL: "${ANCESTRY_GIT_EMAIL:-}"
-      ANCESTRY_BLOB_DRIVER: "${ANCESTRY_BLOB_DRIVER:-}"
-      ANCESTRY_BLOB_DIR: "${ANCESTRY_BLOB_DIR:-}"
-      ANCESTRY_S3_ENDPOINT: "${ANCESTRY_S3_ENDPOINT:-}"
-      ANCESTRY_S3_BUCKET: "${ANCESTRY_S3_BUCKET:-}"
-      ANCESTRY_S3_REGION: "${ANCESTRY_S3_REGION:-}"
-      ANCESTRY_S3_ACCESS_KEY_ID: "${ANCESTRY_S3_ACCESS_KEY_ID:-}"
-      ANCESTRY_S3_SECRET_ACCESS_KEY: "${ANCESTRY_S3_SECRET_ACCESS_KEY:-}"
-      ANCESTRY_BLOB_CACHE_DIR: "${ANCESTRY_BLOB_CACHE_DIR:-}"
-      ANCESTRY_BLOB_CACHE_MAX_BYTES: "${ANCESTRY_BLOB_CACHE_MAX_BYTES:-}"
-      ANCESTRY_BLOB_REDIRECT: "${ANCESTRY_BLOB_REDIRECT:-}"
-      ANCESTRY_SIGNED_URL_SECONDS: "${ANCESTRY_SIGNED_URL_SECONDS:-}"
-      ANCESTRY_SIGNED_URL_MEDIA_SECONDS: "${ANCESTRY_SIGNED_URL_MEDIA_SECONDS:-}"
-      ANCESTRY_SESSION_IDLE_DAYS: "${ANCESTRY_SESSION_IDLE_DAYS:-}"
-      ANCESTRY_SESSION_MAX_DAYS: "${ANCESTRY_SESSION_MAX_DAYS:-}"
-      ANCESTRY_PUBLIC_ORIGIN: "${ANCESTRY_PUBLIC_ORIGIN:-}"
-      ANCESTRY_TRUST_PROXY: "${ANCESTRY_TRUST_PROXY:-}"
-      ANCESTRY_WRITE_LOCK_TIMEOUT_MS: "${ANCESTRY_WRITE_LOCK_TIMEOUT_MS:-}"
-      ANCESTRY_TX_WRITE_CONCURRENCY: "${ANCESTRY_TX_WRITE_CONCURRENCY:-}"
-      ANCESTRY_BATCH_CHUNK_SIZE: "${ANCESTRY_BATCH_CHUNK_SIZE:-}"
+      OTLET_PUSH_INTERVAL_MINUTES: "${OTLET_PUSH_INTERVAL_MINUTES:-${ANCESTRY_PUSH_INTERVAL_MINUTES:-}}"
+      OTLET_GIT_NAME: "${OTLET_GIT_NAME:-${ANCESTRY_GIT_NAME:-}}"
+      OTLET_GIT_EMAIL: "${OTLET_GIT_EMAIL:-${ANCESTRY_GIT_EMAIL:-}}"
+      OTLET_BLOB_DRIVER: "${OTLET_BLOB_DRIVER:-${ANCESTRY_BLOB_DRIVER:-}}"
+      OTLET_BLOB_DIR: "${OTLET_BLOB_DIR:-${ANCESTRY_BLOB_DIR:-}}"
+      OTLET_S3_ENDPOINT: "${OTLET_S3_ENDPOINT:-${ANCESTRY_S3_ENDPOINT:-}}"
+      OTLET_S3_BUCKET: "${OTLET_S3_BUCKET:-${ANCESTRY_S3_BUCKET:-}}"
+      OTLET_S3_REGION: "${OTLET_S3_REGION:-${ANCESTRY_S3_REGION:-}}"
+      OTLET_S3_ACCESS_KEY_ID: "${OTLET_S3_ACCESS_KEY_ID:-${ANCESTRY_S3_ACCESS_KEY_ID:-}}"
+      OTLET_S3_SECRET_ACCESS_KEY: "${OTLET_S3_SECRET_ACCESS_KEY:-${ANCESTRY_S3_SECRET_ACCESS_KEY:-}}"
+      OTLET_BLOB_CACHE_DIR: "${OTLET_BLOB_CACHE_DIR:-${ANCESTRY_BLOB_CACHE_DIR:-}}"
+      OTLET_BLOB_CACHE_MAX_BYTES: "${OTLET_BLOB_CACHE_MAX_BYTES:-${ANCESTRY_BLOB_CACHE_MAX_BYTES:-}}"
+      OTLET_BLOB_REDIRECT: "${OTLET_BLOB_REDIRECT:-${ANCESTRY_BLOB_REDIRECT:-}}"
+      OTLET_SIGNED_URL_SECONDS: "${OTLET_SIGNED_URL_SECONDS:-${ANCESTRY_SIGNED_URL_SECONDS:-}}"
+      OTLET_SIGNED_URL_MEDIA_SECONDS: "${OTLET_SIGNED_URL_MEDIA_SECONDS:-${ANCESTRY_SIGNED_URL_MEDIA_SECONDS:-}}"
+      OTLET_SESSION_IDLE_DAYS: "${OTLET_SESSION_IDLE_DAYS:-${ANCESTRY_SESSION_IDLE_DAYS:-}}"
+      OTLET_SESSION_MAX_DAYS: "${OTLET_SESSION_MAX_DAYS:-${ANCESTRY_SESSION_MAX_DAYS:-}}"
+      OTLET_PUBLIC_ORIGIN: "${OTLET_PUBLIC_ORIGIN:-${ANCESTRY_PUBLIC_ORIGIN:-}}"
+      OTLET_TRUST_PROXY: "${OTLET_TRUST_PROXY:-${ANCESTRY_TRUST_PROXY:-}}"
+      OTLET_WRITE_LOCK_TIMEOUT_MS: "${OTLET_WRITE_LOCK_TIMEOUT_MS:-${ANCESTRY_WRITE_LOCK_TIMEOUT_MS:-}}"
+      OTLET_TX_WRITE_CONCURRENCY: "${OTLET_TX_WRITE_CONCURRENCY:-${ANCESTRY_TX_WRITE_CONCURRENCY:-}}"
+      OTLET_BATCH_CHUNK_SIZE: "${OTLET_BATCH_CHUNK_SIZE:-${ANCESTRY_BATCH_CHUNK_SIZE:-}}"
       LOG_LEVEL: "${LOG_LEVEL:-}"
     volumes:
-      - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA to the host folder that holds config, state and data}/config:/config"
-      - "${ANCESTRY_APPDATA}/state:/state"
-      - "${ANCESTRY_APPDATA}/data:/data"
+      - "${OTLET_APPDATA:?set OTLET_APPDATA (before the rename: ANCESTRY_APPDATA) to the host folder that holds config, state and data}/config:/config"
+      - "${OTLET_APPDATA}/state:/state"
+      - "${OTLET_APPDATA}/data:/data"
     mem_limit: 2g

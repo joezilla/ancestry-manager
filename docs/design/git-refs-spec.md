@@ -61,7 +61,7 @@ Rules:
   - A snapshot context is closed first when space is needed.
 - **Write lock:** `withRepoWriteLock(root, …)` keyed by the worktree root, as now. A merge takes main's lock, then the branch's lock (fixed order). `update_branch_from_main` takes the branch's lock only, and reads main through git objects.
 - **Read-only contexts (snapshots):** every write answers `409 read_only_ref`.
-- **Server resolver:** the request's branch comes from `X-Rootline-Branch` or `?branch=` (HTTP, `requestedBranch`) or the `branch` argument (MCP). Omitted or empty means main.
+- **Server resolver:** the request's branch comes from `X-Otlet-Branch` or `?branch=` (HTTP, `requestedBranch`) or the `branch` argument (MCP). Omitted or empty means main.
   - **Errors:** an unknown ref answers `404 branch_not_found`; a name that fails the rules answers `400 invalid_branch`.
   - **Permissions:** §6 (decided by `server/src/auth/branch-write-policy.ts`).
   - **As built (29.4):** there is no `resolveBranchContext`. The app.ts wrapper (and the MCP dispatcher) acquire the branch from the pool (`acquireBranch`) and run the handler inside it with AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `actingBranch`, `actingBranchOf`). `ctx.dataRepoRoot` and `ctx.index` are accessors (`installBranchAccessors`) that return the **acting** branch's worktree and index, so handlers keep using them and act on the request's branch.
@@ -143,7 +143,7 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
 | `DELETE /api/snapshots/:slug` | — | `settings` (owner) | web only (no deletes over MCP) |
 | `GET /api/branches/discarded?kind=&limit=&tag=` (29.8) | `kind?` (`ai`, `hypo`, `work`, `plain`), `limit?` (1–200, default 50), `tag?` (one `discarded/…` tag; review 29.8) | `read` | HTTP only: discarded tips (`discarded/…` tags), newest first, with branch, title, kind, reasoning, who and when, and `promoted_before` (review 29.8) |
 
-- **Branch selection:** every existing route accepts `X-Rootline-Branch`, and every existing MCP tool gains an optional `branch` string.
+- **Branch selection:** every existing route accepts `X-Otlet-Branch`, and every existing MCP tool gains an optional `branch` string.
 - **31.2's routes:** `POST /api/branches/switch` is removed. `POST /api/branches/reset` becomes `discard`.
 | `POST /api/branches/workspace` (29.9) | — | `write` | HTTP only, people only (a token, or an agent over a session with `x-ai-*` headers, gets 403): opens the caller's workspace `work/<username>/main` if it is missing (201 `opened`, 200 `exists`); 404 `no_workspace` when the owner hasn't turned one on |
 
@@ -159,7 +159,7 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
   - **Tagger:** the acting user's identity (27.3).
   - An existing slug answers `409 snapshot_exists`.
 - **Listing:** `git for-each-ref refs/tags/snap/ --format=…` with `taggerdate`, subject and commit.
-- **Viewing:** `X-Rootline-Branch: snap/<slug>` (or the MCP `branch`) opens a read-only context (§3).
+- **Viewing:** `X-Otlet-Branch: snap/<slug>` (or the MCP `branch`) opens a read-only context (§3).
 - **Comparing:** `diff_entity { id, from: snap/<slug>, to: main }`.
 
 **As built (29.2):**
@@ -415,11 +415,11 @@ type EntityChange = {
 
 ## 12. Migration from 31.2 (29.4)
 
-*Built in Story 29.4 (2026-12-31). Deviations, on purpose: discard is `POST /api/branches/discard {name, reasoning}` (branch names contain slashes); `stateDir()` maps an open worktree to main's state folder (so app state can never land in a worktree); routes about the app or repo as a whole (auth, settings, sync, blobs, health, branches, the live stream) always run on main; the MCP HTTP endpoint takes the branch from the `branch` argument only; blob clean-up refuses while other branches exist (until 29.10) and always keeps files used by `discarded/*` and `merged/*` tag tips. Review of 29.4: at the limit the pool closes the least recently used context that no request holds and no batch pins (requests hold a lease), rather than only contexts idle for `branch_idle_minutes`, so a busy owner gets a 503 only when every slot is in use; a new branch index is recorded at main's HEAD, not main's `index-head` (the app updates main's index on every write without moving `index-head`, so HEAD is what the copy matches); the pool limits are read from `ANCESTRY_MAX_OPEN_BRANCHES` / `ANCESTRY_BRANCH_IDLE_MINUTES` or the toml, not from the app-written settings file; the switcher is hidden while main is the only branch.*
+*Built in Story 29.4 (2026-12-31). Deviations, on purpose: discard is `POST /api/branches/discard {name, reasoning}` (branch names contain slashes); `stateDir()` maps an open worktree to main's state folder (so app state can never land in a worktree); routes about the app or repo as a whole (auth, settings, sync, blobs, health, branches, the live stream) always run on main; the MCP HTTP endpoint takes the branch from the `branch` argument only; blob clean-up refuses while other branches exist (until 29.10) and always keeps files used by `discarded/*` and `merged/*` tag tips. Review of 29.4: at the limit the pool closes the least recently used context that no request holds and no batch pins (requests hold a lease), rather than only contexts idle for `branch_idle_minutes`, so a busy owner gets a 503 only when every slot is in use; a new branch index is recorded at main's HEAD, not main's `index-head` (the app updates main's index on every write without moving `index-head`, so HEAD is what the copy matches); the pool limits are read from `OTLET_MAX_OPEN_BRANCHES` / `OTLET_BRANCH_IDLE_MINUTES` or the toml, not from the app-written settings file; the switcher is hidden while main is the only branch.*
 
 | Today | After 29.4 |
 |---|---|
-| Switcher moves HEAD (local mode only) | Switcher sets the viewed branch (`branch` URL state and `X-Rootline-Branch`); server mode too |
+| Switcher moves HEAD (local mode only) | Switcher sets the viewed branch (`branch` URL state and `X-Otlet-Branch`); server mode too |
 | Switch refused with uncommitted changes or an open batch | No guard; each branch has its own worktree |
 | `POST /api/branches/switch` | removed |
 | `POST /api/branches/reset` (reset to main) | `POST /api/branches/:name/discard` (tag the tip, delete the branch); "start over from main" = discard + open |

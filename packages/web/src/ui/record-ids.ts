@@ -3,8 +3,8 @@
  *
  * These regex literals MUST stay in sync with the canonical prefixes in
  * `packages/core/src/ids/index.ts:ID_PREFIXES`. The web package cannot
- * import `@ancestry-manager/core` per architecture (see deferred-work D2 +
- * deferred-from-7.4-R1 D5 on the planned `@ancestry-manager/ids-browser`
+ * import `@otlet/core` per architecture (see deferred-work D2 +
+ * deferred-from-7.4-R1 D5 on the planned `@otlet/ids-browser`
  * sub-export), so the canonical mirror lives here as the single web-side
  * source of truth.
  *

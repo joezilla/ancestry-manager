@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     globals: false,
     environment: 'node',
-    // Story 35.15: no inherited ANCESTRY_* or GIT_DIR-style variables.
+    // Story 35.15: no inherited OTLET_* or GIT_DIR-style variables.
     setupFiles: ['../../test-support/clean-env.ts'],
     include: ['src/**/*.test.ts'],
     coverage: {

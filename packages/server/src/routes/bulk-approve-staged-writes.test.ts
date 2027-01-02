@@ -11,12 +11,12 @@ import {
   gitInit,
   initializeDataRepo,
   newRequestId,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
-import type { BulkApproveResult } from '@ancestry-manager/core';
+import type { BulkApproveResult } from '@otlet/core';
 
 const TEST_IDENTITY = { name: 'Test User', email: 'test@example.com' };
 const AGENT_HEADERS = {

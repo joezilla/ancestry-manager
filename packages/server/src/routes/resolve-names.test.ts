@@ -5,7 +5,7 @@ import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { idsIn } from '../names.js';
 
-/** Rootline 2.0, Story 32.4 — names instead of bare IDs (docs/ui/ui-rules.md §3.5). */
+/** Otlet 2.0, Story 32.4 — names instead of bare IDs (docs/ui/ui-rules.md §3.5). */
 type Body = Record<string, unknown>;
 
 describe('names for record IDs', () => {

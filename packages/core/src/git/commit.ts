@@ -127,7 +127,7 @@ function pathspecInput(paths: readonly string[]): { input?: string } {
  *
  * The author/committer identity defaults to environment-configured git
  * settings unless overridden via `identity`. Production callers may pass a
- * deterministic identity (e.g., from .ancestry-manager.toml) so commits are
+ * deterministic identity (e.g., from .otlet.toml) so commits are
  * attributable to the user's git config rather than the host's.
  */
 export async function gitCommit(

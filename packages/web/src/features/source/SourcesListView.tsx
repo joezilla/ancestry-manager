@@ -128,7 +128,7 @@ function SourceRow({ row }: SourceRowProps) {
   const tags = row.tags;
   return (
     <TableRow hover>
-      {/* Rootline 2.0 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
+      {/* Otlet 2.0 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Chip
           label={row.source_type ?? 'source'}

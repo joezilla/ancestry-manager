@@ -1,6 +1,8 @@
-# Running ancestry-manager natively
+# Running Otlet natively
 
 Notes for operators running the server + SPA directly on a workstation (not via the Path B kit). For the v0.1 acceptance flow see [v0.1-acceptance-template.md](./v0.1-acceptance-template.md).
+
+> **Set up before the rename?** Containers, env files and folders from before keep working. See [moving to Otlet](moving-to-otlet.md).
 
 ## Quick start
 
@@ -13,7 +15,7 @@ pnpm build
 
 ### Configure
 
-Settings come from environment variables, or from `.ancestry-manager.toml` in the app folder. The environment wins. Keep secrets in a gitignored `.env` file in the app folder, and load it into your shell before running anything:
+Settings come from environment variables, or from `.otlet.toml` in the app folder. The environment wins. Keep secrets in a gitignored `.env` file in the app folder, and load it into your shell before running anything:
 
 ```sh
 set -a; . ./.env; set +a
@@ -21,18 +23,18 @@ set -a; . ./.env; set +a
 
 | Setting | Meaning |
 |---|---|
-| `ANCESTRY_DATA_REPO_ROOT` | the data repo folder (or `data_repo_root = "…"` in the toml). Use a full path: a `~` inside the toml, or in quotes, is not expanded |
-| `ANCESTRY_BLOB_DRIVER` | `s3` or `local`; unset means no blob store |
-| `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`, `ANCESTRY_S3_REGION` | the S3/R2 bucket (region `auto` for R2) |
-| `ANCESTRY_BLOB_DIR` | the folder for the `local` driver (absolute path, outside the data repo) |
-| `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES` | local cache of R2 files (default cap 10 GiB) |
-| `ANCESTRY_BLOB_REDIRECT`, `ANCESTRY_SIGNED_URL_SECONDS`, `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
+| `OTLET_DATA_REPO_ROOT` | the data repo folder (or `data_repo_root = "…"` in the toml). Use a full path: a `~` inside the toml, or in quotes, is not expanded |
+| `OTLET_BLOB_DRIVER` | `s3` or `local`; unset means no blob store |
+| `OTLET_S3_ENDPOINT`, `OTLET_S3_BUCKET`, `OTLET_S3_ACCESS_KEY_ID`, `OTLET_S3_SECRET_ACCESS_KEY`, `OTLET_S3_REGION` | the S3/R2 bucket (region `auto` for R2) |
+| `OTLET_BLOB_DIR` | the folder for the `local` driver (absolute path, outside the data repo) |
+| `OTLET_BLOB_CACHE_DIR`, `OTLET_BLOB_CACHE_MAX_BYTES` | local cache of R2 files (default cap 10 GiB) |
+| `OTLET_BLOB_REDIRECT`, `OTLET_SIGNED_URL_SECONDS`, `OTLET_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
 | `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
 | `MCP_ALLOWED_HOSTS` | other names this machine answers to on this machine, comma-separated (e.g. `mybox.local`). In local mode the server refuses any request not addressed to `localhost`, `127.0.0.1`, `[::1]`, another loopback address or one of these names; any request sent from another site, another port's page or a frame on another site; and any request that came through a proxy or tunnel (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`; `/mcp` excepted). Story 35.1: DNS rebinding, cross-site uploads, clickjacking. Open the app at `http://localhost:3000`; the local-mode web app is not reachable from other devices, and listing a proxy or tunnel name here does not change that (use auth mode for that) |
 | `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the shared token for `/mcp` in local mode (in auth mode `/mcp` takes personal tokens, and `MCP_HTTP_TOKEN` is refused) |
-| `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). In auth mode the web app shows login, first-owner setup, account, users and personal-token screens |
-| `ANCESTRY_TRUST_PROXY`, `ANCESTRY_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
-| `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
+| `OTLET_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). In auth mode the web app shows login, first-owner setup, account, users and personal-token screens |
+| `OTLET_TRUST_PROXY`, `OTLET_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
+| `OTLET_SESSION_IDLE_DAYS`, `OTLET_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
 | `LOG_LEVEL` | server log level (logs go to stderr) |
 
 Setting up R2, CORS for the PDF viewer, and every blob-store setting: [blob-store.md](blob-store.md).
@@ -44,7 +46,7 @@ pnpm dev        # server with auto-reload + web app rebuilt on change; open http
 pnpm start      # the built server (after pnpm build)
 ```
 
-Only one server may run per data repo (it holds `.ancestry-manager-state/server.lock`). A fresh `git clone` of a data repo needs `pnpm index:rebuild --repo <data repo>` once before the first start (`backup:import` builds it for you).
+Only one server may run per data repo (it holds `.otlet-state/server.lock`). A fresh `git clone` of a data repo needs `pnpm index:rebuild --repo <data repo>` once before the first start (`backup:import` builds it for you).
 
 ### Connect an AI peer (MCP)
 
@@ -90,18 +92,18 @@ By default the MCP server speaks stdio. Set `MCP_TRANSPORT=streamable-http` (or 
 
 | What | Where | Notes |
 |---|---|---|
-| Server | `pnpm --filter @ancestry-manager/server dev` | Defaults to `:3000` |
-| Web SPA | `pnpm --filter @ancestry-manager/web dev` | Vite dev server, defaults to `:5173`, proxies `/api/*` to the server |
-| Data repo | `ANCESTRY_DATA_REPO_ROOT` env var OR `.ancestry-manager.toml` `data_repo_root = "..."` | Must be a directory; will be initialized as a git repo on first run |
-| Index DB | `<data_repo_root>/.ancestry-manager-state/index.db` | Gitignored; rebuildable from canonical markdown |
-| Server lock | `<data_repo_root>/.ancestry-manager-state/server.lock` | PID lockfile prevents two servers writing to the same repo |
+| Server | `pnpm --filter @otlet/server dev` | Defaults to `:3000` |
+| Web SPA | `pnpm --filter @otlet/web dev` | Vite dev server, defaults to `:5173`, proxies `/api/*` to the server |
+| Data repo | `OTLET_DATA_REPO_ROOT` env var OR `.otlet.toml` `data_repo_root = "..."` | Must be a directory; will be initialized as a git repo on first run |
+| Index DB | `<data_repo_root>/.otlet-state/index.db` | Gitignored; rebuildable from canonical markdown |
+| Server lock | `<data_repo_root>/.otlet-state/server.lock` | PID lockfile prevents two servers writing to the same repo |
 | Pino logs | stderr (fd 2) | Stdout is reserved for MCP JSON-RPC frames; never write logs there. Logs are redacted (Story 35.6): record ids are shown as the type and a short hash (`P-#3f9a1c2b`), paths in the data repo as `<data-repo>/people/…` (the state folder as `<state>/…`), requests by route (`/api/people/:id`) without the URL or query string; git errors without their command line; passwords, tokens and URL credentials are removed. Names can't be recognised in free text: an error message that quotes a name can still reach the log, so read a log before you share it. A 500 answer names its request id: look for that `request_id` in the log |
-| Settings file | `.ancestry-manager.toml` in the start folder, or in `ANCESTRY_CONFIG_DIR` | Hand-edited; the app never rewrites it. The app's own settings (written by the server setup, Story 28.6) go to `server-settings.json` and `secrets.json` in the same folder |
-| State folder | `<data_repo_root>/.ancestry-manager-state/`, or `ANCESTRY_STATE_DIR` | Index, auth database, MCP settings, blob cache and upload queue. Setting the variable moves all of it out of the checkout (it must be absolute, and not inside the repo except under its ignored state folder) |
+| Settings file | `.otlet.toml` in the start folder, or in `OTLET_CONFIG_DIR` | Hand-edited; the app never rewrites it. The app's own settings (written by the server setup, Story 28.6) go to `server-settings.json` and `secrets.json` in the same folder |
+| State folder | `<data_repo_root>/.otlet-state/`, or `OTLET_STATE_DIR` | Index, auth database, MCP settings, blob cache and upload queue. Setting the variable moves all of it out of the checkout (it must be absolute, and not inside the repo except under its ignored state folder) |
 
 ### Settings: which source wins
 
-Environment variable, then `.ancestry-manager.toml`, then the app-written `server-settings.json` / `secrets.json`, then the default. An empty environment variable counts as unset. The full table is in `docs/design/server-deployment-spec.md` §3. New in v1.5 (ADR-P5): `ANCESTRY_CONFIG_DIR`, `ANCESTRY_STATE_DIR`, `ANCESTRY_GIT_NAME`, `ANCESTRY_GIT_EMAIL` (override `git_identity_name` / `git_identity_email`), `ANCESTRY_PUSH_INTERVAL_MINUTES` (server mode).
+Environment variable, then `.otlet.toml`, then the app-written `server-settings.json` / `secrets.json`, then the default. An empty environment variable counts as unset. The full table is in `docs/design/server-deployment-spec.md` §3. New in v1.5 (ADR-P5): `OTLET_CONFIG_DIR`, `OTLET_STATE_DIR`, `OTLET_GIT_NAME`, `OTLET_GIT_EMAIL` (override `git_identity_name` / `git_identity_email`), `OTLET_PUSH_INTERVAL_MINUTES` (server mode).
 
 ### Moving the state folder
 
@@ -109,11 +111,11 @@ To move the state out of the data repo (for example before running the app in Do
 
 ```bash
 # Stop the server first.
-pnpm state:move --to /absolute/path/to/state        # [--repo <path>]; prints: export ANCESTRY_STATE_DIR="…"
-export ANCESTRY_STATE_DIR=/absolute/path/to/state   # set it wherever you start the server
+pnpm state:move --to /absolute/path/to/state        # [--repo <path>]; prints: export OTLET_STATE_DIR="…"
+export OTLET_STATE_DIR=/absolute/path/to/state   # set it wherever you start the server
 ```
 
-The databases are copied with SQLite's `VACUUM INTO` and checked, other files by size. The old folder is renamed to `.ancestry-manager-state.moved-<time>` and kept until you delete it. Open branches (`worktrees/`) are not copied: their checkouts are recreated from git the next time each branch opens (their indexes are copied, so reopening is quick). A branch folder with uncommitted changes stops the move until you commit or discard them. Nothing in local mode needs this: without the variable, everything stays where it was.
+The databases are copied with SQLite's `VACUUM INTO` and checked, other files by size. The old folder is renamed to `.otlet-state.moved-<time>` and kept until you delete it. Open branches (`worktrees/`) are not copied: their checkouts are recreated from git the next time each branch opens (their indexes are copied, so reopening is quick). A branch folder with uncommitted changes stops the move until you commit or discard them. Nothing in local mode needs this: without the variable, everything stays where it was.
 
 ## Working on a branch (try things without touching your research)
 
@@ -136,7 +138,7 @@ What is kept apart and what isn't:
 
 - **Apart:** every record, note, photo, album, collection and open proposal (all are files in the data repo), and each branch's search index.
 - **Shared:** files uploaded to the blob store (R2); the app's own state (users, tokens, MCP settings).
-- **Where it lives:** an open branch is a git worktree in the state folder (`.ancestry-manager-state/worktrees/<key>/`, or under `ANCESTRY_STATE_DIR`), with its own index (about as large as main's). At most 8 are open at once (`max_open_branches`, 1–32, or `ANCESTRY_MAX_OPEN_BRANCHES`); one unused for 30 minutes is closed (`branch_idle_minutes` or `ANCESTRY_BRANCH_IDLE_MINUTES`; its index stays, so reopening is quick). A branch someone is using right now, or with an open batch, is never closed; when all are in use, opening one more answers "too many branches are open" until one is free. A worktree with uncommitted changes is never removed.
+- **Where it lives:** an open branch is a git worktree in the state folder (`.otlet-state/worktrees/<key>/`, or under `OTLET_STATE_DIR`), with its own index (about as large as main's). At most 8 are open at once (`max_open_branches`, 1–32, or `OTLET_MAX_OPEN_BRANCHES`); one unused for 30 minutes is closed (`branch_idle_minutes` or `OTLET_BRANCH_IDLE_MINUTES`; its index stays, so reopening is quick). A branch someone is using right now, or with an open batch, is never closed; when all are in use, opening one more answers "too many branches are open" until one is free. A worktree with uncommitted changes is never removed.
 - **Backed up to GitHub** (Story 29.10): every GitHub sync (the *Sync with GitHub* button, or the server's schedule) also sends every branch, every snapshot and the `discarded/…` and `merged/…` tags, after main. A branch this copy sent before is updated even when it moved backwards (discard and reopen); one it never sent is not forced over a branch of the same name already on GitHub with other history (the sync says how many were not sent and why, and main is not affected; rename one side or delete it on GitHub). A branch discarded or merged here is removed from GitHub once its tag is there; a branch deleted by hand with git (no tag) stays on GitHub. Tags are never removed from GitHub. What this copy sent is remembered in `pushed-refs.json` in the state folder; only those refs are ever updated or removed.
 - **What a branch changed:** agents and scripts can ask with `get_branch_changes` (MCP) or `GET /api/branches/changes?name=<branch>`. It shows counts per record type, then each record field by field, compared with where the branch left main. `diff_entity` / `GET /api/diff?id=&from=&to=` compares one record between any two points. The review screen comes with 29.7.
 - **Blob clean-up** keeps every file used at the tip of any branch, snapshot or `discarded/…`/`merged/…` tag, or by a record in an open branch's folder (Story 29.10), so other branches no longer stop it.

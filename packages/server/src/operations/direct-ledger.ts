@@ -1,4 +1,4 @@
-import { getStagedWriteRow, type IndexDatabase, type Principal } from '@ancestry-manager/core';
+import { getStagedWriteRow, type IndexDatabase, type Principal } from '@otlet/core';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 
 /**

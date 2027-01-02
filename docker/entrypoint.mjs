@@ -15,11 +15,20 @@ function fail(message) {
   process.exit(78); // EX_CONFIG
 }
 
+// Environment names before the rename to Otlet (ANCESTRY_*) still work for one
+// release: copy each to its OTLET_* name when that is unset. The server repeats
+// the copy and warns once per old name (names only).
+for (const key of Object.keys(process.env)) {
+  if (!key.startsWith('ANCESTRY_') || key === 'ANCESTRY_') continue;
+  const next = `OTLET_${key.slice('ANCESTRY_'.length)}`;
+  if (process.env[next] === undefined) process.env[next] = process.env[key];
+}
+
 if (uid === 0) {
   process.stderr.write('[entrypoint] warning: running as root; set `user: "99:100"` in the compose file (Unraid nobody:users)\n');
 }
 
-for (const dir of [process.env.ANCESTRY_CONFIG_DIR || '/config', process.env.ANCESTRY_STATE_DIR || '/state', process.env.ANCESTRY_DATA_REPO_ROOT || '/data']) {
+for (const dir of [process.env.OTLET_CONFIG_DIR || '/config', process.env.OTLET_STATE_DIR || '/state', process.env.OTLET_DATA_REPO_ROOT || '/data']) {
   let st;
   try {
     st = statSync(dir);
@@ -54,9 +63,9 @@ try {
   const passwd = path.join(dir, 'passwd');
   const group = path.join(dir, 'group');
   const etcGroup = readFileSync('/etc/group', 'utf8');
-  writeFileSync(passwd, `${readFileSync('/etc/passwd', 'utf8')}ancestry:x:${uid}:${gid}:ancestry-manager:${process.env.HOME || '/state/home'}:/bin/sh\n`);
+  writeFileSync(passwd, `${readFileSync('/etc/passwd', 'utf8')}otlet:x:${uid}:${gid}:otlet:${process.env.HOME || '/state/home'}:/bin/sh\n`);
   const hasGroup = etcGroup.split('\n').some((l) => l.split(':')[2] === String(gid));
-  writeFileSync(group, hasGroup ? etcGroup : `${etcGroup}ancestry:x:${gid}:\n`);
+  writeFileSync(group, hasGroup ? etcGroup : `${etcGroup}otlet:x:${gid}:\n`);
   process.env.NSS_WRAPPER_PASSWD = passwd;
   process.env.NSS_WRAPPER_GROUP = group;
   process.env.LD_PRELOAD = 'libnss_wrapper.so';
@@ -71,7 +80,7 @@ if (process.argv[2] === 'cli') {
   process.exit(r.status ?? 1);
 }
 
-process.stderr.write(`[entrypoint] ancestry-manager ${process.env.ANCESTRY_APP_VERSION || ''} starting as uid ${uid}\n`);
+process.stderr.write(`[entrypoint] Otlet ${process.env.OTLET_APP_VERSION || ''} starting as uid ${uid}\n`);
 // The server boots only when it is the entry script, so set argv[1] to it before importing.
 const entry = '/app/packages/server/dist/index.js';
 process.argv[1] = entry;

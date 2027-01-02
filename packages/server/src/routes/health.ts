@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { currentBranch, type OutboxStatus } from '@ancestry-manager/core';
+import { currentBranch, type OutboxStatus } from '@otlet/core';
 import { buildInfo } from '../build-info.js';
 import type { ServerContext } from '../context.js';
 

@@ -9,13 +9,13 @@ Design: [blob-storage-spec.md](../design/blob-storage-spec.md) §8 (stages) and 
 - **The blob store is configured and works.** Your S3/R2 settings live in the main checkout's `.env` (gitignored). Load them into the shell you run the commands from:
   ```sh
   set -a; . ~/src/ancestry_manager/.env; set +a
-  pnpm --filter @ancestry-manager/scripts blobs:smoke   # "ok": true, and cors_for_pdf_viewer allow_origin "ok"
+  pnpm --filter @otlet/scripts blobs:smoke   # "ok": true, and cors_for_pdf_viewer allow_origin "ok"
   ```
 - **Commands run from the v1.5 app checkout** (`~/src/ancestry_manager-dev`, branch `dev`, or `main` once `dev` is merged), with Node 24 (`nvm use`).
 - `DATA=~/src/jto-ancestry-tree-data` in the examples.
 - **Stop the app server** before every stage. Each stage refuses while it runs, and holds its lock so it can't start meanwhile.
 - **Every stage has a dry run** (`--dry-run`) that changes nothing tracked and prints what it would do. Run it first. (It may write the state folder's own ignored files: the lock, a local details file.)
-- **Reports:** each run prints its counts and writes them to `_bmad-output/implementation-artifacts/migration/` in the app checkout. Ids and paths (mismatches, leftovers) go only to `$DATA/.ancestry-manager-state/migration/` (local, never committed).
+- **Reports:** each run prints its counts and writes them to `_bmad-output/implementation-artifacts/migration/` in the app checkout. Ids and paths (mismatches, leftovers) go only to `$DATA/.otlet-state/migration/` (local, never committed).
 - **Each stage checks everything it can before its commit**, and re-checks the previous stage's results first.
 - **If a stage refuses**, nothing was changed, unless the message says the commit was made. In that case its exit checks failed: read the report and tell Claude. To go back: `git -C $DATA revert HEAD` (B, C and D are one commit each), then `pnpm index:rebuild --repo $DATA`.
 - **If a stage was interrupted** (Ctrl-C, a crash, the laptop sleeping) while it changed files, the next run refuses with "interrupted". Run `pnpm migrate:blobs undo-interrupted --repo $DATA`:
@@ -35,7 +35,7 @@ pnpm migrate:blobs A --repo $DATA
 - **Check:** `"exit": { "ok": true, "missing": 0, "corrupt": 0 }`.
 - Your current app keeps working: nothing in the repo changed.
 - **If it refuses:**
-  - *"don't match their file"*: a record's sha256 or size disagrees with its file; the ids are in `$DATA/.ancestry-manager-state/migration/`. Tell Claude: nothing was uploaded.
+  - *"don't match their file"*: a record's sha256 or size disagrees with its file; the ids are in `$DATA/.otlet-state/migration/`. Tell Claude: nothing was uploaded.
   - *"uploads still queued"*: blob records made by the v1.5 app whose upload hasn't reached R2 yet. Start the app, wait for its upload badge to clear, stop it, and re-run.
   - *"not reachable or not writable"*: check the `.env` settings and `blobs:smoke`.
   - *"have no blob … don't match their sha256"* after uploading: re-run stage A (it skips what is stored correctly).
@@ -151,7 +151,7 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
    git push -u origin main
    git push origin --tags
    ```
-8. **Switch the app:** point `ANCESTRY_DATA_REPO_ROOT` (or the toml) at the new folder; build its index with `pnpm index:rebuild --repo ~/src/jto-ancestry-data` (the server doesn't build one on its own), then start the app; open the same pages as after stage B.
+8. **Switch the app:** point `OTLET_DATA_REPO_ROOT` (or the toml) at the new folder; build its index with `pnpm index:rebuild --repo ~/src/jto-ancestry-data` (the server doesn't build one on its own), then start the app; open the same pages as after stage B.
 9. **The old copies:** keep `$DATA` and the old GitHub repo until you're happy. Then archive the old GitHub repo (Settings → Archive this repository). Old copies must never push to the new repo: their history is different.
 
 ## Rollback

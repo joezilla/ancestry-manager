@@ -1,5 +1,5 @@
 /**
- * @ancestry-manager/core/gedcom — GEDCOM 5.5.1 import + GEDCOM 7 export.
+ * @otlet/core/gedcom — GEDCOM 5.5.1 import + GEDCOM 7 export.
  *
  * GEDCOM 5.5.1 is Ancestry.com's export format. GEDCOM 7 is the modern,
  * spec-conformant export from this archive. The native canonical schema is

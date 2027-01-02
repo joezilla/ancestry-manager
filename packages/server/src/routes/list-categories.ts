@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { listCategories, type CategoryRow } from '@ancestry-manager/core';
+import { listCategories, type CategoryRow } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,

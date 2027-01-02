@@ -1,8 +1,8 @@
 /**
  * Local TypeScript mirrors of the schema/core types this feature consumes.
  *
- * The web package has no runtime dep on `@ancestry-manager/schema` or
- * `@ancestry-manager/core` (architecture rule: see architecture.md > Package
+ * The web package has no runtime dep on `@otlet/schema` or
+ * `@otlet/core` (architecture rule: see architecture.md > Package
  * dependency graph). These mirrors keep the contract explicit; the canonical
  * authority is `packages/schema/spec/json-schema/person.schema.json` (and the
  * `EntityRow` shape in `packages/core/src/index-db/query.ts`).

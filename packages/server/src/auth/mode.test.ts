@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AuthModeError, resolveAuthMode } from './mode.js';
 import { generateSetupCode } from './startup.js';
 import { allowed, capabilityFor } from './permissions.js';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 import { clientKey, SlidingWindow } from './throttle.js';
 
 /** Story 27.2 — auth mode rules (spec §1), setup code, throttle; Story 27.3 — the role cases of the old interim rule, now against the permission table. */
@@ -15,37 +15,37 @@ describe('resolveAuthMode', () => {
   it('env wins over toml; empty env counts as unset', () => {
     const toml = '[auth]\nenabled = true\nsession_idle_days = 2\n';
     expect(resolveAuthMode({}, toml).enabled).toBe(true);
-    expect(resolveAuthMode({ ANCESTRY_AUTH: 'off' }, toml).enabled).toBe(false);
-    expect(resolveAuthMode({ ANCESTRY_AUTH: '' }, toml).enabled).toBe(true);
+    expect(resolveAuthMode({ OTLET_AUTH: 'off' }, toml).enabled).toBe(false);
+    expect(resolveAuthMode({ OTLET_AUTH: '' }, toml).enabled).toBe(true);
     expect(resolveAuthMode({}, toml).sessionIdleMs).toBe(2 * 86_400_000);
-    expect(resolveAuthMode({ ANCESTRY_AUTH: 'ON' }).enabled).toBe(true);
+    expect(resolveAuthMode({ OTLET_AUTH: 'ON' }).enabled).toBe(true);
   });
 
   it('rejects bad values with a message naming the setting', () => {
-    expect(() => resolveAuthMode({ ANCESTRY_AUTH: 'maybe' })).toThrow(/ANCESTRY_AUTH/);
-    expect(() => resolveAuthMode({ ANCESTRY_AUTH: 'on', ANCESTRY_TRUST_PROXY: '10.0.0.0/33', ANCESTRY_PUBLIC_ORIGIN: 'https://x.test' })).toThrow(/TRUST_PROXY/);
-    expect(() => resolveAuthMode({ ANCESTRY_AUTH: 'on', ANCESTRY_TRUST_PROXY: 'proxy.local', ANCESTRY_PUBLIC_ORIGIN: 'https://x.test' })).toThrow(/TRUST_PROXY/);
-    expect(() => resolveAuthMode({ ANCESTRY_SESSION_IDLE_DAYS: '0' })).toThrow(/IDLE_DAYS/);
-    expect(() => resolveAuthMode({ ANCESTRY_SESSION_IDLE_DAYS: '1.5' })).toThrow(/IDLE_DAYS/);
-    expect(() => resolveAuthMode({ ANCESTRY_SESSION_IDLE_DAYS: '40' })).toThrow(/must not be longer/);
-    expect(() => resolveAuthMode({ ANCESTRY_PUBLIC_ORIGIN: 'http://tree.example.com' })).toThrow(/https/);
-    expect(() => resolveAuthMode({ ANCESTRY_PUBLIC_ORIGIN: 'https://tree.example.com/app' })).toThrow(/origin only/);
-    expect(() => resolveAuthMode({ ANCESTRY_PUBLIC_ORIGIN: 'not a url' })).toThrow(AuthModeError);
+    expect(() => resolveAuthMode({ OTLET_AUTH: 'maybe' })).toThrow(/OTLET_AUTH/);
+    expect(() => resolveAuthMode({ OTLET_AUTH: 'on', OTLET_TRUST_PROXY: '10.0.0.0/33', OTLET_PUBLIC_ORIGIN: 'https://x.test' })).toThrow(/TRUST_PROXY/);
+    expect(() => resolveAuthMode({ OTLET_AUTH: 'on', OTLET_TRUST_PROXY: 'proxy.local', OTLET_PUBLIC_ORIGIN: 'https://x.test' })).toThrow(/TRUST_PROXY/);
+    expect(() => resolveAuthMode({ OTLET_SESSION_IDLE_DAYS: '0' })).toThrow(/IDLE_DAYS/);
+    expect(() => resolveAuthMode({ OTLET_SESSION_IDLE_DAYS: '1.5' })).toThrow(/IDLE_DAYS/);
+    expect(() => resolveAuthMode({ OTLET_SESSION_IDLE_DAYS: '40' })).toThrow(/must not be longer/);
+    expect(() => resolveAuthMode({ OTLET_PUBLIC_ORIGIN: 'http://tree.example.com' })).toThrow(/https/);
+    expect(() => resolveAuthMode({ OTLET_PUBLIC_ORIGIN: 'https://tree.example.com/app' })).toThrow(/origin only/);
+    expect(() => resolveAuthMode({ OTLET_PUBLIC_ORIGIN: 'not a url' })).toThrow(AuthModeError);
     expect(() => resolveAuthMode({}, '[auth]\nenabled = [true]\n')).toThrow(/\[auth\] line 2/);
   });
 
   it('a proxy needs auth, and auth with a proxy needs a public origin', () => {
-    expect(() => resolveAuthMode({ ANCESTRY_TRUST_PROXY: '127.0.0.1' })).toThrow('a proxy needs auth: set ANCESTRY_AUTH=on');
-    expect(() => resolveAuthMode({ ANCESTRY_AUTH: 'on', ANCESTRY_TRUST_PROXY: '127.0.0.1' })).toThrow(/PUBLIC_ORIGIN is required/);
-    const m = resolveAuthMode({ ANCESTRY_AUTH: 'on', ANCESTRY_TRUST_PROXY: '127.0.0.1, 10.0.0.0/8 ,::1', ANCESTRY_PUBLIC_ORIGIN: 'https://tree.example.com/' });
+    expect(() => resolveAuthMode({ OTLET_TRUST_PROXY: '127.0.0.1' })).toThrow('a proxy needs auth: set OTLET_AUTH=on');
+    expect(() => resolveAuthMode({ OTLET_AUTH: 'on', OTLET_TRUST_PROXY: '127.0.0.1' })).toThrow(/PUBLIC_ORIGIN is required/);
+    const m = resolveAuthMode({ OTLET_AUTH: 'on', OTLET_TRUST_PROXY: '127.0.0.1, 10.0.0.0/8 ,::1', OTLET_PUBLIC_ORIGIN: 'https://tree.example.com/' });
     expect(m.trustProxy).toEqual(['127.0.0.1', '10.0.0.0/8', '::1']);
     expect(m.publicOrigin).toBe('https://tree.example.com');
   });
 
   it('plain http public origin only for loopback', () => {
-    expect(resolveAuthMode({ ANCESTRY_PUBLIC_ORIGIN: 'http://localhost:3000' }).publicOrigin).toBe('http://localhost:3000');
-    expect(resolveAuthMode({ ANCESTRY_PUBLIC_ORIGIN: 'http://127.0.0.1:3000' }).publicOrigin).toBe('http://127.0.0.1:3000');
-    expect(resolveAuthMode({ ANCESTRY_PUBLIC_ORIGIN: 'http://[::1]:3000' }).publicOrigin).toBe('http://[::1]:3000');
+    expect(resolveAuthMode({ OTLET_PUBLIC_ORIGIN: 'http://localhost:3000' }).publicOrigin).toBe('http://localhost:3000');
+    expect(resolveAuthMode({ OTLET_PUBLIC_ORIGIN: 'http://127.0.0.1:3000' }).publicOrigin).toBe('http://127.0.0.1:3000');
+    expect(resolveAuthMode({ OTLET_PUBLIC_ORIGIN: 'http://[::1]:3000' }).publicOrigin).toBe('http://[::1]:3000');
   });
 });
 

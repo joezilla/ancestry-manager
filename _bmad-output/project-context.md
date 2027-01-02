@@ -1,5 +1,5 @@
 ---
-project_name: 'ancestry_manager'
+project_name: 'otlet'
 user_name: 'Mreppot'
 date: '2026-05-10'
 sections_completed:
@@ -9,7 +9,7 @@ optimized_for_llm: true
 existing_patterns_found: 0
 ---
 
-# Project Context for AI Agents — ancestry_manager
+# Project Context for AI Agents — Otlet (formerly ancestry_manager / Rootline)
 
 This file is the LLM-optimized rules digest. It is auto-loaded as a persistent fact in every BMad skill run. **Read it before generating any code.** It captures the unobvious, project-specific rules an AI dev agent will most likely violate without explicit reminders. For full design rationale, read `architecture.md`. For requirements, read `prd.md`. Do not duplicate either here.
 
@@ -71,8 +71,8 @@ Not used (older plans named them): `react-hook-form`, `json-schema-to-zod`, `arg
 
 **Two repositories (not one):**
 
-- **`ancestry-manager/`** — public GitHub. Application code, schema spec, MCP tool definitions. pnpm-workspaces monorepo with 4 packages.
-- **`ancestry-manager-data/`** — private GitHub. The user's actual genealogical canonical store. Configured at runtime via `.ancestry-manager.toml`.
+- **`otlet/`** (was `ancestry-manager/`) — public GitHub. Application code, schema spec, MCP tool definitions. pnpm-workspaces monorepo with 4 packages.
+- **`<data repo>/`** — private GitHub. The user's actual genealogical canonical store. Configured at runtime via `.otlet.toml` (old name `.ancestry-manager.toml`, still read for one release) or `OTLET_DATA_REPO_ROOT`.
 
 **Package dependency graph (acyclic; do not violate):**
 
@@ -132,7 +132,7 @@ schema  ← core  ← server
 - **AI-originated Evidence defaults to `surety: medium`** unless the AI explicitly specifies higher. *Never* auto-promote AI Evidence to a Conclusion — Conclusion promotion is an explicit human action through the UI or a user-driven `approve_staged_write` call.
 - Tool results: structured JSON for success; Problem-Details for errors. *No plain-text "say to user" content* — the AI client formats output, not the tool.
 - Two transports supported: `stdio` (native) + `streamable-http` (Docker server mode, and native when enabled). Behavior is identical across transports.
-- **Server mode (ADR-P5)** is `ANCESTRY_SERVER_MODE=on` (the Docker image): auth required, settings from `/config`, state in `/state`, checkout in `/data`, scheduled push. **Local mode must not change**: every new setting defaults to today's behaviour. State-folder paths come only from the `stateDir()` resolver, never a hard-coded `.ancestry-manager-state`.
+- **Server mode (ADR-P5)** is `OTLET_SERVER_MODE=on` (the Docker image): auth required, settings from `/config`, state in `/state`, checkout in `/data`, scheduled push. **Local mode must not change**: every new setting defaults to today's behaviour. State-folder paths come only from the `stateDir()` resolver, never a hard-coded `.otlet-state`.
 
 #### React + MUI (web)
 
@@ -147,7 +147,7 @@ schema  ← core  ← server
 - **Shared building blocks live in `web/src/ui/`** (Story 35.13): reason/confirm/merge dialogs (`AppDialog`, `ConfirmDialog`, `MergeConflictField`), `format-relative-time.ts`, the side-panel toggle, `IdCopy`, `EntityLink`, `useUrlState`. Reuse them; a component used by two features moves to `ui/`.
 - **Routes are code-split** (Story 35.14): screens load through `lazyScreen()` (`web/src/lazy-screen.ts`, `router.tsx`) and the PDF viewer is lazy (`LazyPDFViewer`). Production builds ship no source maps (`ROOTLINE_SOURCEMAP=1` turns them on for a local build).
 - **Region annotation: Annotorious only.** No custom Canvas. Use `@annotorious/react@^3.x`.
-- **UI rules (Rootline 2.0): `docs/ui/ui-rules.md` is binding for every screen.** In short: one menu per destination and no dead controls; everything worth coming back to lives in the URL, read and written only through `useUrlState` (push for a different thing, replace for refinements); a record's name is its label and the ID sits behind `IdCopy` (never a bare ID, `EntityLink` always gets `displayName`); every page works from 360 px with no sideways scroll, 40 px touch targets, MUI breakpoints only. Lint enforces the checkable parts.
+- **UI rules (the 2.0 UI): `docs/ui/ui-rules.md` is binding for every screen.** In short: one menu per destination and no dead controls; everything worth coming back to lives in the URL, read and written only through `useUrlState` (push for a different thing, replace for refinements); a record's name is its label and the ID sits behind `IdCopy` (never a bare ID, `EntityLink` always gets `displayName`); every page works from 360 px with no sideways scroll, 40 px touch targets, MUI breakpoints only. Lint enforces the checkable parts.
 
 ### Testing Rules
 
@@ -174,10 +174,10 @@ schema  ← core  ← server
 
 - **Solo developer cadence (~8–12 hrs/week).** CI is GitHub Actions (`.github/workflows/ci.yml`, `docs/operating/ci-cd.md`): install, a runtime-dependency audit, build, typecheck, lint, Vitest and Playwright on every push and pull request; pushes to `dev`, `main` and `v*` tags also build, smoke-test and publish the Docker image to GHCR. `main` changes only through a pull request with the check green. Run build, typecheck, lint and tests locally before pushing.
 - **Standard git only.** No `git-lfs`, no submodules, no signed-commits-as-required. Solo dev may opt in to commit signing locally; the repo never requires it.
-- **Two repos.** Public app code + private user data. The data repo's path is configured in `.ancestry-manager.toml`. Don't accidentally commit user data to the public repo.
+- **Two repos.** Public app code + private user data. The data repo's path is configured in `.otlet.toml`. Don't accidentally commit user data to the public repo.
 - **Push:** local mode pushes when the user asks (Settings → GitHub sync, Story 32.8); server mode pushes on the scheduler (ADR-P5 decision 7). Never a rebase, never a force-push of main. From 29.10, sync also pushes the other branches (with a lease) and the `snap/`, `discarded/` and `merged/` tags (ADR-P6).
-- **Refs (ADR-P6):** everything the app keeps lives under `refs/heads/*` (`main`, `ai/<principal>/…`, `hypo/…`, `work/<user>/…`, plain names) or `refs/tags/*` (`snap/…`, `discarded/…`, `merged/…`). No other persistent refs, no git notes. Main stays the checkout; other branches open as worktrees under `stateDir/worktrees/<key>/` through core's `BranchPool` (`core/src/git/branch-context.ts`: by default at most 8 open, closed after 30 min idle; `max_open_branches` / `branch_idle_minutes` in `.ancestry-manager.toml` or `ANCESTRY_MAX_OPEN_BRANCHES` / `ANCESTRY_BRANCH_IDLE_MINUTES`).
-- **Branch context (as built, 29.4):** every request and MCP call runs inside its branch (`X-Rootline-Branch` header or `?branch=`, MCP `branch` argument; absent = main) through AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `runInMain`, `actingBranch`, `actingBranchOf`). `ctx.dataRepoRoot` and `ctx.index` are accessors that **return the acting branch's** worktree and index, so handlers simply use them. Work that must be main's (sync, GC, backfills, app state) uses `ctx.main` (`MainHandles`) or `runInMain`. There is no `openBranchContext` / `resolveBranchContext`.
+- **Refs (ADR-P6):** everything the app keeps lives under `refs/heads/*` (`main`, `ai/<principal>/…`, `hypo/…`, `work/<user>/…`, plain names) or `refs/tags/*` (`snap/…`, `discarded/…`, `merged/…`). No other persistent refs, no git notes. Main stays the checkout; other branches open as worktrees under `stateDir/worktrees/<key>/` through core's `BranchPool` (`core/src/git/branch-context.ts`: by default at most 8 open, closed after 30 min idle; `max_open_branches` / `branch_idle_minutes` in `.ancestry-manager.toml` or `OTLET_MAX_OPEN_BRANCHES` / `OTLET_BRANCH_IDLE_MINUTES`).
+- **Branch context (as built, 29.4):** every request and MCP call runs inside its branch (`X-Otlet-Branch` header (old `X-Rootline-Branch` still read) or `?branch=`, MCP `branch` argument; absent = main) through AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `runInMain`, `actingBranch`, `actingBranchOf`). `ctx.dataRepoRoot` and `ctx.index` are accessors that **return the acting branch's** worktree and index, so handlers simply use them. Work that must be main's (sync, GC, backfills, app state) uses `ctx.main` (`MainHandles`) or `runInMain`. There is no `openBranchContext` / `resolveBranchContext`.
 - **Routing rule (ADR-P6):** staging is main's inbox: MCP writes on main are staged. On a branch, writes apply at once with full provenance and the branch is reviewed as a whole; no new staged proposals off main. Bulk or coherent agent work (an import, a family line, more than about 20 writes) goes on an `ai/` branch. A merge into main is field-level and lands as one single-parent commit with per-entity decision lines; never a git merge commit on main.
 - **Pinned versions are pinned.** A major upgrade requires an ADR; ADRs live in `architecture.md` (§ "v1.5 Platform decisions", ADR-P1…P6; there is no `docs/adrs/`). Security patches and minor/patch updates (Dependabot) are fine without an ADR.
 - **Pre-commit hook (optional but recommended):** runs ESLint + Prettier on staged files via `lefthook` or `husky`.
@@ -203,7 +203,7 @@ Story 13.2's `2026-05-18-attachments-as-entities.ts` is the canonical reference 
 
 ```ts
 // ✅ CORRECT
-import { withTransaction } from '@ancestry-manager/core';
+import { withTransaction } from '@otlet/core';
 const result = await withTransaction(async (tx) => {
   const id = newSourceId();
   await tx.writeEntity('source', id, args);

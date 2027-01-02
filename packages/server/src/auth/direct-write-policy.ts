@@ -1,4 +1,4 @@
-import { principalUsername, type AgentProvenance, type Principal, type SnapshotProvenance } from '@ancestry-manager/core';
+import { principalUsername, type AgentProvenance, type Principal, type SnapshotProvenance } from '@otlet/core';
 import { allowed } from './permissions.js';
 import { actingHumanProvenance, actingUsername, runWithWriteProvenance } from './acting.js';
 import { envelopeFromHeaders, envelopeToAgentProvenance, validateProvenanceEnvelope, type ProvenanceEnvelope } from '../provenance/validate.js';

@@ -16,7 +16,7 @@ import { Can } from '../../auth/Can';
  *
  * Source-grouped view of every Source that references this Person.
  *
- * Rootline 2.0 (owner decision 2026-12-30): the "matched by tag" list and the
+ * Otlet 2.0 (owner decision 2026-12-30): the "matched by tag" list and the
  * "sources that mention but aren't wired" callout built on it are gone. Broad
  * tags matched thousands of records, which made the tab useless and slow.
  * The disabled "delete arrives in a future story" buttons are gone too

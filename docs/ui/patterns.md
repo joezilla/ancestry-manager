@@ -1,12 +1,12 @@
 # UI patterns
 
-The layouts the screens share. Copy them for a new screen instead of inventing a variant. Each one has a card, with its tokens, in the Rootline Design System artifact (group **Patterns**). The binding rules are in [`ui-rules.md`](ui-rules.md); section numbers below (§1.6, §2.3, …) point there. Where a reference design and the code differ, the code wins until a story changes it (see the last section).
+The layouts the screens share. Copy them for a new screen instead of inventing a variant. Each one has a card, with its tokens, in the Otlet Design System artifact (group **Patterns**). The binding rules are in [`ui-rules.md`](ui-rules.md); section numbers below (§1.6, §2.3, …) point there. Where a reference design and the code differ, the code wins until a story changes it (see the last section).
 
 Examples use invented names only (Anna Keller, Hartmut's letters).
 
 ## 1. App header and sub-navigation
 
-**Where:** every page. `src/shell/RootlineShell.tsx`, `shell/shell-app.css`, `docs/design/rootline-app/shell.css`.
+**Where:** every page. `src/shell/OtletShell.tsx`, `shell/shell-app.css`, `docs/design/otlet-app/shell.css`.
 
 - One 60 px header on `--surface`, no app-wide sidebar (§1.1).
 - Desktop, left to right: logo mark (26 px) and the wordmark in `--font-display` 22 px (hidden below 1180 px); the branch pill (§1.6); the section tabs; the search pill; Inbox (writers), the review bell, the avatar.
@@ -85,7 +85,7 @@ Rules: always shown off main (§1.6); works at 360 px (§4.1); tokens only (§5)
 
 ## 8. Dark theme tokens
 
-**Where:** everything. `src/theme/dark.css` (`html.dark`), MUI dark palette in `theme/rootlineTheme.ts`.
+**Where:** everything. `src/theme/dark.css` (`html.dark`), MUI dark palette in `theme/otletTheme.ts`.
 
 | Token | Dark | Use |
 | --- | --- | --- |

@@ -14,7 +14,7 @@ import { render, type RenderResult } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 
 export function testQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -38,7 +38,7 @@ export type RenderWithProvidersResult = RenderResult & {
 
 export function TestProviders({ client, children }: { client: QueryClient; children: ReactNode }) {
   return (
-    <ThemeProvider theme={rootlineTheme}>
+    <ThemeProvider theme={otletTheme}>
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </ThemeProvider>
   );

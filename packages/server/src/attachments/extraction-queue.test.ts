@@ -11,7 +11,7 @@ import {
   gitInit,
   initializeDataRepo,
   readEntity,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ExtractionQueue } from './extraction-queue.js';
 
@@ -120,7 +120,7 @@ describe('ExtractionQueue (Story 14.3)', () => {
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-14-3-queue-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();

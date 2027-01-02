@@ -1,6 +1,6 @@
 /* global React, TreeExplorerV4, SourceLibrary, V4_PEOPLE */
 /* ============================================================
-   Rootline · App shell
+   Otlet · App shell
    One header for the whole app: brand, section tabs, global search,
    share, notifications and the user. The left column belongs to each
    screen (saved views on Tree, the library on Sources).
@@ -103,7 +103,7 @@ function AppShell() {
     <div className="sh-app">
       <header className="sh-top">
         <a className="sh-brand" href="#tree" onClick={() => goTo("tree")}>
-          <img src="../../assets/logo-mark.svg" alt="" width="26" height="26"/><span>Rootline</span>
+          <img src="../../assets/logo-mark.svg" alt="" width="26" height="26"/><span>Otlet</span>
         </a>
         <button type="button" className="sh-tree" title="Switch family tree">
           <span className="sh-tree-l">Family research</span>

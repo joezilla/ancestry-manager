@@ -13,7 +13,7 @@ import { lazy, type ComponentType } from 'react';
  * offline, is rethrown to the shell's ErrorBoundary (its Reload button) — no
  * reload loop.
  */
-export const STALE_CHUNK_RELOAD_KEY = 'rootline:stale-chunk-reload';
+export const STALE_CHUNK_RELOAD_KEY = 'otlet:stale-chunk-reload';
 export const RELOAD_WINDOW_MS = 30_000;
 
 export interface ReloadDeps {

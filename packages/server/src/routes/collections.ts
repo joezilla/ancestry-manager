@@ -11,7 +11,7 @@
  *   DELETE /api/collections/:id          delete a collection (sub-collections move up; sources stay)
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { SOURCE_ROLES, type SourceRole } from '@ancestry-manager/core';
+import { SOURCE_ROLES, type SourceRole } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, notFoundProblem, validationProblem } from '../problem-details.js';
 import { executeDeleteCollection } from '../operations/deletes.js';

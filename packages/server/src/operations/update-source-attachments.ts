@@ -6,7 +6,7 @@
  * Attachment record (and its file) stays, since facts or sources may still
  * use it. Staged like every write; the order of entries is kept.
  */
-import { readEntity, type AttachmentRole, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type AttachmentRole, type TransactionContext } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { JsonSchemaFragment, OperationDefinition, OperationExecutionCtx } from './types.js';

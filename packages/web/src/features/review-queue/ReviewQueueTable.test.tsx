@@ -116,7 +116,7 @@ describe('ReviewQueueTable selection column (Story 7.5 AC1)', () => {
   });
 });
 
-/** Rootline 2.0, Story 32.5 — below `sm` the table becomes a list of cards (docs/ui/ui-rules.md §4.4). */
+/** Otlet 2.0, Story 32.5 — below `sm` the table becomes a list of cards (docs/ui/ui-rules.md §4.4). */
 describe('ReviewQueueTable on phones', () => {
   const realMatchMedia = window.matchMedia;
   beforeEach(() => {

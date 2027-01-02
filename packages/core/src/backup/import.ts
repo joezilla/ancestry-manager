@@ -307,7 +307,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     if (restoredHead !== headSha) problems.push(`HEAD: expected ${headSha}, got ${restoredHead}`);
 
     // The restore is verified with a scratch index in the restored repo's own
-    // state folder, never in ANCESTRY_STATE_DIR (that may be a live server's).
+    // state folder, never in OTLET_STATE_DIR (that may be a live server's).
     const restoreState = stateDir(target, {});
     await mkdir(restoreState, { recursive: true });
     await writeFile(path.join(restoreState, '.gitignore'), STATE_DIR_GITIGNORE);

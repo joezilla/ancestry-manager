@@ -58,7 +58,7 @@ const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 function emptyEntry(): CustodyChainEntry {
   return {
     // REL- IDs are minted client-side (mirrors EV-/CO- pattern). The web
-    // package can't import @ancestry-manager/core (architecture rule), so we
+    // package can't import @otlet/core (architecture rule), so we
     // reach for `ulid` directly — the server validates the prefix + body.
     id: `REL-${ulid()}`,
     kind: 'owned-by',

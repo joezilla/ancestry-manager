@@ -1,9 +1,9 @@
-# Rootline app: shell, tree explorer, sources — implementation plan
+# Otlet app: shell, tree explorer, sources — implementation plan
 
 > **Historical (marked 2027-01-01, Story 35.18).** This was the implementation plan of 2026-12-18. It was built in
-> Epics 18, 31 and 32 (shell, tree explorer v4, sources library, then the Rootline 2.0 consistency pass) and has
+> Epics 18, 31 and 32 (shell, tree explorer v4, sources library, then the Otlet 2.0 consistency pass) and has
 > drifted since: some names below no longer exist (for example `GlobalSearchBar`, replaced by the shell's
-> `ShellSearch`, and `AppShell`, replaced by `RootlineShell`), and "exists" / "new" describe the code of that day.
+> `ShellSearch`, and `AppShell`, replaced by `OtletShell`), and "exists" / "new" describe the code of that day.
 > Read it as history. What governs screens now: `docs/ui/ui-rules.md`, `docs/ui/patterns.md` and the code in
 > `packages/web/src/shell/`, `features/tree/` and `features/source/`.
 
@@ -20,9 +20,9 @@ and a spec disagree (routing), the brief wins.
 
 | Area | Today |
 |---|---|
-| Web | React 19 + Vite 8, React Router 7 (`createBrowserRouter`, data router), TanStack Query 5 for server state, zustand for a few UI stores, MUI 9 (themed from the Rootline tokens) for most existing pages |
-| Design tokens | `design/colors_and_type.css` imported once in `main.tsx` through the `@rootline/css` Vite alias; Material Symbols + fonts from `index.html`. The tree explorer already uses the kit's plain-CSS classes (`tree-v4.css` aliased from `design/`, `.btn`/`.ib`/`.toast` copied scoped in `tree-v4-kit.css`) |
-| Server | Fastify 5 + an MCP server sharing `@ancestry-manager/core` |
+| Web | React 19 + Vite 8, React Router 7 (`createBrowserRouter`, data router), TanStack Query 5 for server state, zustand for a few UI stores, MUI 9 (themed from the Otlet tokens) for most existing pages |
+| Design tokens | `design/colors_and_type.css` imported once in `main.tsx` through the `@otlet-design/css` Vite alias; Material Symbols + fonts from `index.html`. The tree explorer already uses the kit's plain-CSS classes (`tree-v4.css` aliased from `design/`, `.btn`/`.ib`/`.toast` copied scoped in `tree-v4-kit.css`) |
+| Server | Fastify 5 + an MCP server sharing `@otlet/core` |
 | Storage | **Canonical store = Markdown files with YAML frontmatter in a git repo**, one file per entity, every write one commit (`withTransaction`). **SQLite is a derived index** (entities, tags, backlinks, FTS5, staged writes), updated incrementally on write. Schema in JSON Schema 2020-12 (`packages/schema`) |
 | People / relationships | `person` entities; relationships are person-to-person edges in `relations[]` (parent, child, spouse, partner, sibling, guardian…), each with surety, evidence refs, reasoning and (*exists*, Epic 18) optional `pedigree: birth\\|adoptive\\|candidate` |
 | Sources / media | `source` entities (656 in your archive, mostly GEDCOM citations) with embedded `evidence[]` and image `regions[]`; `attachment` entities (AT-) for files; `artifact` entities |
@@ -33,7 +33,7 @@ and a spec disagree (routing), the brief wins.
 
 ## 1. Shell → router
 
-One layout route, `RootlineShell`, replaces today's MUI `AppShell`. It renders the 60 px header (logo, tree
+One layout route, `OtletShell`, replaces today's MUI `AppShell`. It renders the 60 px header (logo, tree
 switcher stub, five tabs, global search, share/notifications/user) and the body.
 
 ```
@@ -69,7 +69,7 @@ switcher stub, five tabs, global search, share/notifications/user) and the body.
 
 | Piece | Fate |
 |---|---|
-| `AppShell.tsx` (MUI AppBar + Drawer) | **Removed**, replaced by `RootlineShell` |
+| `AppShell.tsx` (MUI AppBar + Drawer) | **Removed**, replaced by `OtletShell` |
 | `GlobalSearchBar` (`/search` FTS page) | **Replaced** by the shell's global search; `/search` stays reachable as the full-results page |
 | Drawer nav: Dashboard | **Removed**; `/` redirects to `/tree` |
 | Drawer nav: People, Artifacts, Inbox, Review queue | Pages **kept** inside the shell. Reached from: People → person links everywhere and Tree's quick view; Artifacts → Sources library ("Objects" group); Inbox + Review queue → the header's notifications button (badge = items awaiting review) — **see Q2** |
@@ -163,7 +163,7 @@ All new routes are HTTP-only at first (MCP tools can follow).
   whole tree is never loaded in the browser.
 - **Readings:** `readings_idx` + trigram FTS, with the commentary stripping from spec §5 ("(checked: not
   Rosenmeyer)", "- not relevant", "None R.") applied before normalization.
-- **One normalizer**, in `@ancestry-manager/core` (`normalizeSpelling()`), implementing spec §5 exactly
+- **One normalizer**, in `@otlet/core` (`normalizeSpelling()`), implementing spec §5 exactly
   (ß→ss; ä/ö/ü, ae/oe/ue → a/o/u; ey/ei/ej/ay/ai/aj/eij/eu → ei; y→i, ph→f, th→t, dt→t, ck→k, tz→z, c before
   a/o/u → k, w→v; collapse doubles; drop h after a vowel before a consonant). Daitch–Mokotoff is left for later,
   as the spec suggests.
@@ -173,7 +173,7 @@ All new routes are HTTP-only at first (MCP tools can follow).
 ## 4. Build order (each step its own commit, tested, with a "what to check" note)
 
 1. **Shell**
-   - 1a `RootlineShell` + `shell.css` (tokens only), routes above, persistent Tree/Sources mounting, tab
+   - 1a `OtletShell` + `shell.css` (tokens only), routes above, persistent Tree/Sources mounting, tab
      keyboard, ⌘K, placeholder pages, MUI `AppShell` removed, existing pages rendered inside the shell,
      `/` → `/tree`.
    - 1b `normalizeSpelling()` in core (+ tests), `person_names_idx` + backfill, `GET /api/global_search`, the

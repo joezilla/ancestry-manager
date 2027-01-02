@@ -10,7 +10,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { buildRouteTree } from '../router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { apiGet, apiPost } from '../api/client';
 import { fetchSession, type SessionUser } from '../api/auth';
 import { setAuthHooks } from '../api/auth-hooks';
@@ -62,7 +62,7 @@ function renderRoutes(path: string) {
   const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
   render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,
@@ -74,7 +74,7 @@ function Wrap({ children }: { children: ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <MemoryRouter>{children}</MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>
@@ -260,7 +260,7 @@ describe('account menu and role-filtered pages', () => {
   it('owner: account group, users page, everything else', async () => {
     const items = (await openMenu(OWNER)).join('|');
     for (const t of ['Personal tokens', 'Change password', 'Log out', 'Log out everywhere', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).toContain(t);
-    // Rootline 2.0 (Story 32.2): Inbox has its header button, not a menu entry (one menu per destination).
+    // Otlet 2.0 (Story 32.2): Inbox has its header button, not a menu entry (one menu per destination).
     expect(items).not.toContain('Inbox');
     expect(screen.getByRole('button', { name: 'Inbox', hidden: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Account: Olive Owner/, hidden: true })).toHaveTextContent('OO'); // the open menu hides the header from a11y queries

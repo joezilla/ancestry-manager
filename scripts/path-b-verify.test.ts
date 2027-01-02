@@ -13,7 +13,7 @@ import {
   newSourceId,
   newFrontmatterBase,
   stage,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { runPathBVerify } from './path-b-verify.js';
 
 const TEST_IDENTITY = { name: 'Test User', email: 'test@example.com' };
@@ -151,7 +151,7 @@ describe('path-b-verify', () => {
       now,
       applyFn: async (tx, payload) => {
         const p = payload as { target_source_id: string; statement: string };
-        const { readEntity } = await import('@ancestry-manager/core');
+        const { readEntity } = await import('@otlet/core');
         const source = await readEntity(dataRepoRoot, 'source', p.target_source_id);
         const existing = Array.isArray(source.frontmatter.evidence)
           ? (source.frontmatter.evidence as unknown[])
@@ -227,7 +227,7 @@ describe('path-b-verify', () => {
     // F12: verify the create_evidence applyFn actually wrote an Evidence
     // onto the Source — not just that the Source still exists. Catches the
     // regression where applyFn is a no-op.
-    const { readEntity } = await import('@ancestry-manager/core');
+    const { readEntity } = await import('@otlet/core');
     const source = await readEntity(dataRepoRoot, 'source', sourceId);
     const evidence = source.frontmatter.evidence as unknown[] | undefined;
     expect(evidence).toBeDefined();

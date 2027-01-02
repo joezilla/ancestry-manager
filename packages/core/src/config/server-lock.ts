@@ -1,5 +1,5 @@
 /**
- * Who holds a data repo's server lock (`.ancestry-manager-state/server.lock`)?
+ * Who holds a data repo's server lock (`.otlet-state/server.lock`)?
  *
  * The lock records the holder's pid and, on Linux, the process's start time
  * (field 22 of /proc/<pid>/stat, in clock ticks since boot): "<pid> <start>".

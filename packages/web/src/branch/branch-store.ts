@@ -4,7 +4,7 @@ import { create } from 'zustand';
  * The branch the browser is viewing. The URL's `branch`
  * parameter is the source (ui-rules §2.1): the router keeps this store in
  * step on every navigation (router.tsx), and the API client sends it with each
- * request (`X-Rootline-Branch`) or as `?branch=` on URLs the browser loads
+ * request (`X-Otlet-Branch`) or as `?branch=` on URLs the browser loads
  * itself. Absent means main.
  *
  * Why not `useUrlState` (ui-rules §2.6, written reason): the API client and

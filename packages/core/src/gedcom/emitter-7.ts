@@ -38,7 +38,7 @@ export interface EmitOptions {
   identity?: { name: string; email: string };
   /** Deterministic clock for tests. */
   now?: () => string;
-  /** Optional caller-supplied output path *inside* the data repo (under exports/). Defaults to exports/ancestry-manager-<ts>.ged. */
+  /** Optional caller-supplied output path *inside* the data repo (under exports/). Defaults to exports/otlet-<ts>.ged. */
   outputRelativePath?: string;
 }
 
@@ -73,7 +73,7 @@ export interface EmitResult {
   };
 }
 
-const AM_SOFTWARE_NAME = 'ancestry_manager';
+const AM_SOFTWARE_NAME = 'Otlet';
 const AM_SOFTWARE_VERSION = '2.0.2';
 
 /** Map canonical Person.sex → GEDCOM 7 SEX value. */
@@ -106,7 +106,7 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
   const slug = timestamp.replace(/[:.]/g, '-');
   const fidelityReportPath = path.posix.join('reports', `gedcom-export-${slug}.md`);
   const gedcomFilePath =
-    opts.outputRelativePath ?? path.posix.join('exports', `ancestry-manager-${slug}.ged`);
+    opts.outputRelativePath ?? path.posix.join('exports', `otlet-${slug}.ged`);
 
   const fidelity: FidelityRecord[] = [];
 

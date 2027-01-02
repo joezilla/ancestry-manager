@@ -1,4 +1,4 @@
-import { onCommitted, type CommitInfo } from '@ancestry-manager/core';
+import { onCommitted, type CommitInfo } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 /**

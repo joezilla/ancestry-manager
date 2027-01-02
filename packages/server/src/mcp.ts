@@ -3,6 +3,10 @@ import type { ServerContext } from './context.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllTools } from './mcp-tools/register.js';
 import { MCP_SERVER_INSTRUCTIONS } from './mcp-text-format.js';
+import { buildInfo } from './build-info.js';
+
+/** The MCP server's name (initialize result). Tool names don't depend on it. */
+export const MCP_SERVER_NAME = 'otlet';
 
 export interface BuildMcpServerOptions {
   ctx: ServerContext;
@@ -21,7 +25,8 @@ export interface BuildMcpServerOptions {
 export async function buildMcpServer(options: BuildMcpServerOptions): Promise<Server> {
   const { ctx, registry } = options;
   const server = new Server(
-    { name: 'ancestry-manager', version: '2.0.2' },
+    // The name clients see in their server list; the version is the app's own.
+    { name: MCP_SERVER_NAME, version: buildInfo().version },
     // `instructions` is the server's description for MCP clients (initialize result).
     { capabilities: { tools: {} }, instructions: MCP_SERVER_INSTRUCTIONS },
   );

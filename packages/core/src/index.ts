@@ -1,4 +1,4 @@
-// @ancestry-manager/core
+// @otlet/core
 //
 // Data-access library for the canonical store. This is the ONLY package that
 // reads or writes the canonical markdown files, the git history, and the
@@ -10,9 +10,13 @@
 //
 // Public surface is fleshed out across Stories 1.3 through 1.8.
 
+// Old `ANCESTRY_*` environment names become `OTLET_*` before any module reads
+// them: this import must stay the first one.
+import './config/apply-env-names.js';
+
 export const CORE_VERSION = '2.0.2' as const;
 
-// === perf instrumentation (opt-in, ANCESTRY_PERF=1) ===
+// === perf instrumentation (opt-in, OTLET_PERF=1) ===
 export * from './perf/index.js';
 
 export * from './ids/index.js';

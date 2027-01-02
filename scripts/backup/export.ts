@@ -12,7 +12,7 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { exportArchive } from '@ancestry-manager/core';
+import { exportArchive } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, openConfiguredStore, parseFlags, say } from './cli.js';
 
@@ -26,7 +26,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     let blobSource;
     if (flags.has('with-blobs')) {
       const configured = await openConfiguredStore(repoRoot);
-      if (!configured) throw new UsageError('--with-blobs needs a blob store: set ANCESTRY_BLOB_DRIVER (and its settings) or [blob_store]');
+      if (!configured) throw new UsageError('--with-blobs needs a blob store: set OTLET_BLOB_DRIVER (and its settings) or [blob_store]');
       say(`full export: downloading every file from ${configured.describe}`);
       blobSource = configured.store;
     }

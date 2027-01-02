@@ -8,11 +8,11 @@
  * MCP: `list_snapshots`, `create_snapshot` (same results; no delete tool).
  *
  * Main-only (app.ts MAIN_ONLY, mcp-tools MAIN_ONLY_TOOLS): they take `at` or the
- * slug explicitly. Viewing a snapshot is `X-Rootline-Branch: snap/<slug>` (or
+ * slug explicitly. Viewing a snapshot is `X-Otlet-Branch: snap/<slug>` (or
  * the MCP `branch` argument), which opens a read-only context (branch pool).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { BranchError, createSnapshot, deleteSnapshot, listSnapshots, SNAPSHOT_SLUG_PATTERN, type SnapshotInfo, type SnapshotProvenance } from '@ancestry-manager/core';
+import { BranchError, createSnapshot, deleteSnapshot, listSnapshots, SNAPSHOT_SLUG_PATTERN, type SnapshotInfo, type SnapshotProvenance } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

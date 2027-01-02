@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { ConclusionCard } from './ConclusionCard';
 
 function renderWith(ui: React.ReactElement) {
-  return render(<ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>);
+  return render(<ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>);
 }
 
 function basicProps(overrides: Partial<React.ComponentProps<typeof ConclusionCard>> = {}) {
@@ -29,7 +29,7 @@ describe('ConclusionCard (Story 12.5)', () => {
   it('renders the label + the fact\'s ID behind the copy control + body children', () => {
     renderWith(<ConclusionCard {...basicProps()} />);
     expect(screen.getByText('BORN')).toBeInTheDocument();
-    // Rootline 2.0 (docs/ui/ui-rules.md §3): the ID is behind the tag icon, not printed.
+    // Otlet 2.0 (docs/ui/ui-rules.md §3): the ID is behind the tag icon, not printed.
     expect(screen.getByRole('button', { name: /^Copy ID CO-01HX5K3J9P0E2/ })).toBeInTheDocument();
     expect(screen.queryByText(/CO-01HX5K3J9P0E2/)).toBeNull();
     expect(screen.getByText('body content')).toBeInTheDocument();

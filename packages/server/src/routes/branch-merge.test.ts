@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { git, newRequestId, stage, type Principal } from '@ancestry-manager/core';
+import { git, newRequestId, stage, type Principal } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -32,7 +32,7 @@ describe('merge a branch per record (Story 29.6)', () => {
     const r = await app.inject({ method, url, headers: { ...UI, 'x-request-id': newRequestId(), ...headers }, ...(payload ? { payload } : {}) });
     return { status: r.statusCode, body: r.json() as Body };
   };
-  const on = (branch: string) => ({ 'x-rootline-branch': encodeURIComponent(branch) });
+  const on = (branch: string) => ({ 'x-otlet-branch': encodeURIComponent(branch) });
   const createPerson = async (name: string, headers: Record<string, string> = {}) => {
     const r = await http('POST', '/api/create_person', { display_name: name, direct_execute: true }, headers);
     expect(r.status, JSON.stringify(r.body)).toBe(200);

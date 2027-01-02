@@ -2,12 +2,12 @@
 # Story 28.4 — build the image and prove the container keeps nothing inside it.
 # It also proves ffprobe works in the image: an uploaded WAV (generated here) gets a duration.
 # Uses three temp folders (never your real data). Usage: docker/smoke.sh [--no-build]
-# SMOKE_IMAGE picks the image (default ancestry-manager:smoke); CI passes the image it just built.
+# SMOKE_IMAGE picks the image (default otlet:smoke); CI passes the image it just built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE="${SMOKE_IMAGE:-ancestry-manager:smoke}"
-NAME="ancestry-manager-smoke-$$"
+IMAGE="${SMOKE_IMAGE:-otlet:smoke}"
+NAME="otlet-smoke-$$"
 PORT="${SMOKE_PORT:-3997}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ancestry-smoke.XXXXXX")"
 mkdir -p "$TMP/config" "$TMP/state" "$TMP/data"
@@ -33,12 +33,12 @@ if [[ "${1:-}" != "--no-build" ]]; then
 fi
 
 say "image holds no config, state, databases or keys"
-found=$(docker run --rm --entrypoint sh "$IMAGE" -c 'find /app /root /home /config /state /data \( -name ".ancestry-manager.toml" -o -name ".ancestry-manager-state" -o -name "*.db" -o -name "secrets.json" -o -name "server-settings.json" -o -name "id_ed25519*" -o -name ".env" -o -name "ancestry-manager.env" \) -not -path "*/node_modules/*" 2>/dev/null || true')
+found=$(docker run --rm --entrypoint sh "$IMAGE" -c 'find /app /root /home /config /state /data \( -name ".otlet.toml" -o -name ".otlet-state" -o -name ".ancestry-manager.toml" -o -name ".ancestry-manager-state" -o -name "*.db" -o -name "secrets.json" -o -name "server-settings.json" -o -name "id_ed25519*" -o -name ".env" -o -name "otlet.env" -o -name "ancestry-manager.env" \) -not -path "*/node_modules/*" 2>/dev/null || true')
 [[ -z "$found" ]] || fail "found in the image: $found"
 
 run() {
   docker run -d --name "$NAME" --user "$RUN_AS" -p "127.0.0.1:$PORT:3000" \
-    -v "$TMP/config:/config" -v "$TMP/state:/state" -v "$TMP/data:/data" "$IMAGE" >/dev/null
+    -v "$TMP/config:/config" -v "$TMP/state:/state" -v "$TMP/data:/data" "$@" "$IMAGE" >/dev/null
 }
 wait_healthy() {
   for _ in $(seq 1 90); do
@@ -62,7 +62,7 @@ docker exec "$NAME" sh -c 'if [ -f /state/tmp/passwd ]; then export LD_PRELOAD=l
 logs=$(docker logs "$NAME" 2>&1)
 grep -q "Auth setup: open /setup" <<<"$logs" || fail "no auth setup code in the log (auth should be on in server mode)"
 [[ -f "$TMP/state/auth.db" && -f "$TMP/state/index.db" ]] || fail "state was not written to /state"
-[[ -f "$TMP/data/.ancestry-manager-state/server.lock" ]] || fail "no per-repo server lock in /data"
+[[ -f "$TMP/data/.otlet-state/server.lock" ]] || fail "no per-repo server lock in /data"
 
 say "first-run setup through the API: owner, empty archive, basics, finish"
 echo "$body" | grep -q '"status":"setup-required"' || fail "a fresh install should report setup-required"
@@ -114,6 +114,15 @@ entity=$(api "$B/api/get_entity?id=${att//\"/}") || fail "reading the WAV attach
 grep -qE '"duration_seconds":(1|1\.0+|0\.9[0-9]*)[,}]' <<<"$entity" || fail "the WAV attachment has no duration of about 1 s (ffprobe did not run)"
 grep -q '"codec":"pcm_u8"' <<<"$entity" || fail "the WAV attachment has no codec pcm_u8"
 say "ffprobe: WAV attachment has duration 1 s and codec pcm_u8"
+
+say "recreate as a server from before the rename: old state folder name and env names carry over"
+docker rm -f "$NAME" >/dev/null
+mv "$TMP/data/.otlet-state" "$TMP/data/.ancestry-manager-state"
+run -e ANCESTRY_SESSION_IDLE_DAYS=7
+wait_healthy | grep -q '"status":"ready"' || fail "with the old names the server should be ready, not back in setup"
+[[ -f "$TMP/data/.otlet-state/server.lock" && ! -e "$TMP/data/.ancestry-manager-state" ]] || fail "the old state folder was not renamed to .otlet-state"
+docker logs "$NAME" 2>&1 | grep -q "ANCESTRY_SESSION_IDLE_DAYS is an old name" || fail "no warning for the old env name"
+say "old names: folder renamed, env name read with a warning"
 
 say "recreate the container: state survives"
 docker rm -f "$NAME" >/dev/null

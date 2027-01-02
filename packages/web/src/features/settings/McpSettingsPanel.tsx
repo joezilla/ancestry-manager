@@ -38,13 +38,13 @@ import { Icon, ProblemDetailsDisplay, copyText } from '../../ui';
 const KEY = ['settings', 'mcp'] as const;
 
 export function claudeCodeCommand(url: string, token: string | null): string {
-  return `claude mcp add --transport http ancestry ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
+  return `claude mcp add --transport http otlet ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
 }
 export function claudeDesktopConfig(url: string, token: string | null): string {
   const args = ['-y', 'mcp-remote', url, ...(token ? ['--header', 'Authorization:${AUTH_HEADER}'] : [])];
   const server: Record<string, unknown> = { command: 'npx', args };
   if (token) server.env = { AUTH_HEADER: `Bearer ${token}` };
-  return JSON.stringify({ mcpServers: { ancestry: server } }, null, 2);
+  return JSON.stringify({ mcpServers: { otlet: server } }, null, 2);
 }
 
 function CopyBlock({ label, text }: { label: string; text: string }) {

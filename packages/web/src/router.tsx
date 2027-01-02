@@ -64,7 +64,7 @@ const ROUTES: RouteObject[] = [
   { path: 'setup/server', element: <ServerSetupPage /> }, // Owner, server mode
   { path: 'account/password', element: <PasswordPage /> },
   {
-    // The app shell (docs/design/rootline-app/APP_SHELL.md): one header with
+    // The app shell (docs/design/otlet-app/APP_SHELL.md): one header with
     // section tabs. The Tree screen is rendered by the shell itself and kept
     // mounted across tabs, so its routes have no element of their own.
     // <AuthGate> renders the shell unchanged in local mode.

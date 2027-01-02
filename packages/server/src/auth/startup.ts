@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { AuthStore, warmDummyHash } from '@ancestry-manager/core';
+import { AuthStore, warmDummyHash } from '@otlet/core';
 import { LOGIN_FAILURE_WINDOW_MS } from './throttle.js';
 import { createAuthRuntime, type AuthLogger, type AuthRuntime } from './plugin.js';
 import type { AuthMode } from './mode.js';

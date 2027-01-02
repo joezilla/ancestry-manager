@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { SheetHandle } from './PanelRow';
 
 /**
- * A screen's own left column (the Rootline design system's
+ * A screen's own left column (the Otlet design system's
  * LibraryPanel): hidden or shown on wide screens, remembered on this device;
  * a bottom sheet on phones. Albums, Sources, History and the tree's saved
  * views share it (ui-rules §1.1: no app-wide sidebar; §4.3: a sheet below the breakpoint).

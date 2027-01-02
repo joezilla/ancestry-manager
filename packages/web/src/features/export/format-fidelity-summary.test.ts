@@ -41,7 +41,7 @@ describe('formatFidelitySummary', () => {
   });
 
   it('FIDELITY_CATEGORY_LABELS and FIDELITY_CATEGORY_ORDER share the same key set (mirror guard)', () => {
-    // The web bundle deliberately does NOT depend on @ancestry-manager/core
+    // The web bundle deliberately does NOT depend on @otlet/core
     // (would create a `web → core` runtime dep). The label map mirrors core's
     // `CATEGORY_TITLES` (see `packages/core/src/gedcom/fidelity-report.ts`).
     // If a future story adds a FidelityCategory in core, update both this

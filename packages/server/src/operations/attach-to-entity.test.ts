@@ -21,7 +21,7 @@ import {
   gitInit,
   initializeDataRepo,
   upsertEntity,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { attachToEntityOperation } from './attach-to-entity.js';
 import type { ServerContext } from '../context.js';
 
@@ -238,7 +238,7 @@ describe('attach_to_entity.validateAsync — Story 13.5 AC #5 existence check', 
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-to-entity-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -568,7 +568,7 @@ describe('attach_to_entity.apply — Story 13.5 AC #8 frontmatter[] mutation', (
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-apply-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();

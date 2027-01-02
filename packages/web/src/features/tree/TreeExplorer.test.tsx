@@ -108,7 +108,7 @@ describe('TreeExplorer', () => {
   });
 
   it('the "you" lineage anchor, when set in this browser, wins over the first person', async () => {
-    window.localStorage.setItem('ancestry-manager:lineage-anchor', 'gp-dw');
+    window.localStorage.setItem('otlet:lineage-anchor', 'gp-dw');
     renderAt('/tree');
     expect(await screen.findByRole('button', { name: /^Daniel Walsh,.*center$/ })).toBeDefined();
     expect(calls.some((c) => c.url.startsWith('/api/query'))).toBe(false);
@@ -251,7 +251,7 @@ describe('TreeExplorer', () => {
     expect(await screen.findByText("Started from John O'Donovan")).toBeDefined();
   });
 
-  // Rootline 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3).
+  // Otlet 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3).
   it('re-centring on someone else pushes: Back returns to the previous person', async () => {
     const router = renderAt('/tree/p-mo');
     await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
@@ -271,7 +271,7 @@ describe('TreeExplorer', () => {
   });
 
   it('the saved-views column can be hidden and shown again, and the choice is remembered', async () => {
-    window.localStorage.removeItem('rootline.tree.savedViewsHidden');
+    window.localStorage.removeItem('otlet.tree.savedViewsHidden');
     renderAt('/tree');
     await screen.findByRole('button', { name: /center$/ });
     const shell = document.querySelector('.x4-shell')!;
@@ -279,13 +279,13 @@ describe('TreeExplorer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide saved views' }));
     expect(shell.className).toContain('is-side-hidden');
     expect(screen.getByRole('button', { name: 'Show saved views' }).getAttribute('aria-expanded')).toBe('false');
-    expect(window.localStorage.getItem('rootline.tree.savedViewsHidden')).toBe('1');
+    expect(window.localStorage.getItem('otlet.tree.savedViewsHidden')).toBe('1');
     fireEvent.click(screen.getByRole('button', { name: 'Show saved views' }));
     expect(shell.className).not.toContain('is-side-hidden');
-    expect(window.localStorage.getItem('rootline.tree.savedViewsHidden')).toBe('0');
+    expect(window.localStorage.getItem('otlet.tree.savedViewsHidden')).toBe('0');
   });
 
-  // Rootline 2.0, Story 32.5: on phones the saved-views column is a bottom sheet (CSS shows it below md).
+  // Otlet 2.0, Story 32.5: on phones the saved-views column is a bottom sheet (CSS shows it below md).
   it('the Views button opens the saved-views sheet; Close and Escape shut it', async () => {
     renderAt('/tree/p-mo');
     await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });

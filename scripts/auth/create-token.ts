@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes } from '@ancestry-manager/core';
+import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore, say } from './shared.js';
 

@@ -76,7 +76,7 @@ import {
  * filters: from, to, people, places, needs (comma lists).
  */
 
-const PANEL_KEY = 'rootline.albums.panelHidden';
+const PANEL_KEY = 'otlet.albums.panelHidden';
 const isImage = (f: File) => /^image\//.test(f.type) || /\.(jpe?g|png|tiff?|heic|heif|webp)$/i.test(f.name);
 
 export function AlbumsPage() {

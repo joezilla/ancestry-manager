@@ -33,7 +33,7 @@ import {
   restoreAttachmentText,
   writeAttachmentTextCache,
   type MissingAttachmentText,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ExtractError, extractPdfText, type PdfExtractResult } from './extract-pdf-text.js';
 import type { ExtractionQueue } from './extraction-queue.js';

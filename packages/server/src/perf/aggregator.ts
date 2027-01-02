@@ -1,6 +1,6 @@
 import { monitorEventLoopDelay, performance, type EventLoopUtilization } from 'node:perf_hooks';
 import type { Logger } from 'pino';
-import { onPerf, type PerfEvent, type PerfLabels } from '@ancestry-manager/core';
+import { onPerf, type PerfEvent, type PerfLabels } from '@otlet/core';
 
 /**
  * Server-side aggregation of core's perf events (perf mode only).
@@ -94,9 +94,9 @@ export interface PerfSnapshot {
 
 export interface PerfAggregatorOptions {
   logger: Logger;
-  /** `perf_loop` log interval (default ANCESTRY_PERF_INTERVAL_MS or 10 000). */
+  /** `perf_loop` log interval (default OTLET_PERF_INTERVAL_MS or 10 000). */
   intervalMs?: number;
-  /** Log statements at or above this many ms (default ANCESTRY_PERF_SLOW_SQL_MS or 20). */
+  /** Log statements at or above this many ms (default OTLET_PERF_SLOW_SQL_MS or 20). */
   slowSqlMs?: number;
   now?: () => Date;
 }
@@ -160,8 +160,8 @@ export class PerfAggregator {
 
   constructor(options: PerfAggregatorOptions) {
     this.logger = options.logger;
-    this.intervalMs = options.intervalMs ?? envNumber('ANCESTRY_PERF_INTERVAL_MS', 10_000, { min: 1000 });
-    this.slowSqlMs = options.slowSqlMs ?? envNumber('ANCESTRY_PERF_SLOW_SQL_MS', 20, { allowZero: true });
+    this.intervalMs = options.intervalMs ?? envNumber('OTLET_PERF_INTERVAL_MS', 10_000, { min: 1000 });
+    this.slowSqlMs = options.slowSqlMs ?? envNumber('OTLET_PERF_SLOW_SQL_MS', 20, { allowZero: true });
     this.now = options.now ?? (() => new Date());
     this.since = this.now();
   }

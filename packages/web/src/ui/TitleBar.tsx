@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { IdCopy } from './IdCopy';
 
 /**
- * The page title row (Rootline design system, PageTitleRow):
+ * The page title row (Otlet design system, PageTitleRow):
  * a serif title with its facts line, the filter button and one main action;
  * on phones the title opens the screen's list and the main action is a FAB.
  * Used by Albums, Sources and History.

@@ -1,13 +1,13 @@
 import { Drawer } from '@mui/material';
 import { useLocation } from 'react-router';
 import { Link } from '../ui/Link';
-import logoUrl from '@rootline/assets/logo-mark.svg';
+import logoUrl from '@otlet-design/assets/logo-mark.svg';
 import { IconButton } from '../ui-kit/primitives';
 import { BranchSwitcher } from './BranchSwitcher';
 import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 
 /**
- * Rootline 2.0 — the menu drawer on narrow screens (below `md`,
+ * Otlet 2.0 — the menu drawer on narrow screens (below `md`,
  * docs/ui/ui-rules.md §1.4): the branch, every section with its pages, and
  * the header actions that no longer fit. Each destination appears once.
  */
@@ -31,7 +31,7 @@ export function NavDrawer({
       <nav className="sh-drawer-nav" aria-label="Menu">
         <div className="sh-drawer-top">
           <img src={logoUrl} alt="" width="26" height="26" />
-          <span className="sh-drawer-brand">Rootline</span>
+          <span className="sh-drawer-brand">Otlet</span>
           <IconButton icon="close" title="Close menu" onClick={onClose} />
         </div>
         <div className="sh-drawer-branch">

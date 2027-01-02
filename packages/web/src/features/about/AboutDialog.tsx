@@ -24,7 +24,7 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * About Rootline: the version, commit and build time of this web app (stamped
+ * About Otlet: the version, commit and build time of this web app (stamped
  * at build) and of the server it talks to (from /api/health).
  */
 export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -33,10 +33,10 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
   const server = health.data?.data;
   return (
     <AppDialog open={open} onClose={onClose} aria-labelledby="about-title" fullWidth maxWidth="xs">
-      <DialogTitle id="about-title">About Rootline</DialogTitle>
+      <DialogTitle id="about-title">About Otlet</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ color: 'var(--fg-2)', mb: 2 }}>
-          ancestry-manager, a personal genealogy archive.
+          Otlet, a personal genealogy archive.
         </Typography>
         <Typography variant="overline" component="h3">
           Web app

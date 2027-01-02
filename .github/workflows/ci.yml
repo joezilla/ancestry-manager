@@ -1,9 +1,13 @@
 # Story 28.8 — test every push and pull request; publish the server image from dev and main.
 #
 #   pull request, push to dev/main  →  test (typecheck, lint, build, vitest, Playwright from 360 px phone to desktop width)
-#   push to dev                     →  image ghcr.io/<owner>/ancestry-manager:dev, :sha-<short>
+#   push to dev                     →  image ghcr.io/<owner>/otlet:dev, :sha-<short>
 #   push to main                    →  image …:latest, :main, :sha-<short>
 #   push of a tag v1.2.3            →  image …:1.2.3
+#
+# Every image is published under both names, ghcr.io/<owner>/otlet and the old
+# ghcr.io/<owner>/ancestry-manager, so servers on the old name keep updating
+# (docs/operating/moving-to-otlet.md; the CHANGELOG says when the old name stops).
 #
 # The image job smoke-tests the built image (first-run setup, ffprobe on an uploaded WAV, recreate, graceful stop)
 # before it pushes anything. Unraid pulls :latest (docs/operating/unraid.md).
@@ -61,15 +65,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: npx vitest --run --maxWorkers=4
-      # Rootline 2.0 (Story 32.6): real-browser checks at phone, tablet and desktop width
+      # The 2.0 UI (Story 32.6): real-browser checks at phone, tablet and desktop width
       # against a scratch archive with invented records (docs/ui/ui-rules.md §4.8).
       # Story 35.15: plus a 360 px phone project (the @narrow checks), in an isolated server
       # environment (temp config, state and blob folders); one retry on CI, run-unique names.
       - name: Install Chromium for Playwright
-        run: pnpm --filter @ancestry-manager/web exec playwright install --with-deps chromium
+        run: pnpm --filter @otlet/web exec playwright install --with-deps chromium
       - name: Phone, tablet and desktop checks
         timeout-minutes: 20
-        run: pnpm --filter @ancestry-manager/web e2e
+        run: pnpm --filter @otlet/web e2e
 
   image:
     name: Image
@@ -83,7 +87,9 @@ jobs:
       attestations: write
       id-token: write
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/ancestry-manager
+      IMAGE: ghcr.io/${{ github.repository_owner }}/otlet
+      # The name before the rename to Otlet, published alongside for now.
+      OLD_IMAGE: ghcr.io/${{ github.repository_owner }}/ancestry-manager
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,14 +106,16 @@ jobs:
       - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         id: meta
         with:
-          images: ${{ env.IMAGE }}
+          images: |
+            ${{ env.IMAGE }}
+            ${{ env.OLD_IMAGE }}
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=ref,event=branch
             type=sha,prefix=sha-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
             type=semver,pattern={{version}}
           labels: |
-            org.opencontainers.image.title=ancestry-manager
+            org.opencontainers.image.title=otlet
             org.opencontainers.image.version=${{ steps.version.outputs.app_version }}
       - name: Build (for the smoke test)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -120,12 +128,12 @@ jobs:
             APP_REVISION=${{ steps.version.outputs.app_revision }}
             APP_BUILD_TIME=${{ steps.version.outputs.build_time }}
           labels: ${{ steps.meta.outputs.labels }}
-          tags: ancestry-manager:ci
+          tags: otlet:ci
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke test
-        run: SMOKE_IMAGE=ancestry-manager:ci docker/smoke.sh --no-build
+        run: SMOKE_IMAGE=otlet:ci docker/smoke.sh --no-build
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
@@ -149,5 +157,10 @@ jobs:
       - uses: actions/attest-build-provenance@v2
         with:
           subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.OLD_IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true

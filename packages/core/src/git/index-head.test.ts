@@ -222,7 +222,7 @@ describe('index-head follows the app’s own commits (35.17)', () => {
   });
 
   it('local mode: a checkout whose HEAD was only recorded (nothing indexed) is not tracked', async () => {
-    await rm(path.join(root, '.ancestry-manager-state', 'index-head'));
+    await rm(path.join(root, '.otlet-state', 'index-head'));
     expect((await catchUpLocalIndex(root, index)).action).toBe('recorded');
     const recorded = await readIndexHead(root);
     expect((await write()).ok).toBe(true);

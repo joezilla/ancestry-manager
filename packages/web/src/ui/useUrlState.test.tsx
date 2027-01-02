@@ -3,7 +3,7 @@ import { act, render, renderHook, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { patchParams, useUrlParams, useUrlState } from './useUrlState';
 
-/** Rootline 2.0, Story 32.3 — URL state with an explicit push or replace (docs/ui/ui-rules.md §2). */
+/** Otlet 2.0, Story 32.3 — URL state with an explicit push or replace (docs/ui/ui-rules.md §2). */
 const TABS = ['overview', 'family', 'facts'] as const;
 type Tab = (typeof TABS)[number];
 

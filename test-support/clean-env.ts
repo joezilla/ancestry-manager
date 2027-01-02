@@ -1,13 +1,13 @@
 /**
  * Story 35.15 — every Node test file (schema, core, server, scripts, and the
- * web project's Node side) starts from a clean environment: no `ANCESTRY_*`
- * setting from the developer's shell or from run.sh's `.env` (a real blob
+ * web project's Node side) starts from a clean environment: no `OTLET_*`
+ * (or old-name `ANCESTRY_*`, which `@otlet/core` would copy over) setting from the developer's shell or from run.sh's `.env` (a real blob
  * store, state folder, data repo, auth mode) and no git variables that point
  * git at another repository or change what it records (a test run from a git
  * hook inherits GIT_DIR, the author/committer identity and `-c` settings).
  * Tests that need a setting set it themselves.
  *
- * Kept: `ANCESTRY_TEST_*`, the opt-in switches for the MinIO and similar
+ * Kept: `OTLET_TEST_*`, the opt-in switches for the MinIO and similar
  * environment-gated suites (a new gated suite must use that prefix, or this
  * file silently turns it off), and `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM`
  * (how CI or a developer supplies the git identity tests commit with).
@@ -29,7 +29,7 @@ const GIT_REDIRECTS = new Set([
 const GIT_PATTERNS = [/^GIT_(AUTHOR|COMMITTER)_/, /^GIT_CONFIG_(KEY|VALUE)_\d+$/];
 
 for (const key of Object.keys(process.env)) {
-  const ancestry = key.startsWith('ANCESTRY_') && !key.startsWith('ANCESTRY_TEST_');
+  const app = /^(OTLET|ANCESTRY)_/.test(key) && !/^(OTLET|ANCESTRY)_TEST_/.test(key);
   const git = GIT_REDIRECTS.has(key) || GIT_PATTERNS.some((re) => re.test(key));
-  if (ancestry || git) delete process.env[key];
+  if (app || git) delete process.env[key];
 }

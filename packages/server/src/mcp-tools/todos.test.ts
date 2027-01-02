@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { listTodos } from '@ancestry-manager/core';
+import { listTodos } from '@otlet/core';
 import { makeHarness, PROV, type Harness } from './test-harness.js';
 
 /** Story 22.1 — research to-dos over MCP: written directly, with provenance. */

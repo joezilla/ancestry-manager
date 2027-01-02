@@ -40,7 +40,7 @@ An export does not check itself; the **import** verifies everything before resto
 
 ### What is deliberately left out
 
-- **`.ancestry-manager-state/`:**
+- **`.otlet-state/`:**
   - the SQLite index and thumbnails, which are rebuilt automatically;
   - `mcp-http.json`, which holds the MCP access token, a secret. After a restore, generate a new token on the Settings screen.
 - **Remote URLs** (they can contain credentials). The manifest records only remote names.
@@ -56,7 +56,7 @@ pnpm backup:import --from /Volumes/Backup/ancestry-export-2026-12-25 --to ~/src/
 - **Files go into the blob store configured where you import** (environment or `[blob_store]`). Attachment records name their file only by sha256 and size, never by bucket, key or URL, so a full export restores into any store: a new R2 bucket, another S3 bucket, or a local folder. Files the store already has are skipped.
 - **No blob store configured:** an export with files is refused, unless you pass `--skip-blobs` to restore git only (the files are still checked).
 - **A data-only export** restores git only; the report's `blobs.not_in_export` says how many files the records need that weren't in it. They must already be in the configured store.
-- The import builds the index in the restored folder: point `ANCESTRY_DATA_REPO_ROOT` at it and start the app.
+- The import builds the index in the restored folder: point `OTLET_DATA_REPO_ROOT` at it and start the app.
 
 1. **Before anything is written,** the import checks:
    - the sha256 of the bundle and of every blob;
@@ -78,7 +78,7 @@ If any check in step 3 or 4 fails, the restored folder is **kept** for inspectio
 
 **Where you can restore to:**
 - a new or empty folder;
-- **not** into, inside or above the data repo configured for the app (`ANCESTRY_DATA_REPO_ROOT` or `.ancestry-manager.toml`);
+- **not** into, inside or above the data repo configured for the app (`OTLET_DATA_REPO_ROOT` or `.otlet.toml`);
 - **not** inside any git repository, unless you pass `--allow-inside-repo` (for example when your home folder is kept in git).
 
 **The JSON report on stdout** lists refs matched, counts expected vs found, index entities, blobs written, the fsck result, timings, and the remotes to re-add.
@@ -90,7 +90,7 @@ cd ~/src/restored-data
 git remote add origin <url>   # see "remotes_to_readd" in the report
 ```
 
-To run the app on the restored copy, point `ANCESTRY_DATA_REPO_ROOT` (or `data_repo_root` in `.ancestry-manager.toml`) at the restored folder.
+To run the app on the restored copy, point `OTLET_DATA_REPO_ROOT` (or `data_repo_root` in `.otlet.toml`) at the restored folder.
 
 ## Restore tests
 

@@ -9,7 +9,7 @@
  *                      loopback address exposes the port to the network.
  *   MCP_HTTP_TOKEN     bearer token for /mcp. At least 32 characters. A token can
  *                      also be generated on the Settings screen (stored hashed in
- *                      .ancestry-manager-state/); the environment wins. A network
+ *                      .otlet-state/); the environment wins. A network
  *                      bind REQUIRES one of the two (checked at startup).
  *   MCP_ALLOWED_HOSTS  other names of this machine (comma separated;
  *                      "mybox.local" matches any port, "mybox.local:3000" only

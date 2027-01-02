@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { PanelToggle, SidePanelLayout, usePanelHidden, useSidePanel } from './side-panel';
 
-const KEY = 'rootline.test.panelHidden';
+const KEY = 'otlet.test.panelHidden';
 afterEach(() => {
   window.localStorage.removeItem(KEY);
   vi.restoreAllMocks();

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { git, rebuildIndex } from '@ancestry-manager/core';
+import { git, rebuildIndex } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, type Harness } from '../mcp-tools/test-harness.js';
@@ -131,7 +131,7 @@ describe('diff routes and tools', () => {
   });
 
   it('never opens the branch, whatever header or branch argument comes with it', async () => {
-    await get(`/api/diff?id=${P1}&from=main&to=try/bremen`, { 'x-rootline-branch': 'try%2Fbremen' });
+    await get(`/api/diff?id=${P1}&from=main&to=try/bremen`, { 'x-otlet-branch': 'try%2Fbremen' });
     await get('/api/branches/changes?name=try/bremen&branch=try/bremen');
     expect(h.ctx.branches!.isOpen('try/bremen')).toBe(false);
     const viaMcp = await h.call('diff_entity', { id: P1, from: 'main', to: 'try/bremen', branch: 'try/bremen' });

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { ServerResponse } from 'node:http';
-import { newRequestId, type StagedWriteEvent } from '@ancestry-manager/core';
+import { newRequestId, type StagedWriteEvent } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 /**

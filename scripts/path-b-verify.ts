@@ -26,7 +26,7 @@ import {
   readStagedWriteAnyStatus,
   type StagedWriteFrontmatter,
   type StagedWriteRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import {
   findPositional,
   printNoDataRepoError,

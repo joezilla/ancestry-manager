@@ -17,7 +17,7 @@
  *                                           Names are in the body: branch names contain slashes.
  *
  * The checkout stays on main; a branch is viewed by sending its name with each
- * request (X-Rootline-Branch header or ?branch=, see app.ts). Both modes.
+ * request (X-Otlet-Branch header or ?branch=, see app.ts). Both modes.
  * MCP: list_branches, open_branch, request_branch_review, discard_branch.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -44,7 +44,7 @@ import {
   workspaceUserOf,
   revParse,
   isBranchNameShape,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

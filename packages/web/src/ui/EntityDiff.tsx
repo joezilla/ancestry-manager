@@ -13,7 +13,7 @@ import { isItemId, isRecordId } from './record-ids';
  * snapshot compare and hypothesis compare.
  */
 
-/** Names for record IDs inside a diff (Rootline 2.0: names first, docs/ui/ui-rules.md §3). */
+/** Names for record IDs inside a diff (Otlet 2.0: names first, docs/ui/ui-rules.md §3). */
 export const DiffNames = createContext<Record<string, string>>({});
 
 /** Labels for items inside the record (a conclusion's fact), from the change's `item_labels`. */

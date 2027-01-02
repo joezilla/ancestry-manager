@@ -6,7 +6,7 @@ import { create } from 'zustand';
  * theme's mode (main.tsx).
  */
 export type ColorModeSetting = 'light' | 'dark' | 'system';
-const KEY = 'rootline.colorMode';
+const KEY = 'otlet.colorMode';
 
 function readSetting(): ColorModeSetting {
   try {

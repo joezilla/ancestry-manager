@@ -31,7 +31,7 @@ In local mode none of this appears: the app looks exactly as before.
 ## Turning it on
 
 ```sh
-ANCESTRY_AUTH=on pnpm dev        # or [auth] enabled = true in .ancestry-manager.toml
+OTLET_AUTH=on pnpm dev        # or [auth] enabled = true in .otlet.toml
 ```
 
 On the first start with no users, the server prints a one-time code to its terminal:
@@ -52,7 +52,7 @@ pnpm auth:add-user --repo ~/src/my-tree-data --username joe --role owner
 
 - `POST /api/auth/login {"username","password"}` sets an `amt_session` cookie (HttpOnly, SameSite=Lax; Secure on https) and returns a `csrf_token`.
 - Every request that changes something must send that token as `X-CSRF-Token` **and** come from the same origin (an `Origin` header equal to the app's address, or `Sec-Fetch-Site: same-origin`).
-- A login lasts 7 days without use and 30 days at most (`ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS`).
+- A login lasts 7 days without use and 30 days at most (`OTLET_SESSION_IDLE_DAYS`, `OTLET_SESSION_MAX_DAYS`).
 - Five wrong passwords from one address lock that account **for that address** for 15 minutes; the person can still log in from elsewhere, and a stranger can't lock you out. One address may try 20 logins per 15 minutes. Wrong current passwords when changing a password count the same way.
 - New users and password resets get a 16-character temporary password, which must be changed at the first login.
 
@@ -69,20 +69,20 @@ This sets a new password, clears the lock and ends that user's logins.
 ## Behind a reverse proxy (hosting)
 
 ```sh
-ANCESTRY_AUTH=on
-ANCESTRY_TRUST_PROXY=127.0.0.1          # the proxy's address(es): IPs or CIDRs, comma-separated
-ANCESTRY_PUBLIC_ORIGIN=https://tree.example.com
+OTLET_AUTH=on
+OTLET_TRUST_PROXY=127.0.0.1          # the proxy's address(es): IPs or CIDRs, comma-separated
+OTLET_PUBLIC_ORIGIN=https://tree.example.com
 ```
 
 - `X-Forwarded-For` and `X-Forwarded-Proto` are trusted only from those addresses.
 - A proxy setting without auth mode is refused at startup, because behind a proxy every request looks local.
 - In auth mode everyone logs in, including from the machine itself.
-- With `ANCESTRY_PUBLIC_ORIGIN` set, open the app at that address: requests that change something from any other address (such as `http://127.0.0.1:3000`) are refused as cross-site.
+- With `OTLET_PUBLIC_ORIGIN` set, open the app at that address: requests that change something from any other address (such as `http://127.0.0.1:3000`) are refused as cross-site.
 - If the app is reachable on the network without https, the server warns at startup: passwords would cross the network unencrypted.
 
 ## Where the data lives
 
-Users, logins and the activity log are in `<data repo>/.ancestry-manager-state/auth.db` (file mode 0600). It is never committed, it is not part of `backup:export`, and rebuilding the index never touches it. After restoring a backup on a new machine, create the users again.
+Users, logins and the activity log are in `<data repo>/.otlet-state/auth.db` (file mode 0600). It is never committed, it is not part of `backup:export`, and rebuilding the index never touches it. After restoring a backup on a new machine, create the users again.
 
 ## Personal tokens (MCP and the API)
 

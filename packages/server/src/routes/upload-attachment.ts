@@ -18,7 +18,7 @@ import {
   newBatchId,
   newRequestId,
   validateBatchId,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { blobGcGate } from '../attachments/blob-gc-gate.js';
 import {

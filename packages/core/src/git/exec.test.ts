@@ -54,10 +54,10 @@ describe('gitEnv', () => {
 
   it('drops every redirecting variable, keeps the rest, and never prompts; literal pathspecs', () => {
     for (const k of REPO_REDIRECTING_GIT_ENV) setEnv(k, path.join(decoy, '.git'));
-    setEnv('ANCESTRY_TEST_KEEP_ME', 'kept');
+    setEnv('OTLET_TEST_KEEP_ME', 'kept');
     const env = gitEnv();
     for (const k of REPO_REDIRECTING_GIT_ENV) expect(env[k], k).toBeUndefined();
-    expect(env.ANCESTRY_TEST_KEEP_ME).toBe('kept');
+    expect(env.OTLET_TEST_KEEP_ME).toBe('kept');
     expect(env.PATH).toBe(process.env.PATH);
     expect(env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' });
     // A copy: the process environment itself is untouched.

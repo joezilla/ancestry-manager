@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GitError } from '@ancestry-manager/core';
+import { GitError } from '@otlet/core';
 import { UsageError, assertSafeImportTarget, fail, parseFlags, registerCliRedactionRoots } from './cli.js';
-import { BackupError, clearRedactionRoots, redactText } from '@ancestry-manager/core';
+import { BackupError, clearRedactionRoots, redactText } from '@otlet/core';
 
 /** Story 26.8 — CLI argument handling and the restore-target guard. */
 describe('backup CLI', () => {
@@ -35,7 +35,7 @@ describe('backup CLI', () => {
     });
 
     it('refuses the configured data repo, a folder inside it, and a parent of it', async () => {
-      const env = { ANCESTRY_DATA_REPO_ROOT: repo };
+      const env = { OTLET_DATA_REPO_ROOT: repo };
       const appRoot = path.join(root, 'app'); // no toml, no run.sh
       await expect(assertSafeImportTarget(repo, env, appRoot)).rejects.toMatchObject({ code: 'usage' });
       await expect(assertSafeImportTarget(path.join(repo, 'restored'), env, appRoot)).rejects.toMatchObject({ code: 'usage' });
@@ -46,7 +46,7 @@ describe('backup CLI', () => {
     it('also protects the data_repo_root of the app config', async () => {
       const appRoot = path.join(root, 'app');
       await mkdir(appRoot);
-      await writeFile(path.join(appRoot, '.ancestry-manager.toml'), `data_repo_root = "${repo}"\n`);
+      await writeFile(path.join(appRoot, '.otlet.toml'), `data_repo_root = "${repo}"\n`);
       await expect(assertSafeImportTarget(path.join(repo, 'x'), {}, appRoot)).rejects.toMatchObject({ code: 'usage' });
     });
   });
@@ -80,8 +80,8 @@ describe('fail() redaction', () => {
 describe('fail() redaction: review 35.6', () => {
   afterEach(() => clearRedactionRoots());
 
-  it('registers --repo / --data-repo / --to and ANCESTRY_DATA_REPO_ROOT as roots', () => {
-    registerCliRedactionRoots(['node', 'x', '--repo', '/srv/reppot-family', '--to=/srv/reppot-copy'], { ANCESTRY_DATA_REPO_ROOT: '/srv/reppot-env' });
+  it('registers --repo / --data-repo / --to and OTLET_DATA_REPO_ROOT as roots', () => {
+    registerCliRedactionRoots(['node', 'x', '--repo', '/srv/reppot-family', '--to=/srv/reppot-copy'], { OTLET_DATA_REPO_ROOT: '/srv/reppot-env' });
     for (const r of ['/srv/reppot-family', '/srv/reppot-copy', '/srv/reppot-env']) expect(redactText(`open ${r}/people/x.md`)).toBe('open <data-repo>/people/…');
   });
 
@@ -95,7 +95,7 @@ describe('fail() redaction: review 35.6', () => {
     const argv = process.argv;
     process.argv = ['node', 'cli', '--repo', '/srv/reppot-family'];
     try {
-      const { parseFrontmatter } = await import('@ancestry-manager/core');
+      const { parseFrontmatter } = await import('@otlet/core');
       let yamlErr: unknown;
       try {
         parseFrontmatter('---\nname: x\n  bad: [Annelie Reppot\n---\n');

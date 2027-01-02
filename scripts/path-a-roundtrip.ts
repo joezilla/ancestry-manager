@@ -28,7 +28,7 @@ import {
   rebuildIndex,
   withTransaction,
   type FidelityRecord,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import {
   findPositional,
   parseFlag,

@@ -337,7 +337,7 @@ describe('withTransaction saves indexed PDF text to the cache (Story 35.8)', () 
     root = await mkdtemp(path.join(tmpdir(), 'am-atttext-tx-'));
     await initializeDataRepo(root);
     await gitInit(root);
-    idx = await IndexDatabase.open(path.join(root, '.ancestry-manager-state', 'index.db'));
+    idx = await IndexDatabase.open(path.join(root, '.otlet-state', 'index.db'));
   });
   afterEach(async () => {
     idx.close();
@@ -365,7 +365,7 @@ describe('withTransaction saves indexed PDF text to the cache (Story 35.8)', () 
     const cached = JSON.parse(await readFile(path.join(dir, SHA1.slice(0, 2), `${SHA1}.json`), 'utf8'));
     expect(cached).toEqual({ v: 1, sha256_of_content: SHA1, pages });
 
-    const fresh = await IndexDatabase.open(path.join(root, '.ancestry-manager-state', 'fresh', 'index.db'));
+    const fresh = await IndexDatabase.open(path.join(root, '.otlet-state', 'fresh', 'index.db'));
     try {
       // A different folder: its own (empty) cache — copy the entry over as a restore would find it.
       await writeAttachmentTextCache(attachmentTextCacheDir(fresh)!, SHA1, cached);
@@ -390,7 +390,7 @@ describe('a web delete drops the PDF text from search (Story 35.8 AC7, review)',
     root = await mkdtemp(path.join(tmpdir(), 'am-atttext-del-'));
     await initializeDataRepo(root);
     await gitInit(root);
-    idx = await IndexDatabase.open(path.join(root, '.ancestry-manager-state', 'index.db'));
+    idx = await IndexDatabase.open(path.join(root, '.otlet-state', 'index.db'));
   });
   afterEach(async () => {
     idx.close();

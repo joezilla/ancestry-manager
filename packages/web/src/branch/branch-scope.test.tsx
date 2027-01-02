@@ -28,11 +28,11 @@ describe('requests follow the viewed branch', () => {
 
   it('no header on main; the percent-encoded branch otherwise', async () => {
     await apiGet('/api/albums');
-    expect(Object.keys(sent()).map((k) => k.toLowerCase())).not.toContain('x-rootline-branch');
+    expect(Object.keys(sent()).map((k) => k.toLowerCase())).not.toContain('x-otlet-branch');
     fetchSpy.mockClear();
     view('import/żółw');
     await apiGet('/api/albums');
-    expect(sent()['x-rootline-branch']).toBe(encodeURIComponent('import/żółw'));
+    expect(sent()['x-otlet-branch']).toBe(encodeURIComponent('import/żółw'));
   });
 
   it('URLs the browser loads itself carry ?branch= off main', () => {

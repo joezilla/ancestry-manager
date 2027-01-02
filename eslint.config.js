@@ -85,7 +85,7 @@ export default tseslint.config(
     files: ['**/*.test.ts', '**/*.test.tsx'],
     rules: { 'require-yield': 'off' },
   },
-  // Rootline 2.0, Story 32.1: the machine-checkable UI rules (docs/ui/ui-rules.md).
+  // Otlet 2.0, Story 32.1: the machine-checkable UI rules (docs/ui/ui-rules.md).
   // Errors since Story 32.6, once all existing code passed.
   {
     files: ['packages/web/src/**/*.{ts,tsx}'],
@@ -115,10 +115,10 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': 'off' },
   },
   {
-    // Plain Node scripts run inside the container (Story 28.4).
-    files: ['docker/**/*.mjs', 'tools/**/*.mjs', 'packages/server/scripts/**/*.mjs', 'packages/web/e2e/**/*.mjs'],
+    // Plain Node scripts run inside the container (Story 28.4), and the README screenshot script.
+    files: ['docker/**/*.mjs', 'tools/**/*.mjs', 'packages/server/scripts/**/*.mjs', 'packages/web/e2e/**/*.mjs', 'packages/web/scripts/**/*.mjs'],
     languageOptions: {
-      globals: { process: 'readonly', console: 'readonly', fetch: 'readonly', AbortSignal: 'readonly', URL: 'readonly' },
+      globals: { process: 'readonly', console: 'readonly', fetch: 'readonly', AbortSignal: 'readonly', URL: 'readonly', FormData: 'readonly', Blob: 'readonly' },
     },
   },
 );

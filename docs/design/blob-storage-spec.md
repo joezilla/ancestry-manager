@@ -6,7 +6,7 @@ Examples use synthetic IDs and names.
 
 ## 1. The `BlobStore` interface (core, Story 26.2)
 
-Location: `packages/core/src/blobs/`. It is exported from `@ancestry-manager/core`.
+Location: `packages/core/src/blobs/`. It is exported from `@otlet/core`.
 
 ```ts
 /** A blob's identity: lowercase hex SHA-256 of the full content, and its byte count. */
@@ -59,17 +59,17 @@ export interface BlobStore extends BlobSource, BlobSink {   // 26.8 contracts (c
 
 | Driver | Storage | Atomic put | Range | `signedUrl` |
 |---|---|---|---|---|
-| `local` | `ANCESTRY_BLOB_DIR/<key>` (must be outside the data repo; checked at startup) | write to `…/.tmp-<random>`, fsync, rename | `createReadStream({start, end})` | `null` |
-| `s3` | bucket `ANCESTRY_S3_BUCKET` at `ANCESTRY_S3_ENDPOINT` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`) | `PutObject` with `If-None-Match: *` and `x-amz-meta-sha256`; above 64 MiB, multipart through `@aws-sdk/lib-storage`, visible only on completion. A 412 means `existed`. | `GetObject` with `Range` | `@aws-sdk/s3-request-presigner`, `expiresIn` ≤ 604,800 s (R2 maximum); `ResponseContentType`, `ResponseContentDisposition` |
+| `local` | `OTLET_BLOB_DIR/<key>` (must be outside the data repo; checked at startup) | write to `…/.tmp-<random>`, fsync, rename | `createReadStream({start, end})` | `null` |
+| `s3` | bucket `OTLET_S3_BUCKET` at `OTLET_S3_ENDPOINT` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`) | `PutObject` with `If-None-Match: *` and `x-amz-meta-sha256`; above 64 MiB, multipart through `@aws-sdk/lib-storage`, visible only on completion. A 412 means `existed`. | `GetObject` with `Range` | `@aws-sdk/s3-request-presigner`, `expiresIn` ≤ 604,800 s (R2 maximum); `ResponseContentType`, `ResponseContentDisposition` |
 
 - The S3 driver verifies bytes with a hashing pass-through **before** sending (single put) or before completing (multipart). A mismatch aborts the upload.
 - `has()` on S3 is `HeadObject`; it requires the `x-amz-meta-sha256` metadata and a matching `ContentLength`.
 
-**Config** (env, or `[blob_store]` in `.ancestry-manager.toml`, env wins):
-- `ANCESTRY_BLOB_DRIVER`, `ANCESTRY_BLOB_DIR`;
-- `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_REGION`, `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`;
-- `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES`;
-- `ANCESTRY_SIGNED_URL_SECONDS` (default 900).
+**Config** (env, or `[blob_store]` in `.otlet.toml`, env wins):
+- `OTLET_BLOB_DRIVER`, `OTLET_BLOB_DIR`;
+- `OTLET_S3_ENDPOINT`, `OTLET_S3_BUCKET`, `OTLET_S3_REGION`, `OTLET_S3_ACCESS_KEY_ID`, `OTLET_S3_SECRET_ACCESS_KEY`;
+- `OTLET_BLOB_CACHE_DIR`, `OTLET_BLOB_CACHE_MAX_BYTES`;
+- `OTLET_SIGNED_URL_SECONDS` (default 900).
 
 Secrets are never logged and never written to the data repo or to exports.
 
@@ -86,7 +86,7 @@ Secrets are never logged and never written to the data repo or to exports.
 10. `signedUrl` (S3): a GET with the URL returns the bytes, honours `Range`, and has the content type and disposition. After expiry it is refused (short expiry in the test).
 11. 26.8 round trip: an export with the store as `BlobSource`, then an import with a fresh store as `BlobSink`.
 
-The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The binary or container is started by the test setup; 26.2 decides between testcontainers and a pinned binary.
+The MinIO tests run in CI and in `pnpm test` when `OTLET_TEST_MINIO=1`. The binary or container is started by the test setup; 26.2 decides between testcontainers and a pinned binary.
 
 ## 3. Cache and outbox (26.3)
 
@@ -97,7 +97,7 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
   - miss: fetch from the remote, stream to a temp file while hashing, then rename into the cache and serve. A mismatch gives `BlobIntegrityError`, and nothing is cached.
 - **Unreachable remote:** a cache hit is served; a miss gives `BlobUnavailableError`.
 - **Eviction:** LRU by last access time (an index file in the cache folder), down to 90 % of `maxBytes`. Outbox entries never count and are never evicted.
-- **Outbox** (`.ancestry-manager-state/blob-outbox/`): `put()` while the remote is unreachable, or failing with a network error, writes the verified blob to the outbox and returns `'stored'`.
+- **Outbox** (`.otlet-state/blob-outbox/`): `put()` while the remote is unreachable, or failing with a network error, writes the verified blob to the outbox and returns `'stored'`.
   - *As built (26.3):* `put()` **always** writes the verified blob to the outbox first, then uploads from that file. A source stream can't be replayed after a failed upload; a file can, so every upload is retryable. On success the file moves into the cache. Only a queued blob whose bytes no longer match its checksum is set aside, in `blob-outbox/failed/` with a reason file; every other failure keeps it queued and retried. The one case where a queued copy is removed: the caller's own `put()` finds the bytes it just verified no longer read back correctly; the caller gets the error and still has the original. A custom cache folder must not overlap the outbox or sit inside the data repo outside the state folder.
   - A drainer retries with backoff (1 s → 5 min); each blob goes up with a conditional put, then moves into the cache.
   - `outboxStatus()` returns `{ pending, bytes, oldest?: ISO, failed, last_error?, next_attempt?: ISO, online }` for the UI and `/api/health` (as built in 26.3).
@@ -156,7 +156,7 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
   - **reject**: blob proposals are never unlinked; bulk reject still unlinks the uploaded file of a **git** proposal (Story 13.6), as before;
   - readers that only build a path for a v1 or git record, or describe fields, stay path-based on purpose: `operations/{approve,create-source}.ts`, `quality/compute.ts`, `schema-validation/dual-write-check.ts`, `attachments/rules.ts`, `routes/create-attachment.ts` (a guard test lists them with a reason each). The path route `routes/attachment.ts` keeps its own containment checks; the accessor has equivalent ones;
   - references are read from the **working tree** (records and staging files on disk), not HEAD: an uncommitted record still protects its blob;
-  - the **grace period protects recent use**, not only the blob's stored age: a blob referenced by a record in the last grace window (git history of `attachment-records/`) or uploaded in it (the upload ledger `.ancestry-manager-state/blob-uploads.log`, deduplicated re-uploads included) is never deletable;
+  - the **grace period protects recent use**, not only the blob's stored age: a blob referenced by a record in the last grace window (git history of `attachment-records/`) or uploaded in it (the upload ledger `.otlet-state/blob-uploads.log`, deduplicated re-uploads included) is never deletable;
   - `verify` is **CLI only** (`blobs:audit --verify`): it reads past the read cache, reports damaged or unreadable blobs one by one, and is not offered over MCP (it downloads the whole store);
   - `blobs:gc --delete` holds the server lock while it runs, refuses unless the clone is level with its upstream (the store may be shared with other clones, whose proposals it can't see), stops at the first failed delete and still commits the report; the commit subject is `maintenance: deleted N unreferenced blobs, reclaimed M MB`.
 - *As built (26.4b, web):*
@@ -172,14 +172,14 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 `GET /api/serve_attachment/:id` (and the path route `GET /api/attachment?path=`):
 1. Load the record, then check read permission (Epic 27 hooks in here).
 2. Then, by where the binary lives:
-   - `storage: blob` with the S3 driver: **302** to `signedUrl(sha256, { expiresSeconds: ANCESTRY_SIGNED_URL_SECONDS, contentType: mime, filename: original_filename })`, with `Cache-Control: private, no-store` on the redirect.
+   - `storage: blob` with the S3 driver: **302** to `signedUrl(sha256, { expiresSeconds: OTLET_SIGNED_URL_SECONDS, contentType: mime, filename: original_filename })`, with `Cache-Control: private, no-store` on the redirect.
    - `storage: blob` with the local driver, or `storage: git`: stream with ETag `"<sha256>"`, `If-None-Match` → 304, and **`Range` → 206 / `Content-Range`**. 416 for an unsatisfiable range. `Content-Type` from `mime`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename*=UTF-8''…`.
 
-**Thumbnails:** `attachment_thumbnail` reads `getDerived(sha256, 'thumb-256.png')` (PDF: `pdf-p1-256.png`). If it's missing, it renders from `openAttachment`, then `putDerived`. The existing `.ancestry-manager-state/thumbs/` cache is retired.
+**Thumbnails:** `attachment_thumbnail` reads `getDerived(sha256, 'thumb-256.png')` (PDF: `pdf-p1-256.png`). If it's missing, it renders from `openAttachment`, then `putDerived`. The existing `.otlet-state/thumbs/` cache is retired.
 
 *As built (26.5):*
 - One serving policy for both routes and thumbnails (`server/src/attachments/serving-policy.ts`): the record's MIME only when it is in its kind's allow-list (else the extension type for git, octet-stream for blob); HTML, SVG and XML are never inline; RFC 6266/5987 disposition (core `contentDisposition`, the same function the S3 driver signs with); `Accept-Ranges`, exact `Content-Length` from `stat` / `store.stat` (never the record); a single `bytes=` range → 206, unsatisfiable → 416 `bytes */size`, multi-range or malformed → 200; `If-Range`; `If-None-Match` lists and weak tags; HEAD without opening the file. `canReadAttachment` is the Epic 27 hook.
-- S3-backed blobs → 302 (`private, no-store`) unless `ANCESTRY_BLOB_REDIRECT=off`, the blob is only in the outbox, or signing fails (then streamed from a local copy, or 503). Whole-blob streams are verified, holding back the last chunk until the hash matches.
+- S3-backed blobs → 302 (`private, no-store`) unless `OTLET_BLOB_REDIRECT=off`, the blob is only in the outbox, or signing fails (then streamed from a local copy, or 503). Whole-blob streams are verified, holding back the last chunk until the hash matches.
 - The cached store reads a range from the remote on a cache miss and fills the cache in the background.
 - Thumbnails: `pdf-p1-320.png` and (images, owner decision) `thumb-320.webp`, kept at 320 px instead of 256; for every record with a sha256 when a store exists, else `thumbs/` as before. They are streamed by the server (small, and cached locally by the cached store) rather than redirected. Derived files of sources that are not cached locally (git records) are read from the remote each time, and a failed `putDerived` still serves the rendered thumbnail.
 - ffprobe reads `localPath` (local driver, outbox or cache copy; a copy that vanishes mid-probe falls back to the verified temporary copy) or a signed URL (media lifetime); the temporary copy is the last resort. Review: `-protocol_whitelist https,tls,tcp` for URLs and `file` for local files, plus `-format_whitelist` (media demuxers only: no playlists or concat lists).

@@ -88,7 +88,7 @@ export function ConclusionCard({
           borderBottom: '1px solid var(--border-1)',
         }}
       >
-        {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the fact's ID behind the tag icon. */}
+        {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the fact's ID behind the tag icon. */}
         <IdCopy id={conclusionId} />
         <Typography
           variant="overline"

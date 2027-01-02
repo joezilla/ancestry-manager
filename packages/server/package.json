@@ -1,8 +1,8 @@
 {
-  "name": "@ancestry-manager/server",
+  "name": "@otlet/server",
   "version": "2.1.0",
   "private": true,
-  "description": "Node + TypeScript server: Fastify HTTP API + co-resident Anthropic MCP server. Both surfaces share the @ancestry-manager/core data-access library.",
+  "description": "Node + TypeScript server: Fastify HTTP API + co-resident Anthropic MCP server. Both surfaces share the @otlet/core data-access library.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,8 +21,8 @@
     "dev:local": "tsx --watch src/index.ts"
   },
   "dependencies": {
-    "@ancestry-manager/core": "workspace:*",
-    "@ancestry-manager/schema": "workspace:*",
+    "@otlet/core": "workspace:*",
+    "@otlet/schema": "workspace:*",
     "@fastify/cookie": "^11.1.6",
     "@fastify/multipart": "^10.1.10",
     "@fastify/static": "^11.0.0",

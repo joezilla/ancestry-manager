@@ -13,7 +13,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { RepoLayoutError, scanEntityFiles } from '@ancestry-manager/core';
+import { RepoLayoutError, scanEntityFiles } from '@otlet/core';
 import path from 'node:path';
 import type { ServerContext } from '../context.js';
 import type { ExtractionQueue } from './extraction-queue.js';

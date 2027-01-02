@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 import { EvidenceTab } from './EvidenceTab';
 import type { Backlink } from '../backlinks/types';
 
@@ -101,7 +101,7 @@ describe('EvidenceTab', () => {
     });
     expect(screen.getByTestId(`source-card-${SOURCE_ID}`)).toBeInTheDocument();
     // Delete buttons render but are disabled (update_source_metadata whitelist gap).
-    // Rootline 2.0: no disabled "coming soon" delete buttons (docs/ui/ui-rules.md §1.5).
+    // Otlet 2.0: no disabled "coming soon" delete buttons (docs/ui/ui-rules.md §1.5).
     expect(screen.queryByLabelText(/Delete source backlink/i)).toBeNull();
   });
 

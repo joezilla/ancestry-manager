@@ -191,7 +191,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
 
   return (
     <Box>
-      {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the change and its target by name; IDs behind the tag icons. */}
+      {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the change and its target by name; IDs behind the tag icons. */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
         <Typography variant="h4" component="h1" sx={{ m: 0 }}>
           {operationLabel(detail.operation)}

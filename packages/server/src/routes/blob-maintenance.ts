@@ -44,7 +44,7 @@ import {
   verifyStoredBlob,
   withRepoWriteLock,
   safeErrorSummary,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { attachmentInfo, lastKnownInfo } from './blob-maintenance-names.js';
 import { detectMimeFromStream } from './upload-attachment-validate.js';
 import { RangeNotSatisfiableError, sendRanged, servedType } from '../attachments/serving-policy.js';

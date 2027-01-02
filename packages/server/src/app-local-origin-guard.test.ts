@@ -11,7 +11,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import FormData from 'form-data';
 import type { FastifyInstance } from 'fastify';
-import { createLocalBlobStore, type BlobStore } from '@ancestry-manager/core';
+import { createLocalBlobStore, type BlobStore } from '@otlet/core';
 import { buildApp } from './app.js';
 import { buildDefaultRegistry } from './operations/index.js';
 import { makeHarness, type Harness } from './mcp-tools/test-harness.js';

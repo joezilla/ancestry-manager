@@ -13,14 +13,14 @@
 
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { BlobUnavailableError, isRepoBusyError, readAttachmentBuffer, readEntity, runOutsideWriteLock } from '@ancestry-manager/core';
+import { BlobUnavailableError, isRepoBusyError, readAttachmentBuffer, readEntity, runOutsideWriteLock } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { extractPdfText, ExtractError } from './extract-pdf-text.js';
 import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
 import { outsideRequest } from '../auth/acting.js';
 import { actingBranchName, acquireBranch, runInBranch } from '../branch/acting-branch.js';
-import { BranchError } from '@ancestry-manager/core';
-import { MAIN_BRANCH, type MissingAttachmentText } from '@ancestry-manager/core';
+import { BranchError } from '@otlet/core';
+import { MAIN_BRANCH, type MissingAttachmentText } from '@otlet/core';
 import { restoreOneAttachmentText, type TextRestoreDeps, type TextRestoreJobResult, type TextRestoreOutcome } from './text-restore.js';
 
 export interface ExtractionQueueStatus {

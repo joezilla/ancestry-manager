@@ -8,7 +8,7 @@ import {
   newRequestId,
   parseFrontmatter,
   type BulkRejectResult,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 
 /**
  * Cap staged-frontmatter reads to 1 MB. Staging files

@@ -30,7 +30,7 @@ export function useBranches() {
 }
 
 /**
- * Rootline 2.0; the header slot after the logo: the
+ * Otlet 2.0; the header slot after the logo: the
  * branch this tab is viewing, and a quick switch. Picking a branch opens the
  * same page on it (?branch=, push); nothing changes on the server. Creating
  * and discarding branches, and snapshots, live on the History screen

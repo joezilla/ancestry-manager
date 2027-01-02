@@ -100,7 +100,7 @@ export function BatchHeader({ batchId }: BatchHeaderProps) {
     >
       <Stack spacing={1.25}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the batch's ID behind the tag icon, not as the heading. */}
+          {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the batch's ID behind the tag icon, not as the heading. */}
           <Typography variant="subtitle2">AI batch</Typography>
           <IdCopy id={batchId} />
         </Stack>

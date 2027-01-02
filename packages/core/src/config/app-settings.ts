@@ -4,7 +4,7 @@ import path from 'node:path';
 
 /**
  * The settings files the app writes (ADR-P5 decision 4,
- * server-deployment-spec §4). The hand-edited `.ancestry-manager.toml` is
+ * server-deployment-spec §4). The hand-edited `.otlet.toml` is
  * never written; the wizard and Settings → Server write only these two files
  * in the config folder, atomically and at mode 0600. Secrets live only in
  * `secrets.json` and are never logged, returned by an API or put in an error.

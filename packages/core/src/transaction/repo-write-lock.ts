@@ -84,7 +84,7 @@ function queueFor(key: string): RepoQueue {
 }
 
 function envTimeout(): number {
-  const raw = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+  const raw = process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
   const n = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_TIMEOUT_MS) : DEFAULT_WRITE_LOCK_TIMEOUT_MS;
 }

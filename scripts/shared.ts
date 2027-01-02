@@ -5,15 +5,15 @@
  * The "no console.*" project rule applies to server/library code, not here.
  */
 
-import { loadSettingsSnapshot, resolveDataRepoRoot as resolveSettingsDataRepoRoot } from '@ancestry-manager/core';
+import { loadSettingsSnapshot, resolveDataRepoRoot as resolveSettingsDataRepoRoot } from '@otlet/core';
 
 export type ScriptExit = 0 | 1 | 2;
 
 /**
  * Resolve the data repo root in the same precedence order the server uses:
  *   1. `--data-repo <path>` CLI flag
- *   2. `ANCESTRY_DATA_REPO_ROOT` env var
- *   3. `.ancestry-manager.toml` `data_repo_root` key (cwd-relative)
+ *   2. `OTLET_DATA_REPO_ROOT` env var
+ *   3. `.otlet.toml` `data_repo_root` key (cwd-relative)
  *
  * Returns the resolved path or null if not configured.
  */
@@ -22,10 +22,10 @@ export async function resolveDataRepoRoot(args: string[]): Promise<string | null
   if (flagIdx !== -1 && args[flagIdx + 1]) {
     return args[flagIdx + 1] ?? null;
   }
-  if (process.env.ANCESTRY_DATA_REPO_ROOT) {
-    return process.env.ANCESTRY_DATA_REPO_ROOT;
+  if (process.env.OTLET_DATA_REPO_ROOT) {
+    return process.env.OTLET_DATA_REPO_ROOT;
   }
-  // Env > .ancestry-manager.toml > app-written settings, in the config folder.
+  // Env > .otlet.toml > app-written settings, in the config folder.
   return resolveSettingsDataRepoRoot(await loadSettingsSnapshot(process.env)).value ?? null;
 }
 
@@ -39,8 +39,8 @@ export function printNoDataRepoError(): ScriptExit {
     'Error: data repo root is not configured.\n' +
       '\n' +
       'Set one of:\n' +
-      '  - ANCESTRY_DATA_REPO_ROOT environment variable\n' +
-      '  - data_repo_root = "/path/to/repo" in .ancestry-manager.toml (cwd-relative)\n' +
+      '  - OTLET_DATA_REPO_ROOT environment variable\n' +
+      '  - data_repo_root = "/path/to/repo" in .otlet.toml (cwd-relative)\n' +
       '  - --data-repo <path> CLI flag',
   );
   return 1;

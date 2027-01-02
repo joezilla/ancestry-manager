@@ -9,51 +9,51 @@ import { runShutdownHooks } from './shutdown-hooks.js';
 /** Story 28.3 — server mode, log redaction and shutdown hooks. */
 describe('resolveServerMode', () => {
   it('is off by default and passes the environment through untouched', () => {
-    const env = { ANCESTRY_AUTH: 'off' };
+    const env = { OTLET_AUTH: 'off' };
     const m = resolveServerMode(env);
     expect(m.enabled).toBe(false);
     expect(m.authEnv).toBe(env);
-    expect(resolveServerMode({ ANCESTRY_SERVER_MODE: 'off' }).enabled).toBe(false);
-    expect(resolveServerMode({ ANCESTRY_SERVER_MODE: '' }).enabled).toBe(false);
+    expect(resolveServerMode({ OTLET_SERVER_MODE: 'off' }).enabled).toBe(false);
+    expect(resolveServerMode({ OTLET_SERVER_MODE: '' }).enabled).toBe(false);
   });
 
   it('turns auth on when nothing sets it', () => {
-    const env = { ANCESTRY_SERVER_MODE: 'on', ANCESTRY_STATE_DIR: '/state' };
+    const env = { OTLET_SERVER_MODE: 'on', OTLET_STATE_DIR: '/state' };
     const m = resolveServerMode(env);
     expect(m.enabled).toBe(true);
-    expect(m.authEnv.ANCESTRY_AUTH).toBe('on');
+    expect(m.authEnv.OTLET_AUTH).toBe('on');
     expect(resolveAuthMode(m.authEnv).enabled).toBe(true);
-    expect(env).not.toHaveProperty('ANCESTRY_AUTH'); // never mutates the caller's env
+    expect(env).not.toHaveProperty('OTLET_AUTH'); // never mutates the caller's env
   });
 
   it('refuses an explicit off from the environment or the toml', () => {
-    expect(() => resolveServerMode({ ANCESTRY_SERVER_MODE: '1', ANCESTRY_STATE_DIR: '/state', ANCESTRY_AUTH: 'off' })).toThrow(/requires auth/);
-    expect(() => resolveServerMode({ ANCESTRY_SERVER_MODE: 'true', ANCESTRY_STATE_DIR: '/state' }, '[auth]\nenabled = false\n')).toThrow(ServerModeError);
+    expect(() => resolveServerMode({ OTLET_SERVER_MODE: '1', OTLET_STATE_DIR: '/state', OTLET_AUTH: 'off' })).toThrow(/requires auth/);
+    expect(() => resolveServerMode({ OTLET_SERVER_MODE: 'true', OTLET_STATE_DIR: '/state' }, '[auth]\nenabled = false\n')).toThrow(ServerModeError);
   });
 
   it('keeps an explicit on and refuses every other spelling', () => {
-    const m = resolveServerMode({ ANCESTRY_SERVER_MODE: 'on', ANCESTRY_STATE_DIR: '/state' }, '[auth]\nenabled = true\n');
+    const m = resolveServerMode({ OTLET_SERVER_MODE: 'on', OTLET_STATE_DIR: '/state' }, '[auth]\nenabled = true\n');
     expect(m.enabled).toBe(true);
-    expect(m.authEnv.ANCESTRY_AUTH).toBeUndefined();
+    expect(m.authEnv.OTLET_AUTH).toBeUndefined();
     for (const v of ['0', 'no', 'disabled', 'false', 'OFF']) {
-      expect(() => resolveServerMode({ ANCESTRY_SERVER_MODE: 'on', ANCESTRY_STATE_DIR: '/state', ANCESTRY_AUTH: v })).toThrow(ServerModeError);
+      expect(() => resolveServerMode({ OTLET_SERVER_MODE: 'on', OTLET_STATE_DIR: '/state', OTLET_AUTH: v })).toThrow(ServerModeError);
     }
   });
 
   it('assertServerModeAuth refuses server mode with auth resolved off', () => {
-    const on = resolveServerMode({ ANCESTRY_SERVER_MODE: 'on', ANCESTRY_STATE_DIR: '/state' });
+    const on = resolveServerMode({ OTLET_SERVER_MODE: 'on', OTLET_STATE_DIR: '/state' });
     expect(() => assertServerModeAuth(on, { enabled: false })).toThrow(/requires auth/);
     expect(() => assertServerModeAuth(on, { enabled: true })).not.toThrow();
     expect(() => assertServerModeAuth(resolveServerMode({}), { enabled: false })).not.toThrow();
   });
 
-  it('needs an absolute ANCESTRY_STATE_DIR', () => {
-    expect(() => resolveServerMode({ ANCESTRY_SERVER_MODE: 'on' })).toThrow(/ANCESTRY_STATE_DIR/);
-    expect(() => resolveServerMode({ ANCESTRY_SERVER_MODE: 'on', ANCESTRY_STATE_DIR: 'state' })).toThrow(/absolute/);
+  it('needs an absolute OTLET_STATE_DIR', () => {
+    expect(() => resolveServerMode({ OTLET_SERVER_MODE: 'on' })).toThrow(/OTLET_STATE_DIR/);
+    expect(() => resolveServerMode({ OTLET_SERVER_MODE: 'on', OTLET_STATE_DIR: 'state' })).toThrow(/absolute/);
   });
 
   it('rejects a value that is neither on nor off', () => {
-    expect(() => resolveServerMode({ ANCESTRY_SERVER_MODE: 'maybe' })).toThrow(/on or off/);
+    expect(() => resolveServerMode({ OTLET_SERVER_MODE: 'maybe' })).toThrow(/on or off/);
   });
 });
 
@@ -107,7 +107,7 @@ describe('request logs are redacted too (Fastify logger)', () => {
     const { buildServerContext } = await import('./context.js');
     const { buildApp } = await import('./app.js');
     const { buildDefaultRegistry } = await import('./operations/index.js');
-    const { gitInit } = await import('@ancestry-manager/core');
+    const { gitInit } = await import('@otlet/core');
     const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-redact-'));
     await gitInit(dir);
     const ctx = await buildServerContext({ dataRepoRoot: dir, useInMemoryIndex: true, blobStoreConfig: null, port: 0, logger: pino({ level: 'info' }, new Writable({ write: (_c, _e, cb) => cb() })) });

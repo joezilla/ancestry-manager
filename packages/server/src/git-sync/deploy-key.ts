@@ -77,7 +77,7 @@ export async function ensureDeployKey(configDir: string, opts: { rotate?: boolea
   }
   // Generate into a temp name first, so a failed keygen never leaves the server
   // without a key, and ssh-keygen never stops to ask "Overwrite (y/n)?".
-  const comment = opts.comment ?? `ancestry-manager@${os.hostname()}`;
+  const comment = opts.comment ?? `otlet@${os.hostname()}`;
   const tmp = `${keyPath(configDir)}.new-${process.pid}`;
   await rm(tmp, { force: true });
   await rm(`${tmp}.pub`, { force: true });

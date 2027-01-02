@@ -4,7 +4,7 @@ import {
   queryEntities,
   type EntityType,
   type QueryOrderBy,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

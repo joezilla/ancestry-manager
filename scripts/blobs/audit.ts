@@ -2,12 +2,12 @@
  * `blobs:audit`: read-only audit of the blob store against the
  * attachment records (missing, unreferenced, size mismatches, shared).
  *
- *   pnpm --filter @ancestry-manager/scripts blobs:audit --repo <data repo> [--verify] [--json]
+ *   pnpm --filter @otlet/scripts blobs:audit --repo <data repo> [--verify] [--json]
  *
  * Changes nothing. Prints ids, hashes and sizes only (no names, no secrets).
  */
 import { pathToFileURL } from 'node:url';
-import { auditBlobs } from '@ancestry-manager/core';
+import { auditBlobs } from '@otlet/core';
 import { parseFlags } from '../backup/cli.js';
 import { fail, openStoreForRepo, say } from './store-cli.js';
 

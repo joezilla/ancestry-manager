@@ -19,7 +19,7 @@ import {
   parseDecisionTrailers,
   parseStagingFile,
   decidedFromHistory,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
@@ -74,7 +74,7 @@ async function harness(auth: boolean): Promise<H> {
   const app = await buildApp({
     ctx,
     registry: buildDefaultRegistry(),
-    ...(auth ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger, setupCode: () => null }) } : {}),
+    ...(auth ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger, setupCode: () => null }) } : {}),
   });
   const login = async (u: string) => {
     const r = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { origin: ORIGIN }, payload: { username: u, password: PW } });

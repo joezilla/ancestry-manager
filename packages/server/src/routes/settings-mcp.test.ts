@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
-import { BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, initializeDataRepo } from '@ancestry-manager/core';
+import { BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, initializeDataRepo } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';

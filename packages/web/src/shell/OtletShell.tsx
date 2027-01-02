@@ -1,10 +1,10 @@
 /**
- * Rootline · App shell (docs/design/rootline-app/APP_SHELL.md, PLAN.md §1).
+ * Otlet · App shell (docs/design/otlet-app/APP_SHELL.md, PLAN.md §1).
  *
  * One 60 px header for the whole app: logo, the branch switcher, the section
  * tabs, global search, and inbox / review queue / user. No app-wide sidebar:
  * the left column belongs to each screen. Below `md` the tabs and the actions
- * that no longer fit move into a menu drawer (Rootline 2.0;
+ * that no longer fit move into a menu drawer (Otlet 2.0;
  * docs/ui/ui-rules.md §1). Every destination appears in exactly one place.
  *
  * Routing: real routes, not the spec's hash routes (the user's brief wins).
@@ -14,10 +14,10 @@
  */
 import { LiveChangeNotice } from '../live/LiveChangeNotice';
 import { UploadQueueChip } from './UploadQueueChip';
-import '@rootline/shell-css';
+import '@otlet-design/shell-css';
 import '../ui-kit/kit.css';
 import './shell-app.css';
-import logoUrl from '@rootline/assets/logo-mark.svg';
+import logoUrl from '@otlet-design/assets/logo-mark.svg';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { Link, NavLink } from '../ui/Link';
@@ -122,7 +122,7 @@ const OWNER_PAGES = [
   { label: 'Users and activity', to: '/settings/users', icon: 'manage_accounts' },
 ];
 
-export function RootlineShell() {
+export function OtletShell() {
   const location = useLocation();
   const navigate = useNavigate();
   // Auth mode: the account group and role-filtered pages. In local
@@ -218,14 +218,14 @@ export function RootlineShell() {
         <Link
           className="sh-brand"
           to="/tree"
-          aria-label="Rootline"
+          aria-label="Otlet"
           onClick={(e) => {
             e.preventDefault();
             goTo('tree');
           }}
         >
           <img src={logoUrl} alt="" width="26" height="26" />
-          <span className="sh-brand-l">Rootline</span>
+          <span className="sh-brand-l">Otlet</span>
         </Link>
         <span className="sh-wide">
           <BranchSwitcher />
@@ -406,7 +406,7 @@ export function RootlineShell() {
               <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
                 info
               </span>
-              About Rootline
+              About Otlet
             </MenuItem>
           </Menu>
           <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />

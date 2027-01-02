@@ -5,7 +5,7 @@ import {
   readStagedWriteAnyStatus,
   type StagedWriteFrontmatter,
   type StagedWriteRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   internalProblem,

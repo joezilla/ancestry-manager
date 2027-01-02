@@ -192,7 +192,7 @@ export async function readAttachmentBuffer(ctx: AttachmentContentContext, fm: Re
 /**
  * Run `fn` with a local file path for the binary, for tools that need one
  * (ffprobe, exifr). git: the real file. blob: a verified temporary copy under
- * `<repo>/.ancestry-manager-state/tmp/`, removed afterwards even when `fn` throws.
+ * `<repo>/.otlet-state/tmp/`, removed afterwards even when `fn` throws.
  */
 export async function withAttachmentFile<T>(ctx: AttachmentContentContext, fm: Record<string, unknown>, fn: (filePath: string) => Promise<T>): Promise<T> {
   const loc = attachmentContent(fm);

@@ -149,7 +149,7 @@ async function trackedFiles(root: string, prefix: string): Promise<string[]> {
  * server and a restore set it up; make sure it does before checking the tree.
  */
 async function ensureStateDirIgnored(root: string): Promise<void> {
-  // The repo's own ignored state folder (whether or not ANCESTRY_STATE_DIR moves the state elsewhere).
+  // The repo's own ignored state folder (whether or not OTLET_STATE_DIR moves the state elsewhere).
   // With the state elsewhere and no folder here, there is nothing to ignore.
   const dir = repoStateDir(root);
   if (stateDir(root) !== dir && !(await stat(dir).then(() => true, () => false))) return;

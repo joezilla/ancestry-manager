@@ -38,7 +38,7 @@ import {
   rebuild as rebuildStaging,
   rebuildIndex,
   type BlobStore,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, parseFlags, say as sayBase } from '../backup/cli.js';
 

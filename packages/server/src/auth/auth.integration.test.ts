@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@ancestry-manager/core';
+import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
@@ -54,7 +54,7 @@ async function harness(opts: { mode?: Partial<AuthMode>; withOwner?: boolean } =
   };
   const clock = { t: Date.parse('2026-12-25T10:00:00.000Z') };
   const store = AuthStore.openInMemory({ now: () => new Date(clock.t) });
-  const mode = { ...resolveAuthMode({ ANCESTRY_AUTH: 'on' }), ...opts.mode };
+  const mode = { ...resolveAuthMode({ OTLET_AUTH: 'on' }), ...opts.mode };
   const rt = createAuthRuntime({ store, mode, logger, setupCode: () => (store.countActiveOwners() === 0 ? SETUP_CODE : null), ownerCommitEmail: 'owner@example.test' });
   if (opts.withOwner !== false) store.createUser({ username: 'owner', display_name: 'Owner', role: 'owner', password_hash: await hashPassword(OWNER_PW) });
   const app = await buildApp({ ctx, registry: buildDefaultRegistry(), auth: rt });
@@ -532,7 +532,7 @@ describe('startAuth (real auth.db)', () => {
     const printed: string[] = [];
     const lines: string[] = [];
     const logger = pino({ level: 'info' }, { write: (s: string) => lines.push(s) });
-    const mode = resolveAuthMode({ ANCESTRY_AUTH: 'on' });
+    const mode = resolveAuthMode({ OTLET_AUTH: 'on' });
     const a = startAuth({ dataRepoRoot: repo, mode, logger, print: (l) => printed.push(l) });
     const code = a.runtime.setupCode()!;
     expect(code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);

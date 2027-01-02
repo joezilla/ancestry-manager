@@ -24,10 +24,10 @@ import { buildMcpServer } from '../mcp.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
 import { MCP_HTTP_BODY_LIMIT } from '../mcp-tools/limits.js';
-import { perfEnabled, recordSpan } from '@ancestry-manager/core';
+import { perfEnabled, recordSpan } from '@otlet/core';
 import type { IncomingMessage } from 'node:http';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 import { parseBearer } from '../auth/tokens.js';
 
 export const MCP_HTTP_PATH = '/mcp';
@@ -77,7 +77,7 @@ export function registerMcpHttpRoute(
           request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip, auth_mode: true }, 'mcp_http_unauthorized');
           onTokenRejected?.(request, b.kind === 'bearer' ? b.value.slice(-4) : b.kind === 'none' ? 'none' : 'malformed');
           rpcError(reply, 401, -32001, 'Unauthorized: auth mode needs a personal token (Authorization: Bearer amt_…; create one with POST /api/tokens or pnpm auth:create-token)', {
-            'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+            'www-authenticate': 'Bearer realm="otlet-mcp"',
           });
           return reply;
         }
@@ -92,7 +92,7 @@ export function registerMcpHttpRoute(
       if (auth === 'unauthorized') {
         request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip }, 'mcp_http_unauthorized');
         rpcError(reply, 401, -32001, 'Unauthorized: send Authorization: Bearer <token> (generate one on the Settings screen)', {
-          'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+          'www-authenticate': 'Bearer realm="otlet-mcp"',
         });
         return reply;
       }

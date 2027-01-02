@@ -4,7 +4,7 @@ import {
   readEntity,
   type TransactionContext,
   validateDateValue,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import {
   validationProblem,
   type ProblemDetails,

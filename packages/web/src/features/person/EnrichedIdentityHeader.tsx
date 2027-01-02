@@ -215,7 +215,7 @@ export function EnrichedIdentityHeader({
       data-testid="enriched-identity-header"
       sx={{
         display: 'flex',
-        // Rootline 2.0: portrait above the name on phones; from sm the portrait
+        // Otlet 2.0: portrait above the name on phones; from sm the portrait
         // and name share a row and the actions wrap onto their own line until lg.
         flexDirection: { xs: 'column', sm: 'row' },
         flexWrap: 'wrap',
@@ -385,7 +385,7 @@ export function EnrichedIdentityHeader({
         </Box>
       </Box>
 
-      {/* Rootline 2.0: the actions wrap on phones (docs/ui/ui-rules.md §4); the "coming soon"
+      {/* Otlet 2.0: the actions wrap on phones (docs/ui/ui-rules.md §4); the "coming soon"
           Share, Print and More buttons are gone (no controls that do nothing, §1.5). */}
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', flexShrink: { xs: 1, lg: 0 }, width: { xs: '100%', lg: 'auto' } }}>
         {/* Tag pill: shows the count and opens the tag editor (was display-only). */}

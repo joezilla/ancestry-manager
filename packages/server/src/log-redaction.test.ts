@@ -22,7 +22,7 @@ import {
   gitInit,
   initializeDataRepo,
   registerRedactionRoot,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -373,7 +373,7 @@ describe('Review 35.6 — leak paths found in review', () => {
       const { realpathSync } = await import('node:fs');
       expect(redactText(`open ${repo}/people/x.md`)).toBe('open <data-repo>/people/…');
       expect(redactText(`open ${realpathSync(repo)}/people/x.md`)).toBe('open <data-repo>/people/…');
-      expect(redactText(`open ${repo}/.ancestry-manager-state/index.db`)).toBe('open <state>/index.db');
+      expect(redactText(`open ${repo}/.otlet-state/index.db`)).toBe('open <state>/index.db');
     } finally {
       wired.releaseLock?.();
       wired.index.close();

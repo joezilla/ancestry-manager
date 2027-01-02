@@ -1,15 +1,15 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, configFilePath, readAppSettings } from '@ancestry-manager/core';
+import { configDir, configFilePath, readAppSettings } from '@otlet/core';
 
 /**
  * The load test must NEVER write to the real data repo.
  *
  * `perf:prepare` writes a marker into the throwaway clone; `perf:baseline`
  * refuses to run unless the marker is valid and the sandbox neither is,
- * contains, nor sits inside a configured data repo (ANCESTRY_DATA_REPO_ROOT,
- * `.ancestry-manager.toml`'s data_repo_root, every ANCESTRY_DATA_REPO_ROOT
+ * contains, nor sits inside a configured data repo (OTLET_DATA_REPO_ROOT,
+ * `.otlet.toml`'s data_repo_root, every OTLET_DATA_REPO_ROOT
  * assignment in run.sh) or its own source repo.
  *
  * Paths that cannot be resolved on disk are still protected, by their
@@ -41,16 +41,16 @@ export function expandHome(p: string): string {
   return out;
 }
 
-/** Parse `data_repo_root = "…"` from a .ancestry-manager.toml text. */
+/** Parse `data_repo_root = "…"` from a .otlet.toml text. */
 export function parseTomlDataRepoRoot(text: string): string | null {
   const m = /^\s*data_repo_root\s*=\s*(?:"([^"]+)"|'([^']+)')/m.exec(text);
   return m?.[1] ?? m?.[2] ?? null;
 }
 
-/** Every `[export ]ANCESTRY_DATA_REPO_ROOT=…` assignment in run.sh (quoted values may contain spaces). */
+/** Every `[export ]OTLET_DATA_REPO_ROOT=…` assignment in run.sh (quoted values may contain spaces). */
 export function parseRunShDataRepoRoots(text: string): string[] {
   const out: string[] = [];
-  const re = /^\s*(?:export\s+)?ANCESTRY_DATA_REPO_ROOT=(?:"([^"]*)"|'([^']*)'|([^\s;]+))/gm;
+  const re = /^\s*(?:export\s+)?OTLET_DATA_REPO_ROOT=(?:"([^"]*)"|'([^']*)'|([^\s;]+))/gm;
   for (const m of text.matchAll(re)) {
     const v = m[1] ?? m[2] ?? m[3];
     if (v) out.push(v);
@@ -87,7 +87,7 @@ export async function protectedRepoPaths(
   env: Record<string, string | undefined>,
 ): Promise<string[]> {
   const found: Array<{ p: string; base: string }> = [];
-  if (env.ANCESTRY_DATA_REPO_ROOT) found.push({ p: env.ANCESTRY_DATA_REPO_ROOT, base: process.cwd() });
+  if (env.OTLET_DATA_REPO_ROOT) found.push({ p: env.OTLET_DATA_REPO_ROOT, base: process.cwd() });
   try {
     const t = parseTomlDataRepoRoot(await readFile(configFilePath(env, appRoot), 'utf8'));
     // The server resolves a relative data_repo_root against its cwd: the app root.

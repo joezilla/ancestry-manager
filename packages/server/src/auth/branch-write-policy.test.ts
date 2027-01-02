@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 import {
   assertToolWritePolicyListed,
   assertWritePolicyListed,

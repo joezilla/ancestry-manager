@@ -13,24 +13,24 @@ export default defineConfig({
       // chunks, but Vitest evaluates the full barrel via Node resolution and
       // errors on the missing peer. Alias to an empty stub for tests.
       { find: 'openseadragon', replacement: path.resolve(__dirname, 'src/test-stubs/openseadragon.ts') },
-      // Story 12.1 — mirror the @rootline/css alias from vite.config.ts so
+      // Story 12.1 — mirror the @otlet-design/css alias from vite.config.ts so
       // jsdom test runs can resolve the design tokens import. Without this,
-      // any module that imports '@rootline/css' (transitively from main.tsx
+      // any module that imports '@otlet-design/css' (transitively from main.tsx
       // or directly from a smoke test) errors at module-resolution time.
-      { find: '@rootline/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
-      // Epic 18 / app shell — the tree and shell stylesheets (docs/design/rootline-app)
+      { find: '@otlet-design/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
+      // Epic 18 / app shell — the tree and shell stylesheets (docs/design/otlet-app)
       // and the logo (design/assets) are aliased, never copied, so the design kit stays the single source of
       // truth for the page the reference prototype defines.
-      { find: '@rootline/tree-v4-css', replacement: path.resolve(__dirname, '../../docs/design/rootline-app/tree-v4.css') },
-      { find: '@rootline/shell-css', replacement: path.resolve(__dirname, '../../docs/design/rootline-app/shell.css') },
-      { find: '@rootline/assets', replacement: path.resolve(__dirname, '../../design/assets') },
+      { find: '@otlet-design/tree-v4-css', replacement: path.resolve(__dirname, '../../docs/design/otlet-app/tree-v4.css') },
+      { find: '@otlet-design/shell-css', replacement: path.resolve(__dirname, '../../docs/design/otlet-app/shell.css') },
+      { find: '@otlet-design/assets', replacement: path.resolve(__dirname, '../../design/assets') },
     ],
   },
   test: {
     globals: false,
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
-    // Story 35.15 review: no inherited ANCESTRY_* or git variables here either.
+    // Story 35.15 review: no inherited OTLET_* or git variables here either.
     setupFiles: ['../../test-support/clean-env.ts', './src/test-setup.ts'],
     // Force @annotorious/* through Vite's transformer so our alias applies.
     // Without this, Vitest's "externalize" optimization may bypass the alias

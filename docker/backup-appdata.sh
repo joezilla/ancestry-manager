@@ -3,7 +3,7 @@
 # GitHub holds the data repo and R2 the binaries; config/ (settings, secrets,
 # deploy key) and state/ (users, upload queue not yet in R2, index) live only here.
 #
-#   ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager docker/backup-appdata.sh [backup-dir] [keep]
+#   OTLET_APPDATA=/mnt/cache/appdata/otlet docker/backup-appdata.sh [backup-dir] [keep]
 #
 # Stops the container for a quiet copy (SQLite and the upload queue), archives
 # config/ and state/ (the index is skipped: it is rebuilt), starts it again,
@@ -12,11 +12,13 @@
 # folders, start (see docs/operating/unraid.md).
 set -euo pipefail
 umask 077   # the archive holds secrets: never readable by others, not even for a moment
-APPDATA="${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA to the folder that holds config/, state/ and data/}"
+# ANCESTRY_APPDATA and ANCESTRY_CONTAINER: the names before the rename to Otlet, read for one release.
+APPDATA="${OTLET_APPDATA:-${ANCESTRY_APPDATA:-}}"
+[[ -n "$APPDATA" ]] || { echo "[backup] set OTLET_APPDATA to the folder that holds config/, state/ and data/" >&2; exit 2; }
 DEST="${1:-$APPDATA/backups}"
 KEEP="${2:-14}"
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "[backup] keep must be a number of at least 1" >&2; exit 2; }
-NAME="${ANCESTRY_CONTAINER:-ancestry-manager}"
+NAME="${OTLET_CONTAINER:-${ANCESTRY_CONTAINER:-otlet}}"
 STAMP="$(date +%Y-%m-%dT%H-%M-%S)"
 mkdir -p "$DEST"
 
@@ -34,7 +36,7 @@ restart() {
 trap restart EXIT
 trap 'exit 130' INT TERM
 
-archive="$DEST/ancestry-manager-appdata-$STAMP.tar.gz"
+archive="$DEST/otlet-appdata-$STAMP.tar.gz"
 # The index is derived (rebuilt in full on start when index.db and index-head are both missing).
 tar -C "$APPDATA" --exclude='state/index.db' --exclude='state/index.db-wal' --exclude='state/index.db-shm' --exclude='state/index-head' \
     --exclude='state/blob-cache' --exclude='state/tmp' --exclude='state/upload-tmp' \
@@ -44,7 +46,7 @@ chmod 600 "$archive"   # it holds secrets.json and the deploy key
 echo "[backup] wrote $archive ($(du -h "$archive" | cut -f1))"
 
 # Keep the newest $KEEP archives.
-ls -1t "$DEST"/ancestry-manager-appdata-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do
+ls -1t "$DEST"/otlet-appdata-*.tar.gz "$DEST"/ancestry-manager-appdata-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do
   rm -f -- "$old"
   echo "[backup] removed old $old"
 done

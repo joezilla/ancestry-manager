@@ -32,4 +32,4 @@ Dense list surfaces (Inbox, Review Queue) share a single keyboard contract via `
 ## See also
 
 - UX spec §6.3 (Effortless Interactions) and §11.1–§11.7 (UX Consistency Patterns)
-- Rootline accessibility posture: `design/README.md`
+- Otlet accessibility posture: `design/README.md`

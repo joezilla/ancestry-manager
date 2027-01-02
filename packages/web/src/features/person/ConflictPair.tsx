@@ -53,7 +53,7 @@ export function ConflictPair({ fact, statements, preferredId, children }: Confli
   if (statements.length < 2) return <>{children}</>;
 
   // For exactly 2 statements, render the
-  // children in a side-by-side flex row per the Rootline design's
+  // children in a side-by-side flex row per the Otlet design's
   // split-card form. For 3+ statements (rare conflict) we keep
   // the vertical stack to avoid squishing.
   const isSplitForm = statements.length === 2;

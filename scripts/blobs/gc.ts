@@ -2,8 +2,8 @@
  * `blobs:gc`: list (default) or delete unreferenced blobs older
  * than the grace period (default 7 days). Absorbs 15-4.
  *
- *   pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> [--grace-days N]
- *   pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> --delete --yes
+ *   pnpm --filter @otlet/scripts blobs:gc --repo <data repo> [--grace-days N]
+ *   pnpm --filter @otlet/scripts blobs:gc --repo <data repo> --delete --yes
  *
  * Deleting needs both --delete and --yes, and the app server must be stopped:
  * the clean-up holds the server's lock while it runs and commits a report to
@@ -13,7 +13,7 @@
  * the grace period, or too young, is skipped.
  */
 import { pathToFileURL } from 'node:url';
-import { IndexDatabase, SchemaValidator, deleteUnreferencedBlobs, findUnreferencedBlobs, indexDatabasePath } from '@ancestry-manager/core';
+import { IndexDatabase, SchemaValidator, deleteUnreferencedBlobs, findUnreferencedBlobs, indexDatabasePath } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { assertLevelWithUpstream, fail, holdServerLock, openStoreForRepo, say } from './store-cli.js';
 

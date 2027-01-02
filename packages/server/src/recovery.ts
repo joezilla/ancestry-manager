@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
-import { git, gitAdd, gitStatus, resyncStagedWriteRows, withRepoWriteLock, type IndexDatabase } from '@ancestry-manager/core';
-import { identityConfigArgs } from '@ancestry-manager/core';
+import { git, gitAdd, gitStatus, resyncStagedWriteRows, withRepoWriteLock, type IndexDatabase } from '@otlet/core';
+import { identityConfigArgs } from '@otlet/core';
 
 /**
  * Startup-recovery for orphaned uncommitted staging files.

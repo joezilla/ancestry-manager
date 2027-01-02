@@ -1,13 +1,13 @@
 {
   "_comment": "Paste-ready snippet for ~/Library/Application Support/Claude/claude_desktop_config.json (macOS), ~/.config/Claude/claude_desktop_config.json (Linux), or %APPDATA%\\Claude\\claude_desktop_config.json (Windows). Replace the absolute paths with yours.",
   "mcpServers": {
-    "ancestry-manager": {
+    "otlet": {
       "command": "node",
       "args": [
-        "/absolute/path/to/ancestry_manager/packages/server/dist/index.js"
+        "/absolute/path/to/otlet/packages/server/dist/index.js"
       ],
       "env": {
-        "ANCESTRY_DATA_REPO_ROOT": "/absolute/path/to/ancestry-manager-data"
+        "OTLET_DATA_REPO_ROOT": "/absolute/path/to/otlet-data"
       }
     },
     "_comment_browser_control": "Also register a browser-control MCP server. One option is Playwright MCP (https://github.com/microsoft/playwright-mcp). Swap in the install command and args per its README.",

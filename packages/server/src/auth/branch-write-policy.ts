@@ -1,4 +1,4 @@
-import { agentBranchPrefix, BranchError, kindOfName, LOCAL_PRINCIPAL, MAIN_BRANCH, readBranchMeta, workspaceUserOf, type BranchMeta, type Principal } from '@ancestry-manager/core';
+import { agentBranchPrefix, BranchError, kindOfName, LOCAL_PRINCIPAL, MAIN_BRANCH, readBranchMeta, workspaceUserOf, type BranchMeta, type Principal } from '@otlet/core';
 import { allowed, type Capability } from './permissions.js';
 import { mayWriteMainDirectly, TOKEN_DIRECT_STAGED_DETAIL } from './direct-write-policy.js';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
@@ -9,7 +9,7 @@ import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js
  * Who may change what, on which ref, decided in one function (`decideBranchWrite`)
  * that every transport calls in one place:
  *   - the app.ts route wrapper, for every route that acts on the request's ref
- *     (`X-Rootline-Branch` / `?branch=`, else main), before the handler runs; the
+ *     (`X-Otlet-Branch` / `?branch=`, else main), before the handler runs; the
  *     decision rides on the request (`request.writeDecision`) so the write routes
  *     know whether a `direct_execute` call applies at once or is staged;
  *   - the MCP dispatcher (mcp-tools/register.ts), for every tool that acts on the

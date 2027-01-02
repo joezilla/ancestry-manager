@@ -2,7 +2,7 @@
  * Tree explorer v4 — data model, relatives, generations and view state.
  *
  * Faithful TypeScript port of the reference implementation
- * `docs/design/rootline-app/TreeExplorer-v4.jsx` (spec: TREE_VIEW_V4_SPEC.md,
+ * `docs/design/otlet-app/TreeExplorer-v4.jsx` (spec: TREE_VIEW_V4_SPEC.md,
  * §2–§4 and §7 "Saved views"). Function boundaries, ordering rules and
  * constants match the reference one-for-one; keep them that way so the two
  * can be diffed when the design changes.

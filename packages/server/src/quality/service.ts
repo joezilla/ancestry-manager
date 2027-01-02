@@ -2,7 +2,7 @@
  * What the quality page, the person page and the MCP tool
  * ask for, built from the cached analysis (compute.ts).
  */
-import { countByType, listTodos, openTodoIndex, type Provenance } from '@ancestry-manager/core';
+import { countByType, listTodos, openTodoIndex, type Provenance } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { executeCreateTodo, TODO_REF } from '../operations/todos.js';
 import { isProblemDetails, type ProblemDetails } from '../problem-details.js';

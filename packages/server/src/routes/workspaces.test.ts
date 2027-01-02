@@ -19,7 +19,7 @@ import {
   issueToken,
   newRequestId,
   parseStagingFile,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { enableBranches, type ServerContext } from '../context.js';
@@ -70,7 +70,7 @@ describe('workspaces (Story 29.9)', () => {
         'x-csrf-token': s.csrf,
         'x-request-id': newRequestId(),
         ...UI,
-        ...(branch ? { 'x-rootline-branch': encodeURIComponent(branch) } : {}),
+        ...(branch ? { 'x-otlet-branch': encodeURIComponent(branch) } : {}),
         ...extra,
       },
       ...(payload ? { payload } : {}),
@@ -123,7 +123,7 @@ describe('workspaces (Story 29.9)', () => {
     for (const [u, role, dn] of [['olive', 'owner', 'Olive Keller'], ['anna', 'editor', 'Anna Keller'], ['eddie', 'editor', 'Eddie Brandt'], ['vera', 'viewer', 'Vera Lind']] as const) {
       ids[u] = store.createUser({ username: u, display_name: dn, role, commit_email: `${u}@example.test`, password_hash: await hashPassword(PW) }).id;
     }
-    const rt = createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger, setupCode: () => null });
+    const rt = createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger, setupCode: () => null });
     const exposure = resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http' });
     const settings = await McpHttpSettings.load({ dataRepoRoot: repo, exposure, port: 0 });
     app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure, mcpSettings: settings, auth: rt });
@@ -368,7 +368,7 @@ describe('workspaces (Story 29.9)', () => {
     const r = await app.inject({
       method,
       url: target,
-      headers: { authorization: `Bearer ${plain}`, 'x-request-id': newRequestId(), ...headers, ...(branch ? { 'x-rootline-branch': encodeURIComponent(branch) } : {}) },
+      headers: { authorization: `Bearer ${plain}`, 'x-request-id': newRequestId(), ...headers, ...(branch ? { 'x-otlet-branch': encodeURIComponent(branch) } : {}) },
       ...(payload ? { payload } : {}),
     });
     return { status: r.statusCode, body: (r.body ? r.json() : {}) as Body };
@@ -449,7 +449,7 @@ describe('workspaces (Story 29.9)', () => {
       const r = await app.inject({
         method: method as 'POST',
         url: pattern.replace(/:[a-z_]+/g, 'X-1'),
-        headers: { authorization: `Bearer ${annaTok}`, 'x-request-id': newRequestId(), 'x-ai-model': PROV.model, 'x-ai-version': PROV.version, 'x-ai-prompt-template-id': PROV.prompt_template_id, 'x-rootline-branch': encodeURIComponent(ai) },
+        headers: { authorization: `Bearer ${annaTok}`, 'x-request-id': newRequestId(), 'x-ai-model': PROV.model, 'x-ai-version': PROV.version, 'x-ai-prompt-template-id': PROV.prompt_template_id, 'x-otlet-branch': encodeURIComponent(ai) },
         ...(method === 'DELETE' ? {} : { payload: {} }),
       });
       const body = (r.body ? r.json() : {}) as Body;

@@ -1,7 +1,7 @@
 import {
   DuplicateBatchError,
   validateBatchId,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { readTranslation } from '../operations/attachment-transcription.js';
 import { PHOTO_READ_TOOL_DEFS, executePhotoReadTool } from '../photos/mcp.js';
 import { COLLECTION_READ_TOOL_DEFS, executeCollectionReadTool } from '../collections/mcp.js';
@@ -270,7 +270,7 @@ const EXPORT_TOOL_DEFS: ToolDef[] = [
           // then `.ged`. Disallows `exports/.ged` and `exports/sub/.ged`.
           pattern: '^exports/(?:[^/\\0]+/)*[^/\\0]+\\.ged$',
           description:
-            'Optional. Path inside the data repo (must start with exports/, basename must be "<stem>.ged"). Defaults to exports/ancestry-manager-<iso>.ged.',
+            'Optional. Path inside the data repo (must start with exports/, basename must be "<stem>.ged"). Defaults to exports/otlet-<iso>.ged.',
         },
       },
       additionalProperties: false,

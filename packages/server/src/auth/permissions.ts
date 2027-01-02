@@ -1,4 +1,4 @@
-import type { Principal, Role } from '@ancestry-manager/core';
+import type { Principal, Role } from '@otlet/core';
 
 /**
  * The one permission table (ADR-P4 decision 4, spec §4).

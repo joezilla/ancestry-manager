@@ -150,10 +150,10 @@ describe('redactText: review 35.6', () => {
 
   it('keeps .git paths and state-folder files readable for operators', () => {
     registerRedactionRoot('/srv/repo');
-    registerRedactionRoot('/srv/repo/.ancestry-manager-state', '<state>');
+    registerRedactionRoot('/srv/repo/.otlet-state', '<state>');
     expect(redactText("fatal: Unable to create '/srv/repo/.git/index.lock': File exists.")).toBe("fatal: Unable to create '<data-repo>/.git/index.lock': File exists.");
-    expect(redactText('open /srv/repo/.ancestry-manager-state/index.db')).toBe('open <state>/index.db');
-    expect(redactText(`open /srv/repo/.ancestry-manager-state/${PERSON}.json`)).toBe('open <state>/…');
+    expect(redactText('open /srv/repo/.otlet-state/index.db')).toBe('open <state>/index.db');
+    expect(redactText(`open /srv/repo/.otlet-state/${PERSON}.json`)).toBe('open <state>/…');
   });
 
   it('a short root only matches as a whole path (no left-hand over-match)', () => {

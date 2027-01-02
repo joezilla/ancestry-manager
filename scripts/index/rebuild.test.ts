@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IndexDatabase, gitInit, indexDatabasePath, initializeDataRepo, replaceAttachmentTextRows, saveAttachmentTextToCache } from '@ancestry-manager/core';
+import { IndexDatabase, gitInit, indexDatabasePath, initializeDataRepo, replaceAttachmentTextRows, saveAttachmentTextToCache } from '@otlet/core';
 import { main } from './rebuild.js';
 
 /** Story 35.8 — `index:rebuild` reports the PDF text counts (counts only). Invented records. */

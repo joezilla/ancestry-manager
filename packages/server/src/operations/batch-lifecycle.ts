@@ -7,7 +7,7 @@ import {
   withRepoWriteLock,
   newBatchId,
   type BatchRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { ProvenanceEnvelope } from '../provenance/validate.js';
 import {

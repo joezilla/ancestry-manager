@@ -1,4 +1,4 @@
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type TransactionContext } from '@otlet/core';
 import { checkFactAttachments } from './conclusion-attachments.js';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';

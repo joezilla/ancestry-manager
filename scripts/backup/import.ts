@@ -13,7 +13,7 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { RestoreVerificationError, importArchive } from '@ancestry-manager/core';
+import { RestoreVerificationError, importArchive } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, assertSafeImportTarget, fail, openConfiguredStore, parseFlags, say } from './cli.js';
 

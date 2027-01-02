@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createBatch, git, newBatchId, newRequestId, stage, type BranchError, type Principal } from '@ancestry-manager/core';
+import { createBatch, git, newBatchId, newRequestId, stage, type BranchError, type Principal } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -35,7 +35,7 @@ describe('AI works on a branch (Story 29.5)', () => {
     const r = await app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
     return { status: r.statusCode, body: r.json() as Body };
   };
-  const on = (branch: string) => ({ 'x-rootline-branch': encodeURIComponent(branch) });
+  const on = (branch: string) => ({ 'x-otlet-branch': encodeURIComponent(branch) });
   const branchOf = async (name: string) => ((await http('GET', '/api/branches')).body.branches as Body[]).find((b) => b.name === name);
   const people = async (headers: Record<string, string> = {}) => ((await http('GET', '/api/query?type=person', undefined, headers)).body.rows as Body[]).length;
 

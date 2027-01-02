@@ -2,14 +2,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { git, rebuildIndex } from '@ancestry-manager/core';
+import { git, rebuildIndex } from '@otlet/core';
 import { buildApp, isMainOnlyRoute } from '../app.js';
 import { READ_CAPABILITIES } from '../auth/branch-write-policy.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { allowed, capabilityFor, capabilityForTool, HTTP_PERMISSIONS, MCP_PERMISSIONS } from '../auth/permissions.js';
 import { MAIN_ONLY_TOOLS, mcpToolGate } from '../mcp-tools/register.js';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 
 /** Story 29.2 — snapshots over HTTP and MCP; viewing one is read-only. Invented names only. */
 const G = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
@@ -104,14 +104,14 @@ describe('snapshots: routes and tools', () => {
     await commitPerson(P2, 'Vogel, Emil');
     const now = await req('GET', `/api/get_entity?id=${P2}`);
     expect(now.status, JSON.stringify(now.body)).toBe(200);
-    const then = await req('GET', `/api/get_entity?id=${P2}`, undefined, { 'x-rootline-branch': 'snap%2Fvorher' });
+    const then = await req('GET', `/api/get_entity?id=${P2}`, undefined, { 'x-otlet-branch': 'snap%2Fvorher' });
     expect(then.status).toBe(404);
     const anna = await req('GET', `/api/get_entity?id=${P1}&branch=snap/vorher`);
     expect(anna.status).toBe(200);
     const viaMcp = await h.call('get_entity', { id: P2, branch: 'snap/vorher' });
     expect(viaMcp.ok).toBe(false);
     expect((await h.call('get_entity', { id: P1, branch: 'snap/vorher' })).ok).toBe(true);
-    const unknown = await req('GET', `/api/get_entity?id=${P1}`, undefined, { 'x-rootline-branch': 'snap%2Fnope' });
+    const unknown = await req('GET', `/api/get_entity?id=${P1}`, undefined, { 'x-otlet-branch': 'snap%2Fnope' });
     expect(unknown.status).toBe(404);
     expect(unknown.body.code).toBe('snapshot_not_found');
     // The list says it is open now; deleting it closes it first.
@@ -158,7 +158,7 @@ describe('snapshots: routes and tools', () => {
       const [method, pattern] = key.split(' ') as [string, string];
       if (READ_CAPABILITIES.has(cap) || !pattern.startsWith('/api/') || isMainOnlyRoute(pattern)) continue;
       const url = pattern.replace(/:[a-z_]+/gi, P1);
-      const r = await app.inject({ method: method as 'POST', url, headers: { 'x-rootline-branch': 'snap%2Ffest', 'content-type': 'application/json' }, payload: '{}' });
+      const r = await app.inject({ method: method as 'POST', url, headers: { 'x-otlet-branch': 'snap%2Ffest', 'content-type': 'application/json' }, payload: '{}' });
       let code: unknown;
       try {
         code = (r.json() as Body).code;
@@ -197,7 +197,7 @@ describe('snapshots: routes and tools', () => {
   it('review 29.2: a snap/ name that is not snap/ + a slug is 400 invalid_ref (header, query, MCP) and opens nothing', async () => {
     await req('POST', '/api/snapshots', { title: 'Vorher', reasoning: 'x' });
     for (const bad of ['snap/vorher~1', 'snap/vorher@{1}', 'snap/vorher^2', 'snap/Vorher']) {
-      const viaHeader = await req('GET', `/api/get_entity?id=${P1}`, undefined, { 'x-rootline-branch': encodeURIComponent(bad) });
+      const viaHeader = await req('GET', `/api/get_entity?id=${P1}`, undefined, { 'x-otlet-branch': encodeURIComponent(bad) });
       expect(viaHeader.status, bad).toBe(400);
       expect(viaHeader.body.code, bad).toBe('invalid_ref');
       const viaQuery = await req('GET', `/api/get_entity?id=${P1}&branch=${encodeURIComponent(bad)}`);

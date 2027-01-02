@@ -11,7 +11,7 @@ import {
   parseStagingFile,
   rebuild,
   stage,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
@@ -209,7 +209,7 @@ describe('update_staged_payload through withTransaction (Story 35.7)', () => {
     const mainBefore = (await git(repo, ['rev-parse', 'refs/heads/main'])).trim();
     const devBefore = Number((await git(repo, ['rev-list', '--count', 'refs/heads/dev'])).trim());
 
-    const r = await edit(rid, ['branch-tag'], { headers: { 'x-rootline-branch': 'dev' } });
+    const r = await edit(rid, ['branch-tag'], { headers: { 'x-otlet-branch': 'dev' } });
     expect(r.statusCode, r.body).toBe(200);
     expect((await git(repo, ['rev-parse', 'refs/heads/main'])).trim()).toBe(mainBefore);
     expect(Number((await git(repo, ['rev-list', '--count', 'refs/heads/dev'])).trim())).toBe(devBefore + 1);

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { ProvenanceFooter } from './ProvenanceFooter';
 
 function renderWith(ui: React.ReactElement) {
-  return render(<ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>);
+  return render(<ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>);
 }
 
 describe('ProvenanceFooter (Story 12.6)', () => {

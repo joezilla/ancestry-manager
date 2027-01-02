@@ -26,7 +26,7 @@ test.beforeAll(async ({ request }, info) => {
   expect(made.status(), await made.text()).toBe(201);
   // an edit of an invented person, on the branch only (Story 29.5: applied at once on a branch;
   // a proposal, were one made, is approved there)
-  const onBranch = { ...UI, 'x-rootline-branch': enc };
+  const onBranch = { ...UI, 'x-otlet-branch': enc };
   const edit = await request.post('/api/update_person_metadata', {
     headers: onBranch,
     data: { entity_id: person(), frontmatter: { display_name: 'Brandt, Probelauf' } },
@@ -115,7 +115,7 @@ test('Story 29.6: merge a branch into main from History; the merge is listed on 
   const name = `e2e/merge-${p}`;
   const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E merge ${p}` } });
   expect(made.status(), await made.text()).toBe(201);
-  const person = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Lindqvist, Probe ${p}`, direct_execute: true } });
+  const person = await request.post('/api/create_person', { headers: { ...UI, 'x-otlet-branch': encodeURIComponent(name) }, data: { display_name: `Lindqvist, Probe ${p}`, direct_execute: true } });
   expect(person.ok(), await person.text()).toBe(true);
 
   await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
@@ -142,7 +142,7 @@ test('Story 29.7: a branch waiting for review is decided record by record in the
   const shared = ((await onMain.json()) as { person_id: string }).person_id;
   const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E review ${p}` } });
   expect(made.status(), await made.text()).toBe(201);
-  const onBranch = { ...UI, 'x-rootline-branch': encodeURIComponent(name) };
+  const onBranch = { ...UI, 'x-otlet-branch': encodeURIComponent(name) };
   for (const n of [`Keller, Emil ${p}`, `Keller, Unsure ${p}`]) {
     const r = await request.post('/api/create_person', { headers: onBranch, data: { display_name: n, direct_execute: true } });
     expect(r.ok(), await r.text()).toBe(true);
@@ -211,7 +211,7 @@ test('Story 29.7: Back from a branch review returns to the queue', async ({ page
   const name = `e2e/back-${p}`;
   const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E back ${p}` } });
   expect(made.status(), await made.text()).toBe(201);
-  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Holm, Back ${p}`, direct_execute: true } });
+  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-otlet-branch': encodeURIComponent(name) }, data: { display_name: `Holm, Back ${p}`, direct_execute: true } });
   expect(r.ok(), await r.text()).toBe(true);
   expect((await request.post('/api/branches/review', { headers: UI, data: { name, summary: 'One record' } })).ok()).toBe(true);
   await open(page, '/review-queue');
@@ -259,7 +259,7 @@ test('Story 29.8: start a hypothesis on History, compare a person side by side, 
   await noSideways(page, 'the hypothesis page');
 
   // a change on the hypothesis only
-  const edit = await request.post('/api/update_person_metadata', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { entity_id: personId, frontmatter: { display_name: `Keller, Hartmut of Bremen ${p}` } } });
+  const edit = await request.post('/api/update_person_metadata', { headers: { ...UI, 'x-otlet-branch': encodeURIComponent(name) }, data: { entity_id: personId, frontmatter: { display_name: `Keller, Hartmut of Bremen ${p}` } } });
   expect(edit.ok(), await edit.text()).toBe(true);
 
   // compare the person: main beside the hypothesis
@@ -313,7 +313,7 @@ test('Story 29.8: promote a hypothesis into main from History', async ({ page, r
   expect(made.status(), await made.text()).toBe(201);
   const name = ((await made.json()) as { name: string }).name;
   expect(name).toBe(`hypo/greta-had-a-sister-${p}`);
-  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Keller, Ilse ${p}`, direct_execute: true } });
+  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-otlet-branch': encodeURIComponent(name) }, data: { display_name: `Keller, Ilse ${p}`, direct_execute: true } });
   expect(r.ok(), await r.text()).toBe(true);
 
   await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
@@ -345,7 +345,7 @@ test('Story 35.9: Update from main settles a conflict in the dialog; a main that
   const shared = ((await made0.json()) as { person_id: string }).person_id;
   const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E update ${p}` } });
   expect(made.status(), await made.text()).toBe(201);
-  const onBranch = { ...UI, 'x-rootline-branch': encodeURIComponent(name) };
+  const onBranch = { ...UI, 'x-otlet-branch': encodeURIComponent(name) };
   await rename(onBranch, shared, `Holm, Ida (letters) ${p}`);
   await rename(UI, shared, `Holm, Ida (main) ${p}`);
 

@@ -52,7 +52,7 @@ export function BulkActionBar({
         zIndex: 'snackbar',
         px: 2,
         py: 1.25,
-        // Rootline 2.0 (docs/ui/ui-rules.md §4.6): full width at the bottom on phones, with safe-area padding.
+        // Otlet 2.0 (docs/ui/ui-rules.md §4.6): full width at the bottom on phones, with safe-area padding.
         bottom: { xs: 0, sm: 16 },
         left: { xs: 0, sm: '50%' },
         right: { xs: 0, sm: 'auto' },

@@ -9,7 +9,7 @@
  * With a blob store, a thumbnail is `derived/<sha256>/<variant>` in the store:
  * rendered once per content (records sharing a file share it), for git and v1
  * records too (every record has a sha256). Without a store, the old
- * `.ancestry-manager-state/thumbs/` folder keeps working unchanged
+ * `.otlet-state/thumbs/` folder keeps working unchanged
  * (`PdfThumbnailCache`, extended to images).
  *
  * Concurrent requests share one render; failures about the file itself are
@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
-import { BlobUnavailableError, isSha256, type BlobStore } from '@ancestry-manager/core';
+import { BlobUnavailableError, isSha256, type BlobStore } from '@otlet/core';
 import { PdfThumbnailCache, ThumbnailError, renderPdfThumbnail, type ThumbnailSource } from './render-pdf-thumbnail.js';
 
 export const THUMBNAIL_WIDTH = 320;

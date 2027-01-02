@@ -12,7 +12,7 @@
  * Both are owner-only (capability `settings`).
  */
 import type { FastifyInstance } from 'fastify';
-import { aheadBehind, currentBranch, MAIN_BRANCH, syncWithRemote, upstreamName, upstreamStatus, UpstreamFetchError, safeErrorSummary, type SyncResult } from '@ancestry-manager/core';
+import { aheadBehind, currentBranch, MAIN_BRANCH, syncWithRemote, upstreamName, upstreamStatus, UpstreamFetchError, safeErrorSummary, type SyncResult } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

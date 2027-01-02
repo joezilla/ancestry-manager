@@ -9,7 +9,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { buildRouteTree } from '../router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from '../features/tree/__fixtures__/sample-data';
 import { givenFirst } from './ShellSearch';
 import { sectionForPath } from './sections';
@@ -67,7 +67,7 @@ function renderAt(path: string) {
   const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
   render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,
@@ -84,7 +84,7 @@ describe('sectionForPath', () => {
     ['/people/P-1', 'tree'],
     ['/sources/S-1', 'sources'],
     ['/artifacts', 'sources'],
-    ['/places/PL-1', 'sources'], // Places has no tab until its overview exists (Rootline 2.0)
+    ['/places/PL-1', 'sources'], // Places has no tab until its overview exists (Otlet 2.0)
     ['/todos', 'quality'],
     ['/timeline', null], // hidden from the tab bar for now
     ['/collaborators', null], // hidden from the tab bar for now
@@ -94,7 +94,7 @@ describe('sectionForPath', () => {
   ])('%s -> %s', (path, section) => expect(sectionForPath(path)).toBe(section));
 });
 
-describe('RootlineShell', () => {
+describe('OtletShell', () => {
   // Keep this first: it needs the Collections screen's code not loaded yet.
   it('Story 35.14 review: leaving the tree for a screen still loading keeps the tree, no skeleton flash', async () => {
     const router = renderAt('/tree/p-mo');
@@ -115,7 +115,7 @@ describe('RootlineShell', () => {
 
   it('one header: menu button, logo, four tabs (Places, Timeline and Collaborators hidden), search, actions; no dead controls', () => {
     renderAt('/timeline');
-    expect(screen.getByRole('link', { name: 'Rootline' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Otlet' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Menu' })).toBeDefined(); // shown by CSS below md
     expect(screen.queryByTitle('Switch family tree (one tree for now)')).toBeNull();
     expect(screen.queryByRole('button', { name: /Share/ })).toBeNull();
@@ -194,7 +194,7 @@ describe('RootlineShell', () => {
   it('inside the shell the tree has no logo or search of its own', async () => {
     renderAt('/tree/p-mo');
     await screen.findByRole('button', { name: /center$/ });
-    expect(screen.getAllByRole('link', { name: 'Rootline' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Otlet' })).toHaveLength(1);
     expect(screen.queryByRole('combobox', { name: 'Find a person, place or year' })).toBeNull();
     expect(document.querySelector('.x4-shell.is-embedded')).not.toBeNull();
   });
@@ -243,7 +243,7 @@ describe('RootlineShell', () => {
     for (const h of ['Browse', 'Work']) expect(screen.queryByText(h)).toBeNull();
     const items = screen.getAllByRole('menuitem').map((m) => m.textContent?.replace(/^[a-z_0-9]+/, ''));
     // Story 29.2: 'Branches and snapshots' only while the branch switcher is hidden (only main, no snapshot)
-    expect(items).toEqual(['Export GEDCOM', 'Storage maintenance', 'Branches and snapshots', 'Settings', 'About Rootline']);
+    expect(items).toEqual(['Export GEDCOM', 'Storage maintenance', 'Branches and snapshots', 'Settings', 'About Otlet']);
     // dark mode is a checkbox item, not a page
     expect(screen.getByRole('menuitemcheckbox', { name: /Dark mode/ }).getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('menuitem', { name: /Settings/ }));

@@ -15,7 +15,7 @@ import {
   findUnreferencedBlobs,
   git,
   type BlobStore,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 
 /**

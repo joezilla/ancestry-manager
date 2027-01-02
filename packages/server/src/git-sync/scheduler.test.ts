@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IndexDatabase, gitInit, type SyncResult } from '@ancestry-manager/core';
+import { IndexDatabase, gitInit, type SyncResult } from '@otlet/core';
 import { GitSyncScheduler } from './scheduler.js';
 import { ensureDeployKey, fingerprintOf, knownHostsPath, readDeployKey, sshCommandFor } from './deploy-key.js';
 
@@ -32,7 +32,7 @@ describe('GitSyncScheduler', () => {
     const st = await s.runNow();
     expect(st).toMatchObject({ state: 'ok', last_outcome: 'pushed', last_error: null });
     expect(st.next_run_at).toBeTruthy();
-    expect(JSON.parse(await readFile(path.join(repo, '.ancestry-manager-state', 'git-sync.json'), 'utf8')).state).toBe('ok');
+    expect(JSON.parse(await readFile(path.join(repo, '.otlet-state', 'git-sync.json'), 'utf8')).state).toBe('ok');
     s.stop();
   });
 
@@ -85,7 +85,7 @@ describe('GitSyncScheduler', () => {
   });
 
   it('a commit triggers a debounced run; a pull notification does not', async () => {
-    const { notifyCommitted } = await import('@ancestry-manager/core');
+    const { notifyCommitted } = await import('@otlet/core');
     const sync = vi.fn(async () => ok());
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.start();
@@ -111,7 +111,7 @@ describe('GitSyncScheduler', () => {
   });
 
   it('Story 29.10: a commit on another branch triggers a run (branches are pushed too)', async () => {
-    const { notifyCommitted } = await import('@ancestry-manager/core');
+    const { notifyCommitted } = await import('@otlet/core');
     const sync = vi.fn(async () => ok());
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.start();
@@ -139,7 +139,7 @@ describe('GitSyncScheduler', () => {
     now += 3 * 60_000;
     st = await s.runNow();
     expect(st).toMatchObject({ refs_failed: 0, refs_retry_at: null });
-    expect(JSON.parse(await readFile(path.join(repo, '.ancestry-manager-state', 'git-sync.json'), 'utf8')).refs_failed).toBe(0);
+    expect(JSON.parse(await readFile(path.join(repo, '.otlet-state', 'git-sync.json'), 'utf8')).refs_failed).toBe(0);
     s.stop();
   });
 
@@ -180,7 +180,7 @@ describe('GitSyncScheduler', () => {
   });
 
   it('review 29.10: a branch or snapshot change without a transaction commit schedules a run', async () => {
-    const { notifyRefsChanged } = await import('@ancestry-manager/core');
+    const { notifyRefsChanged } = await import('@otlet/core');
     const sync = vi.fn(async () => ok());
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.start();

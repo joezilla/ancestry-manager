@@ -1,6 +1,6 @@
 # MCP over HTTP (Claude Code and other remote MCP clients)
 
-The ancestry_manager MCP server can be reached over **Streamable HTTP** at `/mcp` on the server's
+The Otlet MCP server can be reached over **Streamable HTTP** at `/mcp` on the server's
 normal port, in addition to (or instead of) stdio. The tools, AI-provenance rules, staged writes,
 idempotency and batches are identical to stdio: it is the same server.
 
@@ -10,7 +10,7 @@ Open **Settings** from the user menu (avatar, top right):
 
 - **MCP over HTTP** switch: turns `/mcp` on or off immediately, no restart.
 - **Generate token / Rotate token / Remove token**: the token is shown **once**, with a copy button. The
-  server keeps only a hash of it, in `<data repo>/.ancestry-manager-state/mcp-http.json` (never committed;
+  server keeps only a hash of it, in `<data repo>/.otlet-state/mcp-http.json` (never committed;
   that directory has its own `.gitignore`). Lost it? Rotate, and update your clients.
 - Copy-ready **Claude Code** and **Claude Desktop** configs, with the fresh token filled in.
 
@@ -43,11 +43,11 @@ MCP_TRANSPORT=both ./run.sh          # web app + MCP over stdio and HTTP
 Add it to Claude Code:
 
 ```bash
-claude mcp add --transport http ancestry http://127.0.0.1:3000/mcp
+claude mcp add --transport http otlet http://127.0.0.1:3000/mcp
 ```
 
 Without a token, `/mcp` only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]`,
-so a web page can't reach it through DNS rebinding. In local mode (no `ANCESTRY_AUTH`), with or
+so a web page can't reach it through DNS rebinding. In local mode (no `OTLET_AUTH`), with or
 without a token, it also refuses requests a browser marks as coming from another site or another
 port (`Sec-Fetch-Site`), and requests whose `Origin` is not the server's own address (same name and
 port). Node-based clients such as Claude Code and `mcp-remote` send no `Origin`, so they are not
@@ -71,12 +71,12 @@ then add `--header "Authorization: Bearer <token>"` as below.
 2. On the other machine:
 
    ```bash
-   claude mcp add --transport http ancestry http://<server-host>:3000/mcp \
+   claude mcp add --transport http otlet http://<server-host>:3000/mcp \
      --header "Authorization: Bearer <token>"
    ```
 
-   Check it with `claude mcp list` (it should show `ancestry` as connected), then ask Claude Code
-   to list the ancestry tools.
+   Check it with `claude mcp list` (it should show `otlet` as connected), then ask Claude Code
+   to list the Otlet tools.
 
 **Use an encrypted path.** Plain `http://` sends the token and your research in clear text. Prefer
 one of:
@@ -90,7 +90,7 @@ one of:
 Claude Desktop's config file (`claude_desktop_config.json`) launches local commands; it has no entry
 for "this URL with this header". Use a small stdio-to-HTTP bridge, the community package
 [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), so Desktop talks to the server you already run.
-(Starting a second ancestry server over stdio from Desktop would collide with the single-writer lock
+(Starting a second Otlet server over stdio from Desktop would collide with the single-writer lock
 while your dev server is running.)
 
 1. Start the server with HTTP enabled, e.g. `MCP_TRANSPORT=both ./run.sh`.
@@ -103,7 +103,7 @@ while your dev server is running.)
    ```json
    {
      "mcpServers": {
-       "ancestry": {
+       "otlet": {
          "command": "/Users/<you>/.nvm/versions/node/v24.24.0/bin/npx",
          "args": ["-y", "mcp-remote", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}"],
          "env": {
@@ -118,8 +118,8 @@ while your dev server is running.)
    Without a token on loopback, drop the `--header` pair and `AUTH_HEADER`. (`mcp-remote` substitutes
    `${AUTH_HEADER}` from `env`; this keeps the space in "Bearer <token>" out of the arguments.)
    For a server on another machine, replace the URL (prefer an SSH tunnel or Tailscale, see above).
-4. Quit Claude Desktop completely and reopen it. The ancestry tools appear under the tools (hammer /
-   connector) menu; if not, check `~/Library/Logs/Claude/mcp-server-ancestry.log`.
+4. Quit Claude Desktop completely and reopen it. The Otlet tools appear under the tools (hammer /
+   connector) menu; if not, check `~/Library/Logs/Claude/mcp-server-otlet.log`.
 
 Desktop's own "custom connector" UI is meant for remote servers it can reach directly over HTTPS
 (with OAuth), which a server on your own machine generally isn't; the bridge above avoids that.
@@ -151,7 +151,7 @@ With the app running in Docker on your home server (server mode, [`unraid.md`](u
 2. Point the client at the server's address on your network. Claude Code:
 
    ```bash
-   claude mcp add --transport http ancestry http://<server-ip>:3000/mcp --header "Authorization: Bearer <token>"
+   claude mcp add --transport http otlet http://<server-ip>:3000/mcp --header "Authorization: Bearer <token>"
    ```
 
    Claude Desktop uses the same URL and header in its remote MCP settings.

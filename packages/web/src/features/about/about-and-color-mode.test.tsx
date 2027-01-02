@@ -13,7 +13,7 @@ vi.mock('../../api/health', () => ({
 
 import { AboutDialog, formatStamp } from './AboutDialog';
 import { resolveMode, useColorMode } from '../../theme/color-mode';
-import { buildRootlineTheme } from '../../theme/rootlineTheme';
+import { buildOtletTheme } from '../../theme/otletTheme';
 
 describe('About dialog', () => {
   it("shows this web app's build (stamped at build time) and the server's", async () => {
@@ -51,7 +51,7 @@ describe('colour mode', () => {
     useColorMode.getState().toggle();
     expect(useColorMode.getState().mode).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem('rootline.colorMode')).toBe('dark');
+    expect(localStorage.getItem('otlet.colorMode')).toBe('dark');
     useColorMode.getState().toggle();
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
@@ -63,10 +63,10 @@ describe('colour mode', () => {
   });
 
   it('the dark theme has dark surfaces and light text', () => {
-    const t = buildRootlineTheme('dark');
+    const t = buildOtletTheme('dark');
     expect(t.palette.mode).toBe('dark');
     expect(t.palette.background.default).toBe('#0e0e0c');
     expect(t.palette.text.primary).toBe('#f3f1ea');
-    expect(buildRootlineTheme('light').palette.mode).toBe('light');
+    expect(buildOtletTheme('light').palette.mode).toBe('light');
   });
 });

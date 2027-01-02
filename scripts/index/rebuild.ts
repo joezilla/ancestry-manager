@@ -11,7 +11,7 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { IndexDatabase, indexDatabasePath, rebuild as rebuildStaging, rebuildIndex } from '@ancestry-manager/core';
+import { IndexDatabase, indexDatabasePath, rebuild as rebuildStaging, rebuildIndex } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { assertDataRepo, fail as failBase, holdServerLock, say as sayBase } from '../blobs/store-cli.js';

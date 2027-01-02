@@ -345,7 +345,7 @@ describe('concurrent writers (Story 25.2)', () => {
   });
 
   it('a busy error part-way through a bulk approval returns a partial result', async () => {
-    const prev = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+    const prev = process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
     const items = await stageN(55, 'batch-busy', 'immediate'); // 2 chunks (50 + 5)
     try {
       // Story 35.15 review — ordered by the lock queue, not by polling: a first holder
@@ -353,7 +353,7 @@ describe('concurrent writers (Story 25.2)', () => {
       // behind chunk 0, and only then does the limit drop to 100 ms. Chunk 0 runs, then
       // chunk 1 queues behind the second holder and times out. (Polling "the lock is held"
       // could see chunk 1 instead of chunk 0 on a loaded machine.)
-      process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '60000';
+      process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '60000';
       let releaseFirst!: () => void;
       const first = withRepoWriteLock(dataRoot, 'test_first', () => new Promise<void>((r) => (releaseFirst = r)));
       const approval = approveAll(items.map((i) => i.stagedRequestId));
@@ -362,7 +362,7 @@ describe('concurrent writers (Story 25.2)', () => {
       const held = new Promise<void>((r) => (release = r));
       const holder = withRepoWriteLock(dataRoot, 'test_holder', () => held, { timeoutMs: 60_000 });
       expect(repoWriteLockWaiters(dataRoot)).toBe(2);
-      process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '100';
+      process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '100';
       releaseFirst();
       await first;
       const result = await approval;
@@ -373,8 +373,8 @@ describe('concurrent writers (Story 25.2)', () => {
       const busy = result.per_item.filter((p) => p.status === 'failed');
       expect(busy.every((p) => (p.problem as { type?: string } | undefined)?.type === 'https://ancestry-manager.dev/errors/busy')).toBe(true);
     } finally {
-      if (prev === undefined) delete process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
-      else process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = prev;
+      if (prev === undefined) delete process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
+      else process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = prev;
     }
   });
 

@@ -1,4 +1,4 @@
-import { redactError, redactLogValue, redactText } from '@ancestry-manager/core';
+import { redactError, redactLogValue, redactText } from '@otlet/core';
 import pino, { type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 import type { FastifyChildLoggerFactory } from 'fastify/types/logger.js';
 

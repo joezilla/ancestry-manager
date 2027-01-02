@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { AuthStore, AuthStoreError, PasswordPolicyError } from '@ancestry-manager/core';
+import { AuthStore, AuthStoreError, PasswordPolicyError } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 import { assertDataRepo } from '../blobs/store-cli.js';

@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { buildRouteTree } from './router';
-import { rootlineTheme as theme } from './theme/rootlineTheme';
+import { otletTheme as theme } from './theme/otletTheme';
 import { useSession } from './auth/session-store';
 
 // Story 27.7: the gate renders the shell once the session probe says local.

@@ -14,7 +14,7 @@ export const MARKDOWN_SUPPORT =
 
 /** The server-level MCP instructions (sent in the initialize result). */
 export const MCP_SERVER_INSTRUCTIONS = [
-  'ancestry-manager: a personal genealogy archive (people, relationships, sources with evidence, places, events, ' +
+  'Otlet: a personal genealogy archive (people, relationships, sources with evidence, places, events, ' +
     'artifacts, attachments) kept as plain-text files in a git repository. You work in it as a research peer.',
   'Read tools (get_entity, query, search, list_staged_writes, list_batches) return records directly. ' +
     'Write tools propose changes: on main each is staged for the researcher to approve or reject in the app\'s Review queue, ' +

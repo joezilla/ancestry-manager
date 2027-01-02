@@ -14,7 +14,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -39,7 +39,7 @@ async function makeCtxWithSeededArtifact(): Promise<{
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-update-artifact-md-test-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
 
   const personId = newPersonId();
@@ -95,7 +95,7 @@ Iron Cross 2nd Class, ribbon present.
     'utf8',
   );
 
-  const { rebuildIndex } = await import('@ancestry-manager/core');
+  const { rebuildIndex } = await import('@otlet/core');
   await rebuildIndex(index, dataRoot);
 
   const validator = new SchemaValidator();

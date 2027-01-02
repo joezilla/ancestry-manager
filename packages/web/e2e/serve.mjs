@@ -1,11 +1,11 @@
 /**
- * Rootline 2.0, Story 32.6 — the server the Playwright checks run against: the
+ * Otlet 2.0, Story 32.6 — the server the Playwright checks run against: the
  * real app (built web + server) on an empty scratch data repo in a temp folder.
  * Never the owner's data. `global-setup.ts` fills it with invented records.
  *
  * Story 35.15 — isolated: the server gets a minimal environment (no developer
  * shell variables, no `.env` from run.sh) and its config, state and blob
- * folders inside the same temp folder, so no `.ancestry-manager.toml` in
+ * folders inside the same temp folder, so no `.otlet.toml` in
  * packages/server, real blob store or real state folder is ever read. The
  * whole temp folder is removed on exit.
  *
@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = mkdtempSync(path.join(tmpdir(), 'rootline-e2e-'));
+const root = mkdtempSync(path.join(tmpdir(), 'otlet-e2e-'));
 const dir = (name) => {
   const p = path.join(root, name);
   mkdirSync(p, { recursive: true });
@@ -47,15 +47,15 @@ Object.assign(env, {
   npm_config_cache: path.join(home, '.npm'),
   npm_config_update_notifier: 'false',
   PORT: process.env.E2E_PORT ?? '3997',
-  ANCESTRY_DATA_REPO_ROOT: repo,
+  OTLET_DATA_REPO_ROOT: repo,
   // Settings (toml, server-settings.json, secrets.json) come from here, not from the start folder.
-  ANCESTRY_CONFIG_DIR: config,
-  ANCESTRY_STATE_DIR: state,
-  ANCESTRY_BLOB_DRIVER: 'local',
-  ANCESTRY_BLOB_DIR: blobs,
+  OTLET_CONFIG_DIR: config,
+  OTLET_STATE_DIR: state,
+  OTLET_BLOB_DRIVER: 'local',
+  OTLET_BLOB_DIR: blobs,
   // The scratch home has no git identity: the app commits as this one.
-  ANCESTRY_GIT_NAME: 'e2e',
-  ANCESTRY_GIT_EMAIL: 'e2e@example.invalid',
+  OTLET_GIT_NAME: 'e2e',
+  OTLET_GIT_EMAIL: 'e2e@example.invalid',
 });
 
 const cleanup = () => {

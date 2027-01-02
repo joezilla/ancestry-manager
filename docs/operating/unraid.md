@@ -1,9 +1,11 @@
-# Running ancestry-manager on Unraid
+# Running Otlet on Unraid
 
 This is the runbook for the home server (Epic 28, ADR-P5). The general Docker guide is [`running-with-docker.md`](running-with-docker.md). This page adds the Unraid-specific choices and the routine tasks.
 
+> **Set up before the rename?** Containers, env files and folders from before keep working. See [moving to Otlet](moving-to-otlet.md).
+
 What runs where:
-- **Unraid:** one container, `ancestry-manager`, using the published image `ghcr.io/joezilla/ancestry-manager:latest`, reachable on your home network.
+- **Unraid:** one container, `otlet`, using the published image `ghcr.io/joezilla/otlet:latest`, reachable on your home network.
 - **GitHub:** the app's code; GitHub Actions tests every change and publishes the image ([`ci-cd.md`](ci-cd.md)). Also your data repo, which the server pushes to and pulls from on its own.
 - **Cloudflare R2:** the binaries.
 - **Your Mac:** uses the server through the browser and MCP.
@@ -14,9 +16,9 @@ Nothing is built on Unraid. New versions arrive as image updates, and you instal
 
 | Host folder | Mounted at | Notes |
 |---|---|---|
-| `/mnt/cache/appdata/ancestry-manager/config` | `/config` | settings, `secrets.json`, the SSH key for GitHub |
-| `/mnt/cache/appdata/ancestry-manager/state` | `/state` | users (`auth.db`), index, upload queue |
-| `/mnt/cache/appdata/ancestry-manager/data` | `/data` | the git checkout of your data repo |
+| `/mnt/cache/appdata/otlet/config` | `/config` | settings, `secrets.json`, the SSH key for GitHub |
+| `/mnt/cache/appdata/otlet/state` | `/state` | users (`auth.db`), index, upload queue |
+| `/mnt/cache/appdata/otlet/data` | `/data` | the git checkout of your data repo |
 
 - **Use the pool path** (`/mnt/cache/...`, or your pool's name), **not** `/mnt/user/appdata/...`. SQLite databases reached through Unraid's user-share layer (FUSE, `shfs`) are reported to get corrupted, especially while the mover or a backup runs. The app warns at start if `/state` or `/data` is on a FUSE share.
 - **Set the `appdata` share to stay on the pool:** *Shares → appdata → Primary storage: cache, Secondary storage: none* (no mover), with **Exclusive access** on if your Unraid version offers it.
@@ -25,21 +27,21 @@ Nothing is built on Unraid. New versions arrive as image updates, and you instal
 Create the folders once (Unraid terminal):
 
 ```bash
-mkdir -p /mnt/cache/appdata/ancestry-manager/{config,state,data}
-chown -R 99:100 /mnt/cache/appdata/ancestry-manager/{config,state,data}   # nobody:users, the container's user
+mkdir -p /mnt/cache/appdata/otlet/{config,state,data}
+chown -R 99:100 /mnt/cache/appdata/otlet/{config,state,data}   # nobody:users, the container's user
 ```
 
 ## 2. Install from the template
 
-1. **Add the template.** *Docker → Add Container*. In the *Template* field, choose the ancestry-manager template if it's already listed. If it isn't, save it to the flash drive first (Unraid terminal), then reload the page and choose `my-ancestry-manager`:
+1. **Add the template.** *Docker → Add Container*. In the *Template* field, choose the Otlet template if it's already listed. If it isn't, save it to the flash drive first (Unraid terminal), then reload the page and choose `my-otlet`:
 
    ```bash
-   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-ancestry-manager.xml \
-     https://raw.githubusercontent.com/joezilla/ancestry-manager/main/docker/unraid/ancestry-manager.xml
+   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-otlet.xml \
+     https://raw.githubusercontent.com/joezilla/otlet/main/docker/unraid/otlet.xml
    ```
 
 2. **Check the form.** The template fills in everything:
-   - repository `ghcr.io/joezilla/ancestry-manager:latest`;
+   - repository `ghcr.io/joezilla/otlet:latest`;
    - port 3000;
    - the three folders above;
    - your time zone;
@@ -47,7 +49,7 @@ chown -R 99:100 /mnt/cache/appdata/ancestry-manager/{config,state,data}   # nobo
 
    *Show more settings* lists every optional setting, all blank. Leave them blank: the first-run setup in the browser asks for what's needed, and stores R2 keys in `config/secrets.json` (readable only by the container). Anything you do fill in is locked in the browser. The full list with explanations is in `docker/stack.env.example`.
 3. **Apply.** Unraid pulls the image and starts the container.
-4. **Logs.** In *Docker → ancestry-manager → Logs*, look for `Auth setup: open /setup and enter code XXXX-XXXX`.
+4. **Logs.** In *Docker → otlet → Logs*, look for `Auth setup: open /setup and enter code XXXX-XXXX`.
 
 The image is public, so Unraid needs no registry login.
 
@@ -71,7 +73,7 @@ Open `http://<unraid-ip>:3000/setup`:
 
 - **Browser:** `http://<unraid-ip>:3000`. The owner adds family members in *Settings → Users and activity*. Viewers see everything and change nothing.
 - **MCP** (Claude Code / Claude Desktop on the Mac): create a personal token in *Settings → Personal tokens*, then point the client at `http://<unraid-ip>:3000/mcp` with `Authorization: Bearer <token>`. Details are in [`mcp-over-http.md`](mcp-over-http.md#using-the-home-server).
-- **Branches** (Story 29.4): the server opens branches too. Pick one in the switcher after the logo (anyone who can read); *Branches and snapshots* (the switcher's last item) creates and discards them, and takes snapshots (Story 29.2). Open branches are git worktrees in the state folder (`/state/worktrees/`, on the pool like the rest): plan for about 125 MB of disk per open branch (a checkout plus its own index; at most 8 open, set `ANCESTRY_MAX_OPEN_BRANCHES` to change that). Since Story 29.10 the server's GitHub sync also pushes every branch, snapshot and `discarded/…`/`merged/…` tag after main, so losing the disk loses no branch (see [`running-with-docker.md`](running-with-docker.md#keeping-github-in-sync)).
+- **Branches** (Story 29.4): the server opens branches too. Pick one in the switcher after the logo (anyone who can read); *Branches and snapshots* (the switcher's last item) creates and discards them, and takes snapshots (Story 29.2). Open branches are git worktrees in the state folder (`/state/worktrees/`, on the pool like the rest): plan for about 125 MB of disk per open branch (a checkout plus its own index; at most 8 open, set `OTLET_MAX_OPEN_BRANCHES` to change that). Since Story 29.10 the server's GitHub sync also pushes every branch, snapshot and `discarded/…`/`merged/…` tag after main, so losing the disk loses no branch (see [`running-with-docker.md`](running-with-docker.md#keeping-github-in-sync)).
 - **Offline work on the Mac (local mode):**
   1. Pull first (`git pull` in your local data repo).
   2. Work.
@@ -87,22 +89,22 @@ GitHub holds the data, and R2 holds the binaries. Back up `config/` and `state/`
 **Option A, the script.** Nightly, with the **User Scripts** plugin:
 
 ```bash
-ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager \
-  /mnt/cache/appdata/ancestry-manager/app/docker/backup-appdata.sh /mnt/user/backups/ancestry-manager 14
+OTLET_APPDATA=/mnt/cache/appdata/otlet \
+  /mnt/cache/appdata/otlet/app/docker/backup-appdata.sh /mnt/user/backups/otlet 14
 ```
 
 The script stops the container (it finishes queued writes first), archives `config/` and `state/` (the index is skipped and rebuilt on demand), starts it again and keeps 14 archives. The archives are mode 0600 because they contain secrets. Writing the **backup** to `/mnt/user/...` is fine; it isn't SQLite in use.
 
-**Option B: the Appdata Backup plugin.** Include `ancestry-manager`. It stops containers while copying.
+**Option B: the Appdata Backup plugin.** Include `otlet`. It stops containers while copying.
 
 **Restore:**
 
 ```bash
-docker stop -t 120 ancestry-manager
-cd /mnt/cache/appdata/ancestry-manager && mv state state.broken && mv config config.broken
-tar -xzf /mnt/user/backups/ancestry-manager/ancestry-manager-appdata-<time>.tar.gz
+docker stop -t 120 otlet
+cd /mnt/cache/appdata/otlet && mv state state.broken && mv config config.broken
+tar -xzf /mnt/user/backups/otlet/otlet-appdata-<time>.tar.gz
 chown -R 99:100 config state
-docker start ancestry-manager    # no index in the archive: it is rebuilt in full from data/ on start
+docker start otlet    # no index in the archive: it is rebuilt in full from data/ on start
 ```
 
 ## 6. Update, try a dev build, roll back
@@ -116,7 +118,7 @@ docker start ancestry-manager    # no index in the archive: it is rebuilt in ful
 **To roll back:**
 1. Stop the container.
 2. Restore the `state/` backup taken before the update (§5, *Restore*), since a newer version may have upgraded `auth.db` and the index.
-3. Edit the container and set the tag to the previous version, e.g. `ghcr.io/joezilla/ancestry-manager:sha-abc1234`. The version the app showed before is in its `/api/health`, and every published tag is listed on the package page on GitHub.
+3. Edit the container and set the tag to the previous version, e.g. `ghcr.io/joezilla/otlet:sha-abc1234`. The version the app showed before is in its `/api/health`, and every published tag is listed on the package page on GitHub.
 4. Apply. Set the tag back to `:latest` once a fixed version is out.
 
 **Alternatives (not recommended).** Compose Manager and building the image on the box from a checkout still work; see [`running-with-docker.md`](running-with-docker.md). You lose Unraid's update badge, and every update is a manual pull or build.
@@ -130,7 +132,7 @@ docker start ancestry-manager    # no index in the archive: it is rebuilt in ful
 | Banner "Pushing to GitHub is paused" | *Settings → Server* shows why. A conflict needs resolving on the Mac (pull, fix, push), then **Resume**. "Not on the main branch" or uncommitted changes in `data/` need tidying in the data folder, then **Resume**. |
 | Sync says "GitHub refused the server's SSH key" | Re-add the key shown in *Settings → Server* on GitHub, with write access |
 | Sync says "GitHub's history was rewritten" | The repository the server syncs with was rewritten in place. Follow §8: stop, move `data/` aside, then clone the right repository into `data/` (or remove `setup_completed_at` from `config/server-settings.json` so the setup appears again), start. |
-| A maintenance command | `docker exec ancestry-manager node /app/docker/entrypoint.mjs cli <script.ts> [args]`, e.g. `auth/list-users.ts` (runs as the container's user, with the same setup as the server) |
+| A maintenance command | `docker exec otlet node /app/docker/entrypoint.mjs cli <script.ts> [args]`, e.g. `auth/list-users.ts` (runs as the container's user, with the same setup as the server) |
 
 ## 8. History rewrite (26.7 T11) checklist for the server
 
@@ -142,10 +144,10 @@ The rewrite goes to a **new** GitHub repository, and the old one is left as it w
 4. On Unraid:
 
    ```bash
-   mv /mnt/cache/appdata/ancestry-manager/data /mnt/cache/appdata/ancestry-manager/data.before-rewrite
-   mkdir /mnt/cache/appdata/ancestry-manager/data && chown 99:100 /mnt/cache/appdata/ancestry-manager/data
-   git clone git@github.com:<you>/<new-repo>.git /mnt/cache/appdata/ancestry-manager/data   # the SSH address (the server pushes with its SSH key); or let the server clone, see below
-   chown -R 99:100 /mnt/cache/appdata/ancestry-manager/data
+   mv /mnt/cache/appdata/otlet/data /mnt/cache/appdata/otlet/data.before-rewrite
+   mkdir /mnt/cache/appdata/otlet/data && chown 99:100 /mnt/cache/appdata/otlet/data
+   git clone git@github.com:<you>/<new-repo>.git /mnt/cache/appdata/otlet/data   # the SSH address (the server pushes with its SSH key); or let the server clone, see below
+   chown -R 99:100 /mnt/cache/appdata/otlet/data
    ```
 
    To let the server clone instead: remove `setup_completed_at` from `config/server-settings.json` before starting. The setup then appears again; choose *Clone* with the new address. The SSH key and users stay.

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { principalUsername, type AgentProvenance, type Principal } from '@ancestry-manager/core';
+import { principalUsername, type AgentProvenance, type Principal } from '@otlet/core';
 
 /**
  * Who is acting, for writes: the git author and the `user` in

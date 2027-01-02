@@ -1,4 +1,4 @@
-import { emitGedcom7, type FidelityCategory } from '@ancestry-manager/core';
+import { emitGedcom7, type FidelityCategory } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,
@@ -22,7 +22,7 @@ import { actingIdentityOpt } from '../auth/acting.js';
  */
 
 export interface ExportGedcom7Args {
-  /** Optional output path INSIDE the data repo (under exports/). Default: exports/ancestry-manager-<iso>.ged */
+  /** Optional output path INSIDE the data repo (under exports/). Default: exports/otlet-<iso>.ged */
   output_relative_path?: string | undefined;
 }
 

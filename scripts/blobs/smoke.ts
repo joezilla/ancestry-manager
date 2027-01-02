@@ -1,22 +1,22 @@
 /**
  * `blobs:smoke`: an owner-run check of the configured S3/R2 bucket.
  *
- *   pnpm --filter @ancestry-manager/scripts blobs:smoke
+ *   pnpm --filter @otlet/scripts blobs:smoke
  *
  * Uses the blob-store settings from the environment or `[blob_store]` in the
- * app's `.ancestry-manager.toml`. It writes ONE synthetic 4 KiB blob, reads it
+ * app's `.otlet.toml`. It writes ONE synthetic 4 KiB blob, reads it
  * back (whole and a byte range), checks a signed URL, then deletes it.
  * Never run automatically. Prints no secrets.
  *
  * It also reports (never fails on) whether the bucket's CORS rule
  * lets the web app's PDF viewer read signed URLs with Range from an origin
- * (`ANCESTRY_SMOKE_ORIGIN`, default http://localhost:5173). See "R2 CORS" in
+ * (`OTLET_SMOKE_ORIGIN`, default http://localhost:5173). See "R2 CORS" in
  * docs/operating/blob-store.md.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings } from '@ancestry-manager/core';
+import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings } from '@otlet/core';
 import { APP_ROOT, UsageError } from '../backup/cli.js';
 import { fail as failBlobs, say } from './store-cli.js';
 
@@ -51,7 +51,7 @@ export async function main(): Promise<void> {
   try {
     const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
     say(describeBlobStoreConfig(config));
-    if (!config || config.driver !== 's3') throw new UsageError('blobs:smoke needs ANCESTRY_BLOB_DRIVER=s3 and the ANCESTRY_S3_* settings');
+    if (!config || config.driver !== 's3') throw new UsageError('blobs:smoke needs OTLET_BLOB_DRIVER=s3 and the OTLET_S3_* settings');
     const store = await createBlobStore(config);
     const data = randomBytes(4096);
     const sha256 = createHash('sha256').update(data).digest('hex');
@@ -66,7 +66,7 @@ export async function main(): Promise<void> {
       const url = await store.signedUrl(sha256, { expiresSeconds: 60, contentType: 'application/octet-stream', filename: 'smoke.bin' });
       const res = await fetch(url as string);
       steps.signed_url = res.ok && Buffer.from(await res.arrayBuffer()).equals(data) ? 'ok' : `HTTP ${res.status}`;
-      cors = await corsProbe(url as string, process.env.ANCESTRY_SMOKE_ORIGIN || 'http://localhost:5173');
+      cors = await corsProbe(url as string, process.env.OTLET_SMOKE_ORIGIN || 'http://localhost:5173');
     } finally {
       // A cleanup failure is reported as a step, never instead of the original error.
       try {

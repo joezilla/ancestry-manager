@@ -11,7 +11,7 @@
  *   delete_collection  sub-collections move up to its parent; the sources in
  *                      it are never touched.
  */
-import { getEntityRow, readEntity, withTransaction, type TransactionContext } from '@ancestry-manager/core';
+import { getEntityRow, readEntity, withTransaction, type TransactionContext } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, notFoundProblem, problem, type ProblemDetails } from '../problem-details.js';
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';

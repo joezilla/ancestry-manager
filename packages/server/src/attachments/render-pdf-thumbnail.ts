@@ -5,7 +5,7 @@
  * width via `unpdf` + `@napi-rs/canvas`. No fs writes, no logging.
  *
  * `PdfThumbnailCache` keeps the PNGs under
- * `<dataRepo>/.ancestry-manager-state/thumbs/` (derived state, next to
+ * `<dataRepo>/.otlet-state/thumbs/` (derived state, next to
  * `index.db`, never part of the tracked data). The file name carries the
  * source file's `mtimeMs` + size, so replacing a PDF changes the key and a
  * stale thumbnail is never served. Concurrent requests for the same key share
@@ -15,7 +15,7 @@
 
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { stateDir } from '@ancestry-manager/core';
+import { stateDir } from '@otlet/core';
 
 /** CORRUPT_IMAGE and UNSUPPORTED (a format the image decoder can't read, e.g. HEIC) for image thumbnails. */
 export type ThumbnailErrorCode = 'TIMEOUT' | 'CORRUPT_PDF' | 'CORRUPT_IMAGE' | 'UNSUPPORTED' | 'TOO_LARGE' | 'UNKNOWN';

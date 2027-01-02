@@ -13,7 +13,7 @@
  * the path: branch names contain slashes (as 29.4's discard takes it in its body).
  */
 import type { FastifyInstance } from 'fastify';
-import { BranchError, diffBranch, diffDiscarded, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@ancestry-manager/core';
+import { BranchError, diffBranch, diffDiscarded, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';

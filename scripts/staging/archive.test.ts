@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildStagingBody, git, gitInit, serializeStagingFile } from '@ancestry-manager/core';
+import { buildStagingBody, git, gitInit, serializeStagingFile } from '@otlet/core';
 import { main } from './archive.js';
 
 /** Story 26.9 — `staging:archive` prints counts only and honours --dry-run. */
@@ -63,8 +63,8 @@ describe('staging:archive CLI', () => {
   });
 
   it('refuses while a live server holds the data repo lock (dry run still allowed)', async () => {
-    await mkdir(path.join(repo, '.ancestry-manager-state'), { recursive: true });
-    await writeFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), String(process.pid));
+    await mkdir(path.join(repo, '.otlet-state'), { recursive: true });
+    await writeFile(path.join(repo, '.otlet-state', 'server.lock'), String(process.pid));
     const prevExit = process.exitCode;
     await main(['--repo', repo]);
     expect(process.exitCode).toBe(1);

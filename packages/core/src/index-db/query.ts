@@ -281,7 +281,7 @@ function orderClause(order: QueryOrderBy): string {
  * Return all entities that reference the given entity via explicit
  * `[[type:ID]]` syntax (stored in `entity_backlinks`).
  *
- * Rootline 2.0 (owner decision 2026-12-30): tag matches ("shares a tag with
+ * Otlet 2.0 (owner decision 2026-12-30): tag matches ("shares a tag with
  * this record") are no longer computed. Broad tags such as a migration tag
  * matched thousands of records (2,197 against 4 real links on one person),
  * which made pages slow and the list useless. `linkKind` stays in the answer
@@ -306,7 +306,7 @@ export function getBacklinks(
  * Same as `getBacklinks` but JOINs `entities` to include the source entity's
  * `display_name`, so the web app can show names without an N+1 lookup.
  * `displayName` is null when the source has no name or no `entities` row.
- * `sourceTags`/`matchedTags` belonged to tag matches (removed in Rootline 2.0)
+ * `sourceTags`/`matchedTags` belonged to tag matches (removed in Otlet 2.0)
  * and are always empty; they stay so the response shape doesn't change.
  */
 export function getBacklinksWithDisplayNames(

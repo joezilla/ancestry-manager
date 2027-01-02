@@ -8,7 +8,7 @@ import type { ApiResult } from '../../api';
  * Lineage relationship-kicker hook.
  *
  * Reads a "you" anchor person from localStorage at key
- * `ancestry-manager:lineage-anchor` (a stable ULID, e.g. `P-01H...`).
+ * `otlet:lineage-anchor` (a stable ULID, e.g. `P-01H...`).
  * When set, walks `Person.relations[]` BFS-style from the anchor looking
  * for a path to the focal person. When a path is found, composes a
  * deterministic label (parent / grandparent / great-grandparent etc.,
@@ -32,7 +32,7 @@ import type { ApiResult } from '../../api';
  *     focal id missing, or no path exists within bounds.
  */
 
-const LINEAGE_ANCHOR_KEY = 'ancestry-manager:lineage-anchor';
+const LINEAGE_ANCHOR_KEY = 'otlet:lineage-anchor';
 // Bumped from 8 to 12 to cover deeply-researched
 // genealogy stacks (great-great-…-great-grandparent at 6th-great is 8 hops;
 // further is realistic for documented colonial-era lines).

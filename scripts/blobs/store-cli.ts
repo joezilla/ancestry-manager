@@ -1,11 +1,11 @@
 /**
  * Shared setup for the blob maintenance commands: the data repo
  * (`--repo`), the configured store (environment or `[blob_store]` in the
- * app's `.ancestry-manager.toml`), the server lock and the upstream check.
+ * app's `.otlet.toml`), the server lock and the upstream check.
  */
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, remoteTipsForGc, remoteTipsUnreadMessage, upstreamStatus, type ConfiguredBlobStore, type RemoteTips } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, remoteTipsForGc, remoteTipsUnreadMessage, upstreamStatus, type ConfiguredBlobStore, type RemoteTips } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -29,7 +29,7 @@ export async function openStoreForRepo(repoFlag: string | undefined): Promise<{ 
   const repo = path.resolve(expandHome(repoFlag));
   await assertDataRepo(repo);
   const configured = await openConfiguredBlobStore({ config: await loadBlobStoreConfigFromSettings(process.env, APP_ROOT), dataRepoRoot: repo });
-  if (!configured) throw new UsageError('no blob store is configured (set ANCESTRY_BLOB_DRIVER or [blob_store]); binaries are in git, nothing to do');
+  if (!configured) throw new UsageError('no blob store is configured (set OTLET_BLOB_DRIVER or [blob_store]); binaries are in git, nothing to do');
   return { repo, configured };
 }
 

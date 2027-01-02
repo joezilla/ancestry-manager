@@ -458,8 +458,8 @@ describe('26.7 review fixes', () => {
     await seed();
     const head = await git(repo, ['rev-parse', 'HEAD']);
     // Simulate stage B cut off mid-way: marker written, files changed, no commit.
-    await mkdir(path.join(repo, '.ancestry-manager-state', 'migration'), { recursive: true });
-    await writeFile(path.join(repo, '.ancestry-manager-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'B', head, started: NOW }));
+    await mkdir(path.join(repo, '.otlet-state', 'migration'), { recursive: true });
+    await writeFile(path.join(repo, '.otlet-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'B', head, started: NOW }));
     await rm(path.join(repo, 'attachments/img/a.jpg'));
     await writeFile(path.join(repo, 'people', `${P(4)}.md`), 'half-written');
     await mkdir(path.join(repo, 'attachments/unreferenced/doc'), { recursive: true });
@@ -469,7 +469,7 @@ describe('26.7 review fixes', () => {
     expect(await git(repo, ['status', '--porcelain'])).toBe('');
     expect(existsSync(path.join(repo, 'attachments/img/a.jpg'))).toBe(true);
     // A marker from a stage whose commit landed: nothing is touched.
-    await writeFile(path.join(repo, '.ancestry-manager-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'C', head: '1'.repeat(40), started: NOW }));
+    await writeFile(path.join(repo, '.otlet-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'C', head: '1'.repeat(40), started: NOW }));
     expect(await undoInterruptedStage(repo)).toEqual({ stage: 'C', outcome: 'committed' });
     expect(await undoInterruptedStage(repo)).toEqual({ stage: '', outcome: 'nothing_to_undo' });
   });

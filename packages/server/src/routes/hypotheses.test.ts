@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { git, newRequestId } from '@ancestry-manager/core';
+import { git, newRequestId } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
@@ -19,7 +19,7 @@ describe('hypotheses (Story 29.8)', () => {
     const r = await app.inject({ method, url, headers: { 'x-request-id': newRequestId(), ...headers }, ...(payload ? { payload } : {}) });
     return { status: r.statusCode, body: r.json() as Body };
   };
-  const on = (branch: string) => ({ ...UI, 'x-rootline-branch': encodeURIComponent(branch) });
+  const on = (branch: string) => ({ ...UI, 'x-otlet-branch': encodeURIComponent(branch) });
   const createPerson = async (name: string, headers: Record<string, string> = UI) => {
     const r = await http('POST', '/api/create_person', { display_name: name, direct_execute: true }, headers);
     expect(r.status, JSON.stringify(r.body)).toBe(200);

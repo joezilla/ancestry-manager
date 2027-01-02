@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { tokenRecord } from '@ancestry-manager/core';
+import { tokenRecord } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore } from './shared.js';
 

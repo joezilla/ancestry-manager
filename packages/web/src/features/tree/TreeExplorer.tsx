@@ -1,12 +1,12 @@
 /**
- * Rootline · Tree explorer v4
+ * Otlet · Tree explorer v4
  *
  * A research view that grows from a center person. You reveal relatives in
  * any direction, the layout reflows without moving what you were looking at,
  * and the whole view can be saved and reopened later.
  *
- * Port of `TreeExplorerV4` from docs/design/rootline-app/TreeExplorer-v4.jsx
- * (spec: docs/design/rootline-app/TREE_VIEW_V4_SPEC.md). Markup, class names and
+ * Port of `TreeExplorerV4` from docs/design/otlet-app/TreeExplorer-v4.jsx
+ * (spec: docs/design/otlet-app/TREE_VIEW_V4_SPEC.md). Markup, class names and
  * interaction logic follow the reference; the differences are the ones real
  * data forces:
  *   - the graph comes from POST /api/tree_neighborhood for what is on screen
@@ -16,11 +16,11 @@
  *     the view from them;
  *   - saved views live in the data repo, not localStorage.
  */
-import '@rootline/tree-v4-css';
+import '@otlet-design/tree-v4-css';
 import '../../ui-kit/kit.css';
 import './tree-v4-kit.css';
 import './tree-phone.css';
-import logoUrl from '@rootline/assets/logo-mark.svg';
+import logoUrl from '@otlet-design/assets/logo-mark.svg';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { Link } from '../../ui/Link';
@@ -79,7 +79,7 @@ export interface TreeExplorerProps {
 }
 
 /** localStorage key: the saved-views column is hidden (wide screens). */
-const SIDE_HIDDEN_KEY = 'rootline.tree.savedViewsHidden';
+const SIDE_HIDDEN_KEY = 'otlet.tree.savedViewsHidden';
 
 export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const location = useLocation();
@@ -94,7 +94,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const [pendingStart, setPendingStart] = useState<{ id: string; announce: boolean } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [quick, setQuick] = useState<{ id: string; x: number; y: number } | null>(null);
-  /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0). */
+  /** Narrow screens: the saved-views column is a bottom sheet (Otlet 2.0). */
   const [sheetOpen, setSheetOpen] = useState(false);
   // The saved-views column on wide screens: hidden or shown, remembered on this device.
   const [sideHidden, toggleSide] = usePanelHidden(SIDE_HIDDEN_KEY);
@@ -127,7 +127,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const handledKey = useRef<string | null>(null);
   /**
    * Mirror the tree's state into the address bar, only while Tree is the active screen.
-   * Rootline 2.0 (docs/ui/ui-rules.md §2.3): re-centring on someone else or opening a
+   * Otlet 2.0 (docs/ui/ui-rules.md §2.3): re-centring on someone else or opening a
    * saved view pushes, so Back returns to the previous person. Redirects replace:
    * the bare /tree (opening on the home person) and the legacy ?person= / ?view= links.
    */
@@ -542,7 +542,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
           <>
             <Link className="x4-brand" to="/">
               <img src={logoUrl} alt="" width="26" height="26" />
-              <span>Rootline</span>
+              <span>Otlet</span>
             </Link>
             <span className="x4-divider" />
           </>

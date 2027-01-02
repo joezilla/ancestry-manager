@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blobKey, createLocalBlobStore, git, gitInit, initializeDataRepo, IndexDatabase, indexDatabasePath } from '@ancestry-manager/core';
+import { blobKey, createLocalBlobStore, git, gitInit, initializeDataRepo, IndexDatabase, indexDatabasePath } from '@otlet/core';
 import { main as audit } from './audit.js';
 import { main as gc } from './gc.js';
 
@@ -15,7 +15,7 @@ describe('blob maintenance commands', () => {
   let blobs: string;
   let out: string[];
   let err: string[];
-  const saved = { driver: process.env.ANCESTRY_BLOB_DRIVER, dir: process.env.ANCESTRY_BLOB_DIR };
+  const saved = { driver: process.env.OTLET_BLOB_DRIVER, dir: process.env.OTLET_BLOB_DIR };
   const orphan = Buffer.from('an upload whose record was never committed');
   const sha = createHash('sha256').update(orphan).digest('hex');
 
@@ -32,8 +32,8 @@ describe('blob maintenance commands', () => {
     await store.put({ sha256: sha, size: orphan.length }, Readable.from([orphan]));
     const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
     await utimes(path.join(blobs, blobKey(sha)), tenDaysAgo, tenDaysAgo);
-    process.env.ANCESTRY_BLOB_DRIVER = 'local';
-    process.env.ANCESTRY_BLOB_DIR = blobs;
+    process.env.OTLET_BLOB_DRIVER = 'local';
+    process.env.OTLET_BLOB_DIR = blobs;
     out = [];
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
       out.push(String(chunk));
@@ -49,7 +49,7 @@ describe('blob maintenance commands', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     process.exitCode = undefined;
-    for (const [k, v] of [['ANCESTRY_BLOB_DRIVER', saved.driver], ['ANCESTRY_BLOB_DIR', saved.dir]] as const) {
+    for (const [k, v] of [['OTLET_BLOB_DRIVER', saved.driver], ['OTLET_BLOB_DIR', saved.dir]] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
@@ -82,7 +82,7 @@ describe('blob maintenance commands', () => {
     expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(false);
     expect(await git(repo, ['log', '-1', '--format=%s'])).toContain('maintenance: deleted 1 unreferenced blobs');
     // The lock it held is released.
-    await expect(readFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), 'utf8')).rejects.toThrow();
+    await expect(readFile(path.join(repo, '.otlet-state', 'server.lock'), 'utf8')).rejects.toThrow();
   });
 
   it('refuses a --repo that is not a data repo (it would make every blob look unreferenced)', async () => {
@@ -98,7 +98,7 @@ describe('blob maintenance commands', () => {
   });
 
   it('refuses to delete while a live process holds the server lock', async () => {
-    await writeFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), String(process.pid));
+    await writeFile(path.join(repo, '.otlet-state', 'server.lock'), String(process.pid));
     await gc(['--repo', repo, '--delete', '--yes']);
     expect(process.exitCode).toBe(1);
     expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(true);
@@ -129,7 +129,7 @@ describe('blob maintenance commands', () => {
   });
 
   it('needs a configured store and --repo', async () => {
-    delete process.env.ANCESTRY_BLOB_DRIVER;
+    delete process.env.OTLET_BLOB_DRIVER;
     await audit(['--repo', repo]);
     expect(process.exitCode).toBe(1);
     process.exitCode = undefined;

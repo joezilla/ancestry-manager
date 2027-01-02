@@ -98,7 +98,7 @@ describe('QualityPage', () => {
     expect(screen.getByTestId('loc')).toHaveTextContent('area=missing');
   });
 
-  // Rootline 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3–2.4): filters replace, views push.
+  // Otlet 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3–2.4): filters replace, views push.
   it('Back after switching view returns to the filtered checks, not past them', async () => {
     (api.getQualityPeople as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { total: 0, rows: [] }, request_id: 'x' });
     renderAt('/quality');

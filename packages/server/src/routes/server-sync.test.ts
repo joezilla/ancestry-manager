@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { gitInit } from '@ancestry-manager/core';
+import { gitInit } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildServerContext, type ServerContext } from '../context.js';
 import { buildDefaultRegistry } from '../operations/index.js';

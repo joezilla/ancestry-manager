@@ -21,7 +21,7 @@
 
 /**
  * The event union mirrors `core`'s `StagedWriteEvent` shape. We don't import
- * it from `@ancestry-manager/core` because the web package only depends on
+ * it from `@otlet/core` because the web package only depends on
  * the schema package's TS types — not core's runtime — and a re-typed copy
  * keeps the dependency boundary clean.
  */

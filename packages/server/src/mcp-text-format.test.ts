@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
-import { BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, initializeDataRepo } from '@ancestry-manager/core';
+import { BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, initializeDataRepo } from '@otlet/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildMcpServer } from './mcp.js';

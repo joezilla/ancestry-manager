@@ -18,7 +18,7 @@
  * Keyboard: ⌘K / Ctrl+K focuses the box from anywhere; ↑ ↓ move through the
  * options; Enter picks (or picks the first person as soon as results arrive).
  *
- * Narrow screens (below `md`, Rootline 2.0): the box collapses to a
+ * Narrow screens (below `md`, Otlet 2.0): the box collapses to a
  * search icon; tapping it opens the box across the header, with a close
  * button. Escape or picking an option collapses it again.
  */
