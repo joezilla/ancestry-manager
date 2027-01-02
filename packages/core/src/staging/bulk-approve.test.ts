@@ -16,7 +16,7 @@ import {
 } from '../index.js';
 import { stage } from './stage.js';
 import { approve } from './approve.js';
-import { bulkApprove, BULK_CHUNK_SIZE } from './bulk-approve.js';
+import { bulkApprove, resolveChunkSize, BULK_CHUNK_SIZE } from './bulk-approve.js';
 import { parseStagingFile } from './serialize.js';
 import { readDecidedStagedWrite } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
@@ -208,8 +208,31 @@ describe('staging.bulkApprove', () => {
     for (const s of seeded) expect(getEntityRow(idx, s.personId)).toBeDefined();
   });
 
-  it('the default chunk is BULK_CHUNK_SIZE (50), the flushBatchCommits ceiling', () => {
+  it('chunk size: the default is BULK_CHUNK_SIZE (50); larger values are capped there; invalid ones mean the default', () => {
     expect(BULK_CHUNK_SIZE).toBe(50);
+    expect(resolveChunkSize(undefined)).toBe(50);
+    expect(resolveChunkSize(4)).toBe(4);
+    expect(resolveChunkSize(1)).toBe(1);
+    expect(resolveChunkSize(50)).toBe(50);
+    for (const big of [51, 500, 1_000_000]) expect(resolveChunkSize(big)).toBe(50);
+    for (const bad of [0, -3, 2.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) expect(resolveChunkSize(bad)).toBe(50);
+  });
+
+  it('an invalid chunkSize (0) falls back to the default: 6 items in one chunk', async () => {
+    const seeded = await seedN(6);
+    const bulkRequestId = newRequestId();
+    const result = await bulkApprove({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      chunkSize: 0,
+      applyFnFactory: makeApplyFactory(),
+      args: { stagedRequestIds: seeded.map((s) => s.stagedRequestId), humanReasoning: 'approved in bulk', bulkRequestId },
+    });
+    expect(result).toMatchObject({ succeeded: 6, failed: 0, chunks: 1 });
+    expect((await gitLog(dataRoot, { limit: 1 }))[0]!.subject.replace(` — bulk ${bulkRequestId}`, '')).toBe('approve(bulk-chunk): 6 writes chunk 0');
   });
 
   it('mixed: 3 eligible + 1 already-approved + 1 unregistered-operation → succeeded=3, skipped=1, failed=1', async () => {

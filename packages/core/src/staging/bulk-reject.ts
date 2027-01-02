@@ -10,7 +10,7 @@ import {
   withTransaction,
 } from '../transaction/with-transaction.js';
 import type { ProblemDetails } from '../types/problem-details.js';
-import { buildBulkChunkCommitMessage, BULK_CHUNK_SIZE, BULK_MAX_ITEMS } from './bulk-approve.js';
+import { buildBulkChunkCommitMessage, resolveChunkSize, BULK_CHUNK_SIZE, BULK_MAX_ITEMS } from './bulk-approve.js';
 import { loadStagingFile } from './load-staging-file.js';
 import { mapLimit } from '../util/map-limit.js';
 import { resyncStagedWriteRows } from './rebuild.js';
@@ -48,7 +48,11 @@ export interface BulkRejectOptions {
   /** The deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
-  /** Items per chunk commit (default {@link BULK_CHUNK_SIZE}); a positive integer. Lets tests split a few items into several chunks. */
+  /**
+   * Items per chunk commit, for tests that split a few items into several
+   * chunks (see {@link resolveChunkSize}: capped at {@link BULK_CHUNK_SIZE},
+   * invalid values mean the default). Never set from request arguments.
+   */
   chunkSize?: number;
   args: BulkRejectArgs;
 }
@@ -173,7 +177,7 @@ export async function bulkReject(
 
   let chunkCount = 0;
   let hadChunkFailure = false;
-  const chunkSize = opts.chunkSize !== undefined && Number.isSafeInteger(opts.chunkSize) && opts.chunkSize > 0 ? opts.chunkSize : BULK_CHUNK_SIZE;
+  const chunkSize = resolveChunkSize(opts.chunkSize);
   for (let cursor = 0; cursor < eligible.length; cursor += chunkSize) {
     const chunkClassifications = eligible.slice(cursor, cursor + chunkSize);
     const chunkIndex = chunkCount;

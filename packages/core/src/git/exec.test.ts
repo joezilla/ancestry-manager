@@ -74,11 +74,13 @@ describe('gitEnv', () => {
   });
 
   it('paths are literal: a file named with glob characters matches only itself', async () => {
-    await writeFile(path.join(target, '[ab].txt'), 'glob\n');
-    await writeFile(path.join(target, 'a.txt'), 'a\n');
-    await git(target, ['add', '--', '[ab].txt']);
-    expect((await git(target, ['diff', '--cached', '--name-only'])).split('\n')).toEqual(['[ab].txt']);
-    await git(target, ['reset', '-q']);
+    // A repo of its own: the shared `target` stays exactly one committed file for the other tests.
+    const repo = path.join(base, 'literal');
+    await git(base, ['init', '-q', '-b', 'main', repo]);
+    await writeFile(path.join(repo, '[ab].txt'), 'glob\n');
+    await writeFile(path.join(repo, 'a.txt'), 'a\n');
+    await git(repo, ['add', '--', '[ab].txt']);
+    expect((await git(repo, ['diff', '--cached', '--name-only'])).split('\n')).toEqual(['[ab].txt']);
   });
 
   it('an explicit env from the caller still applies (after the clean-up)', async () => {

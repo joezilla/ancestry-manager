@@ -45,6 +45,15 @@ import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '..
 /** Tunable chunk size — matches the `flushBatchCommits` ceiling. */
 export const BULK_CHUNK_SIZE = 50;
 
+/**
+ * The items per chunk commit for a `chunkSize` option: a positive integer up
+ * to {@link BULK_CHUNK_SIZE} (larger values are capped there, so one commit
+ * never exceeds the ceiling); anything else, or nothing, is the default.
+ */
+export function resolveChunkSize(chunkSize: number | undefined): number {
+  return chunkSize !== undefined && Number.isSafeInteger(chunkSize) && chunkSize > 0 ? Math.min(chunkSize, BULK_CHUNK_SIZE) : BULK_CHUNK_SIZE;
+}
+
 /** Hard upper bound on a single bulk-approve call (NFR7). */
 export const BULK_MAX_ITEMS = 500;
 
@@ -65,7 +74,11 @@ export interface BulkApproveOptions {
   /** The deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
-  /** Items per chunk commit (default {@link BULK_CHUNK_SIZE}); a positive integer. Lets tests split a few items into several chunks. */
+  /**
+   * Items per chunk commit, for tests that split a few items into several
+   * chunks (see {@link resolveChunkSize}: capped at {@link BULK_CHUNK_SIZE},
+   * invalid values mean the default). Never set from request arguments.
+   */
   chunkSize?: number;
   args: BulkApproveArgs;
   /**
@@ -283,7 +296,7 @@ export async function bulkApprove(
   // ── Chunk + commit ─────────────────────────────────────────────────────
   let chunkCount = 0;
   let hadChunkFailure = false;
-  const chunkSize = opts.chunkSize !== undefined && Number.isSafeInteger(opts.chunkSize) && opts.chunkSize > 0 ? opts.chunkSize : BULK_CHUNK_SIZE;
+  const chunkSize = resolveChunkSize(opts.chunkSize);
   for (let cursor = 0; cursor < eligible.length; cursor += chunkSize) {
     const chunkClassifications = eligible.slice(cursor, cursor + chunkSize);
     const chunkIndex = chunkCount;

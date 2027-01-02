@@ -13,11 +13,13 @@
  *
  * Keys match the method and the path without the query string (`call.query`
  * has it). A route with no handler answers 404 problem details and is
- * recorded in `unhandled`, so a test can assert that nothing unexpected was
- * asked. `mockFetch` installs itself with `vi.stubGlobal` and is undone by
- * `vi.unstubAllGlobals()` (or `api.restore()`).
+ * recorded in `unhandled`; unless `{ allowUnhandled: true }` is passed, the
+ * test fails when it ends with an unhandled request (a client that moved to
+ * another route must not pass because the screen treats 404 as "absent").
+ * `mockFetch` replaces `fetch` and puts the previous one back when the test
+ * ends (or on `api.restore()`, which touches nothing but `fetch`).
  */
-import { vi, type Mock } from 'vitest';
+import { onTestFinished, vi, type Mock } from 'vitest';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type RouteKey = `${Method} /${string}`;
@@ -60,20 +62,36 @@ export function problem(status: number, title: string, extra: Record<string, unk
   });
 }
 
+/** Statuses a Response may not carry a body with. */
+const NULL_BODY = new Set([101, 103, 204, 205, 304]);
+
 export function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), {
+  return new Response(NULL_BODY.has(status) ? null : JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json', 'x-request-id': TEST_REQUEST_ID, ...headers },
   });
 }
 
-function parseBody(body: BodyInit | null | undefined): unknown {
-  if (typeof body !== 'string') return body ?? undefined;
+function parseText(text: string): unknown {
+  if (text === '') return undefined;
   try {
-    return JSON.parse(body);
+    return JSON.parse(text);
   } catch {
-    return body;
+    return text;
   }
+}
+
+/** The body as the handler sees it: JSON parsed, other text as text, FormData/Blob as given. */
+async function readBody(input: RequestInfo | URL, init: RequestInit | undefined): Promise<unknown> {
+  if (init?.body !== undefined && init.body !== null) return typeof init.body === 'string' ? parseText(init.body) : init.body;
+  if (input instanceof Request && input.body !== null) return parseText(await input.clone().text());
+  return undefined;
+}
+
+function readHeaders(input: RequestInfo | URL, init: RequestInit | undefined): Headers {
+  const headers = new Headers(input instanceof Request ? input.headers : undefined);
+  new Headers(init?.headers).forEach((v, k) => headers.set(k, v));
+  return headers;
 }
 
 export interface FetchStub {
@@ -85,10 +103,16 @@ export interface FetchStub {
   on: (handlers: Partial<Record<RouteKey, Handler>>) => void;
   /** Calls to one route. */
   callsTo: (route: RouteKey) => FetchCall[];
+  /** Put the previous `fetch` back (other stubbed globals stay). */
   restore: () => void;
 }
 
-export function mockFetch(initial: Partial<Record<RouteKey, Handler>> = {}): FetchStub {
+export interface MockFetchOptions {
+  /** Let the test end with unhandled requests (it then checks `unhandled` itself). */
+  allowUnhandled?: boolean;
+}
+
+export function mockFetch(initial: Partial<Record<RouteKey, Handler>> = {}, opts: MockFetchOptions = {}): FetchStub {
   const handlers = new Map<string, Handler>(Object.entries(initial) as Array<[string, Handler]>);
   const calls: FetchCall[] = [];
   const unhandled: FetchCall[] = [];
@@ -97,7 +121,7 @@ export function mockFetch(initial: Partial<Record<RouteKey, Handler>> = {}): Fet
     const parsed = new URL(url, 'http://localhost');
     const method = ((init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()) as Method;
     const route = `${method} ${parsed.pathname}` as RouteKey;
-    const call: FetchCall = { route, method, url, path: parsed.pathname, query: parsed.searchParams, headers: new Headers(init?.headers), body: parseBody(init?.body) };
+    const call: FetchCall = { route, method, url, path: parsed.pathname, query: parsed.searchParams, headers: readHeaders(input, init), body: await readBody(input, init) };
     calls.push(call);
     const handler = handlers.get(route);
     if (!handler) {
@@ -107,7 +131,21 @@ export function mockFetch(initial: Partial<Record<RouteKey, Handler>> = {}): Fet
     const out = await handler(call);
     return out instanceof Response ? out : jsonResponse(out.body, out.status, out.headers);
   });
-  vi.stubGlobal('fetch', fetch);
+  const previous = globalThis.fetch;
+  let installed = true;
+  const restore = () => {
+    if (!installed) return;
+    installed = false;
+    if (globalThis.fetch === fetch) globalThis.fetch = previous;
+  };
+  globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
+  // Called from a test or a beforeEach: checked and undone when that test ends.
+  onTestFinished(() => {
+    restore();
+    if (!opts.allowUnhandled && unhandled.length > 0) {
+      throw new Error(`mockFetch: no handler for ${unhandled.map((c) => `${c.route}${c.query.size ? `?${c.query}` : ''}`).join(', ')}`);
+    }
+  });
   return {
     fetch,
     calls,
@@ -116,6 +154,6 @@ export function mockFetch(initial: Partial<Record<RouteKey, Handler>> = {}): Fet
       for (const [k, h] of Object.entries(more)) if (h) handlers.set(k, h);
     },
     callsTo: (route) => calls.filter((c) => c.route === route),
-    restore: () => vi.unstubAllGlobals(),
+    restore,
   };
 }

@@ -17,7 +17,7 @@ import { createBranch, branchStatus } from './branches.js';
 import { readBranchMeta, requestBranchReview } from './branch-open.js';
 import { gitInit } from './commit.js';
 import { git } from './exec.js';
-import { copyTemplate } from './test-repo.js';
+import { buildTemplate, copyTemplate, type TemplateHandle } from './test-repo.js';
 import { decisionTrailers, listMerges, mergeBranch, parseMergeMessage, planMerge, undoMerge, updateBranchFromMain, MergeError, type MergePreview, type MergeResult } from './merge.js';
 
 /** Story 29.6 — merging a branch into main per record (spec §9, §13). Real git, invented names. */
@@ -99,28 +99,29 @@ const refusal = async (p: Promise<unknown>): Promise<MergeError> => {
  * b1 in a worktree of the copy and indexes both sides from the files (what a
  * server start does).
  */
-let template: string;
+let template: TemplateHandle | undefined;
 beforeAll(async () => {
-  template = await mkdtemp(path.join(tmpdir(), 'merge-template-'));
-  await initializeDataRepo(template);
-  await gitInit(template);
-  const idx = await IndexDatabase.openInMemory();
-  try {
-    await write(template, idx, (tx) => {
-      tx.writeEntity('person', person(P(1), 'Anna Keller'));
-      tx.writeEntity('person', person(P(2), 'Hartmut Keller'));
-    });
-  } finally {
-    idx.close();
-  }
-  await createBranch(template, 'b1');
+  template = await buildTemplate('merge-template-', async (dir) => {
+    await initializeDataRepo(dir);
+    await gitInit(dir);
+    const idx = await IndexDatabase.openInMemory();
+    try {
+      await write(dir, idx, (tx) => {
+        tx.writeEntity('person', person(P(1), 'Anna Keller'));
+        tx.writeEntity('person', person(P(2), 'Hartmut Keller'));
+      });
+    } finally {
+      idx.close();
+    }
+    await createBranch(dir, 'b1');
+  });
 });
 afterAll(async () => {
-  await rm(template, { recursive: true, force: true });
+  await template?.dispose();
 });
 
 beforeEach(async () => {
-  root = await copyTemplate(template, 'merge-main-');
+  root = await copyTemplate(template!.dir, 'merge-main-');
   mainIndex = await IndexDatabase.openInMemory();
   await rebuildIndex(mainIndex, root);
   wt = path.join(await mkdtemp(path.join(tmpdir(), 'merge-wt-')), 'tree');

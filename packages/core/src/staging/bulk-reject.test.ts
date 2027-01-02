@@ -143,8 +143,26 @@ describe('staging.bulkReject', () => {
     for (const s of seeded) expect(getStagedWriteRow(idx, s.stagedRequestId)?.status).toBe('rejected');
   });
 
-  it('the default chunk is BULK_CHUNK_SIZE (50), the flushBatchCommits ceiling', () => {
+  it('the default chunk is BULK_CHUNK_SIZE (50)', () => {
     expect(BULK_CHUNK_SIZE).toBe(50);
+  });
+
+  it('an invalid (NaN) or oversized (500) chunkSize means the default: 3 items in one chunk', async () => {
+    for (const chunkSize of [Number.NaN, 500]) {
+      const seeded = await seedN(3);
+      const bulkRequestId = newRequestId();
+      const result = await bulkReject({
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: TEST_IDENTITY,
+        now: () => LATER,
+        chunkSize,
+        args: { stagedRequestIds: seeded.map((s) => s.stagedRequestId), humanReasoning: 'wrong batch upload', bulkRequestId },
+      });
+      expect(result, `chunkSize ${chunkSize}`).toMatchObject({ succeeded: 3, chunks: 1 });
+      expect((await gitLog(dataRoot, { limit: 1 }))[0]!.subject.replace(/ — bulk \S+/, '')).toBe('reject(bulk-chunk): 3 writes chunk 0');
+    }
   });
 
   it('mixed: 3 eligible + 1 already-rejected → succeeded=3, skipped=1', async () => {

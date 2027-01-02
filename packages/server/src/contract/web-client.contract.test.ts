@@ -19,7 +19,9 @@ import { getBranches } from '../../../web/src/api/branches';
  * to it. The web tests stub fetch with shapes they write themselves, so
  * nothing else notices when a route renames or drops a field the screens
  * read. Each check lists the fields its web type declares (required ones
- * must be there with the right kind; optional ones may be absent).
+ * must be there with the right kind; optional ones may be absent). A field the
+ * web type marks optional but this server always sends is listed as required
+ * (noted beside it), so renaming it on the server fails here.
  */
 
 type Kind = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'null';
@@ -44,14 +46,27 @@ function expectShape(value: unknown, shape: Record<string, Kind | Kind[]>, where
 let h: Harness;
 let app: FastifyInstance;
 
-/** `fetch` for the web client: the request goes to `app.inject`, the answer comes back as a Response. */
+const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * `fetch` for the web client: a request to `/api/…` goes to `app.inject`, the
+ * answer comes back as a Response. Anything else (another origin, a body the
+ * bridge cannot pass on) throws, so no request is quietly answered wrong.
+ */
 function bridge(target: FastifyInstance) {
   return async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (input instanceof Request) throw new Error('contract bridge: pass the URL and init, not a Request');
+    const url = input instanceof URL ? input.toString() : input;
+    if (!url.startsWith('/api/')) throw new Error(`contract bridge: only /api/ requests reach the app, not ${url}`);
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (!METHODS.has(method)) throw new Error(`contract bridge: method ${method}`);
+    if (init.body !== undefined && init.body !== null && typeof init.body !== 'string') {
+      throw new Error('contract bridge: only string (JSON) bodies are passed on; add support before testing an upload');
+    }
     // A browser on the local server always sends its Host.
     const headers = { host: '127.0.0.1:3000', ...Object.fromEntries(new Headers(init.headers).entries()) };
     const res = await target.inject({
-      method: (init.method ?? 'GET') as 'GET',
+      method: method as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
       url,
       headers,
       ...(typeof init.body === 'string' ? { payload: init.body } : {}),
@@ -61,7 +76,8 @@ function bridge(target: FastifyInstance) {
       if (v === undefined) continue;
       for (const one of Array.isArray(v) ? v : [v]) out.append(k, String(one));
     }
-    return new Response(res.statusCode === 204 || res.statusCode === 304 ? null : res.rawPayload, { status: res.statusCode, headers: out });
+    const nullBody = [101, 103, 204, 205, 304].includes(res.statusCode);
+    return new Response(nullBody ? null : res.rawPayload, { status: res.statusCode, headers: out });
   };
 }
 
@@ -83,24 +99,26 @@ describe('web API clients against the real server (contract)', () => {
   it('health: the fields the shell and the upload chip read', async () => {
     const { data, request_id } = await getHealth();
     expect(request_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
-    expectShape(data, { ok: 'boolean', version: 'string', 'build?': 'object', 'branch?': ['string', 'null'], 'status?': 'string', 'server_mode?': 'boolean', blob_store: 'object' }, 'health');
-    expect(data.ok).toBe(true);
+    // build, branch, status and server_mode are optional in the web type; this server always sends them.
+    expectShape(data, { ok: 'boolean', version: 'string', build: 'object', branch: ['string', 'null'], status: 'string', server_mode: 'boolean', blob_store: 'object' }, 'health');
+    expect(data).toMatchObject({ ok: true, branch: 'main', status: 'ready', server_mode: false });
     expectShape(data.blob_store, { configured: 'boolean', 'driver?': 'string', 'outbox?': 'object', 'outbox_error?': 'string' }, 'health.blob_store');
-    if (data.build) expectShape(data.build, { revision: ['string', 'null'], built_at: ['string', 'null'], started_at: 'string' }, 'health.build');
-    if (data.status !== undefined) expect(['starting', 'setup-required', 'ready']).toContain(data.status);
+    expect(data.blob_store.configured).toBe(false);
+    expectShape(data.build, { revision: ['string', 'null'], built_at: ['string', 'null'], started_at: 'string' }, 'health.build');
   });
 
   it('MCP settings: every field McpHttpStatus declares', async () => {
     const { data } = await getMcpSettings();
-    expectShape(data, { http: 'object', token: 'object', stdio: 'object' }, 'mcp');
+    expectShape(data, { http: 'object', token: 'object', stdio: 'object', 'auth_mode?': 'boolean' }, 'mcp');
+    expect(data.auth_mode, 'local mode: no auth_mode').toBeUndefined();
     expectShape(data.http, { enabled: 'boolean', locked_by_environment: 'boolean', path: 'string', host: 'string', port: 'number', network_exposed: 'boolean' }, 'mcp.http');
-    expect(data.http.path).toBe('/mcp');
+    expect(data.http).toMatchObject({ path: '/mcp', port: 3000 });
     expectShape(data.token, { configured: 'boolean', source: ['string', 'null'], hint: ['string', 'null'], created_at: ['string', 'null'] }, 'mcp.token');
     expectShape(data.stdio, { enabled: 'boolean' }, 'mcp.stdio');
   });
 
   it('the web app creates a person at once; lists, reads and names it with the shapes the screens use', async () => {
-    const created = await createPerson({ display_name: 'Greta Reppot', direct_execute: true } as Parameters<typeof createPerson>[0]);
+    const created = await createPerson({ display_name: 'Greta Reppot', direct_execute: true });
     expectShape(created.data, { person_id: 'string', status: 'string' }, 'create_person');
     expect(created.data).toMatchObject({ status: 'created' });
     const id = (created.data as { person_id: string }).person_id;
@@ -108,6 +126,7 @@ describe('web API clients against the real server (contract)', () => {
 
     const list = await getPeopleList();
     expectShape(list.data, { rows: 'array', total: 'number' }, 'query');
+    expect(list.data.total).toBeGreaterThanOrEqual(1);
     const row = list.data.rows.find((r) => r.id === id);
     expect(row, 'the new person is listed').toBeDefined();
     expectShape(
@@ -127,10 +146,11 @@ describe('web API clients against the real server (contract)', () => {
         ancestry_record_id: ['string', 'null'],
         file_path: 'string',
         source_type: ['string', 'null'],
+        tags: 'array',
       },
       'query.rows[]',
     );
-    expect(row!.created_by_kind).toBe('human');
+    expect(row).toMatchObject({ type: 'person', display_name: 'Greta Reppot', created_by_kind: 'human', tags: [] });
 
     const person = await getPersonById(id);
     expectShape(person.data, { frontmatter: 'object', body: 'string' }, 'get_entity');
@@ -143,13 +163,14 @@ describe('web API clients against the real server (contract)', () => {
   });
 
   it('a staged proposal: the review queue list and detail shapes', async () => {
-    const staged = await createPerson({ display_name: 'Otto Reppot' } as Parameters<typeof createPerson>[0]);
+    const staged = await createPerson({ display_name: 'Otto Reppot' });
     expectShape(staged.data, { request_id: 'string', status: 'string' }, 'create_person (staged)');
     expect(staged.data.status).toBe('staged');
     const requestId = (staged.data as { request_id: string }).request_id;
 
     const queue = await listStagedWrites({ status: ['proposed'] });
     expectShape(queue.data, { rows: 'array', total: 'number' }, 'list_staged_writes');
+    expect(queue.data.total).toBeGreaterThanOrEqual(1);
     const item = queue.data.rows.find((r) => r.request_id === requestId);
     expect(item, 'the proposal is in the queue').toBeDefined();
     expectShape(
@@ -168,7 +189,8 @@ describe('web API clients against the real server (contract)', () => {
       },
       'list_staged_writes.rows[]',
     );
-    expect(item!.status).toBe('proposed');
+    expect(item).toMatchObject({ status: 'proposed', operation: 'create_person', target_entity: null });
+    expect(item!.proposed_by_agent.length).toBeGreaterThan(0);
 
     const detail = await getStagedWrite(requestId);
     expectShape(
@@ -201,7 +223,24 @@ describe('web API clients against the real server (contract)', () => {
     expectShape(data, { branches: 'array' }, 'branches');
     const main = data.branches.find((b) => b.name === 'main');
     expect(main).toBeDefined();
-    expectShape(main, { name: 'string', ahead: 'number', behind: 'number', open: 'boolean', 'title?': ['string', 'null'], 'kind?': 'string', 'yours?': 'boolean' }, 'branches[]');
+    expectShape(
+      main,
+      {
+        name: 'string',
+        ahead: 'number',
+        behind: 'number',
+        open: 'boolean',
+        'title?': ['string', 'null'],
+        'purpose?': ['string', 'null'],
+        'kind?': 'string',
+        'opened_by?': ['string', 'null'],
+        'review?': ['object', 'null'],
+        'pending_proposals?': 'number',
+        'yours?': 'boolean',
+      },
+      'branches[]',
+    );
+    expect(main).toMatchObject({ ahead: 0, behind: 0 });
   });
 
   it('an error arrives as ApiError with problem details the screens show', async () => {

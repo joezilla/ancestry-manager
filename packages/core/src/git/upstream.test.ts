@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
 import { aheadBehind, noUpstreamMessage, notLevelMessage, upstreamName, upstreamStatus, UpstreamFetchError } from './upstream.js';
-import { copyTemplate, TEST_GIT } from './test-repo.js';
+import { copyTemplate, TEST_GIT, buildTemplate, type TemplateHandle } from './test-repo.js';
 
 /**
  * The guard that allows the destructive blob clean-up: a clone may delete
@@ -20,28 +20,30 @@ const commitFile = async (repo: string, name: string): Promise<string> => {
 };
 
 /** A clone of a bare remote with one commit, main tracking origin/main. Built once; each test copies it. */
-let template: string;
+let template: TemplateHandle | undefined;
 beforeAll(async () => {
-  template = await mkdtemp(path.join(tmpdir(), 'ancestry-upstream-template-'));
-  const remote = path.join(template, 'remote.git');
-  const clone = path.join(template, 'clone');
-  await git(template, ['init', '-q', '--bare', '-b', 'main', remote]);
-  await git(template, ['clone', '-q', remote, clone]);
-  await commitFile(clone, 'first.txt');
-  await git(clone, ['push', '-q', '-u', 'origin', 'main']);
+  template = await buildTemplate('ancestry-upstream-template-', async (dir) => {
+    const remote = path.join(dir, 'remote.git');
+    const clone = path.join(dir, 'clone');
+    await git(dir, ['init', '-q', '--bare', '-b', 'main', remote]);
+    await git(dir, ['clone', '-q', remote, clone]);
+    await commitFile(clone, 'first.txt');
+    await git(clone, ['push', '-q', '-u', 'origin', 'main']);
+  });
 });
 afterAll(async () => {
-  await rm(template, { recursive: true, force: true });
+  await template?.dispose();
 });
 
 let base: string;
 let remote: string;
 let clone: string;
 beforeEach(async () => {
-  base = await copyTemplate(template, 'ancestry-upstream-');
+  base = await copyTemplate(template!.dir, 'ancestry-upstream-', async (dir) => {
+    await git(path.join(dir, 'clone'), ['remote', 'set-url', 'origin', path.join(dir, 'remote.git')]);
+  });
   remote = path.join(base, 'remote.git');
   clone = path.join(base, 'clone');
-  await git(clone, ['remote', 'set-url', 'origin', remote]);
 });
 afterEach(async () => {
   await rm(base, { recursive: true, force: true });
@@ -145,7 +147,9 @@ describe('upstreamStatus (fetches, then compares)', () => {
 
   it('a fetch that hangs is stopped at the bound and refused', async () => {
     // The local transport runs the configured upload-pack through a shell: make it stall.
-    await git(clone, ['config', 'remote.origin.uploadpack', 'sleep 5; git-upload-pack']);
+    // Stall without answering; stderr to /dev/null so the stalled shell holds no pipe of ours once git is
+    // stopped, and `:` (not upload-pack) swallows the repo path, so nothing runs after the folder is gone.
+    await git(clone, ['config', 'remote.origin.uploadpack', 'exec 2>/dev/null; sleep 5; :']);
     const started = Date.now();
     const err = await upstreamStatus(clone, { fetchTimeoutMs: 300 }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(UpstreamFetchError);

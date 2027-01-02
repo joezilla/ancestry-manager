@@ -6,7 +6,7 @@ import { IndexDatabase } from '../index-db/database.js';
 import { git } from './exec.js';
 import { catchUpIndex, classifyGitNetworkError, readIndexHead, refreshIndexForPaths, syncWithRemote } from './sync.js';
 import { prepareDataRepo, testRemoteAccess, validateRemoteUrl } from './prepare.js';
-import { makeSyncTemplate, syncFixtureFrom } from './test-repo.js';
+import { makeSyncTemplate, type TemplateHandle, syncFixtureFrom } from './test-repo.js';
 
 /** Story 28.5 — sync with a remote (temp bare repos over plain paths). */
 const ID = { name: 'Server', email: 'server@example.invalid' };
@@ -31,16 +31,16 @@ describe('syncWithRemote', () => {
   };
 
   /** Built once per file (remote, server synced once, mac clone); each test works on its own copy. */
-  let template: string;
+  let template: TemplateHandle | undefined;
   beforeAll(async () => {
     template = await makeSyncTemplate(ID);
   });
   afterAll(async () => {
-    await rm(template, { recursive: true, force: true });
+    await template?.dispose();
   });
 
   beforeEach(async () => {
-    ({ base, remote, server, mac } = await syncFixtureFrom(template));
+    ({ base, remote, server, mac } = await syncFixtureFrom(template!.dir));
     index = await IndexDatabase.openInMemory();
   });
   afterEach(async () => {

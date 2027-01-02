@@ -1,14 +1,12 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { PlacePill } from './PlacePill';
 import type { PlaceResponse } from '../features/person/types';
 import { mockFetch, problem, reply } from '../test-utils/fetch';
 import { renderWithProviders } from '../test-utils/render';
 
-// The real API client runs against a stubbed fetch (no vi.mock of api/entities).
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+// The real API client runs against a stubbed fetch (no vi.mock of api/entities); mockFetch
+// restores fetch itself and fails a test that asked a route it has no handler for.
 
 const skibbereen: PlaceResponse = {
   frontmatter: {
@@ -52,6 +50,8 @@ describe('PlacePill', () => {
     const api = mockFetch({ 'GET /api/get_entity': () => problem(404, 'Not found') });
     const { container } = renderWithProviders(<PlacePill placeId="PL-GONE" year="1894" />);
     await waitFor(() => expect(api.calls).toHaveLength(1));
+    // The 404 came from the place route itself, not from a route nobody answers.
+    expect(api.callsTo('GET /api/get_entity').map((c) => c.query.get('id'))).toEqual(['PL-GONE']);
     await waitFor(() => expect(screen.queryByTestId('place-pill-skeleton')).toBeNull());
     expect(container.textContent).toBe('');
   });

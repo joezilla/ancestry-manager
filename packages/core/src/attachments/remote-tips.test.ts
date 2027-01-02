@@ -1,9 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { git } from '../git/exec.js';
-import { copyTemplate, TEST_GIT } from '../git/test-repo.js';
+import { copyTemplate, TEST_GIT, buildTemplate, type TemplateHandle } from '../git/test-repo.js';
 import { remoteTipsForGc, remoteTipsUnreadMessage } from './remote-tips.js';
 
 /**
@@ -22,18 +21,19 @@ const refs = async (repo: string, prefix: string): Promise<string[]> =>
   (await git(repo, ['for-each-ref', '--format=%(refname)', prefix])).split('\n').filter(Boolean);
 
 /** A bare remote, this clone (main tracks origin/main) and another copy; built once, copied per test. */
-let template: string;
+let template: TemplateHandle | undefined;
 beforeAll(async () => {
-  template = await mkdtemp(path.join(tmpdir(), 'ancestry-remote-tips-template-'));
-  const r = path.join(template, 'remote.git');
-  await git(template, ['init', '-q', '--bare', '-b', 'main', r]);
-  await git(template, ['clone', '-q', r, path.join(template, 'clone')]);
-  await commitFile(path.join(template, 'clone'), 'first.txt');
-  await git(path.join(template, 'clone'), ['push', '-q', '-u', 'origin', 'main']);
-  await git(template, ['clone', '-q', r, path.join(template, 'other')]);
+  template = await buildTemplate('ancestry-remote-tips-template-', async (dir) => {
+    const r = path.join(dir, 'remote.git');
+    await git(dir, ['init', '-q', '--bare', '-b', 'main', r]);
+    await git(dir, ['clone', '-q', r, path.join(dir, 'clone')]);
+    await commitFile(path.join(dir, 'clone'), 'first.txt');
+    await git(path.join(dir, 'clone'), ['push', '-q', '-u', 'origin', 'main']);
+    await git(dir, ['clone', '-q', r, path.join(dir, 'other')]);
+  });
 });
 afterAll(async () => {
-  await rm(template, { recursive: true, force: true });
+  await template?.dispose();
 });
 
 let base: string;
@@ -41,12 +41,12 @@ let remote: string;
 let clone: string;
 let other: string;
 beforeEach(async () => {
-  base = await copyTemplate(template, 'ancestry-remote-tips-');
+  base = await copyTemplate(template!.dir, 'ancestry-remote-tips-', async (dir) => {
+    for (const repo of ['clone', 'other']) await git(path.join(dir, repo), ['remote', 'set-url', 'origin', path.join(dir, 'remote.git')]);
+  });
   remote = path.join(base, 'remote.git');
   clone = path.join(base, 'clone');
   other = path.join(base, 'other');
-  await git(clone, ['remote', 'set-url', 'origin', remote]);
-  await git(other, ['remote', 'set-url', 'origin', remote]);
 });
 afterEach(async () => {
   await rm(base, { recursive: true, force: true });
@@ -118,7 +118,9 @@ describe('remoteTipsForGc', () => {
   });
 
   it('a listing that hangs is stopped at the bound', async () => {
-    await git(clone, ['config', 'remote.origin.uploadpack', 'sleep 5; git-upload-pack']);
+    // Stall without answering; stderr to /dev/null so the stalled shell holds no pipe of ours once git is
+    // stopped, and `:` (not upload-pack) swallows the repo path, so nothing runs after the folder is gone.
+    await git(clone, ['config', 'remote.origin.uploadpack', 'exec 2>/dev/null; sleep 5; :']);
     const started = Date.now();
     await expect(remoteTipsForGc(clone, { timeoutMs: 300 })).rejects.toThrow();
     expect(Date.now() - started).toBeLessThan(4_000);

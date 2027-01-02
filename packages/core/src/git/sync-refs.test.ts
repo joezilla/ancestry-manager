@@ -9,7 +9,7 @@ import { parsePushPorcelain, pushedRefsFor, pushedRefsKey, readPushedRefs, syncR
 import { classifyGitNetworkError } from './sync.js';
 import { openBranch } from './branch-open.js';
 import { discardBranch } from './branches.js';
-import { makeSyncTemplate, plumbingCommit, syncFixtureFrom } from './test-repo.js';
+import { makeSyncTemplate, type TemplateHandle, plumbingCommit, syncFixtureFrom } from './test-repo.js';
 
 /** Story 29.10 — branches, snapshots and kept tips pushed with main (temp bare remotes only). */
 const ID = { name: 'Server', email: 'server@example.invalid' };
@@ -54,16 +54,16 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
   const sync = (opts: { refs?: boolean; pushOnly?: boolean } = {}) => syncWithRemote({ dataRepoRoot: server, index, identity: ID, ...opts });
 
   /** Built once per file (remote, server synced once, mac clone); each test works on its own copy. */
-  let template: string;
+  let template: TemplateHandle | undefined;
   beforeAll(async () => {
     template = await makeSyncTemplate(ID);
   });
   afterAll(async () => {
-    await rm(template, { recursive: true, force: true });
+    await template?.dispose();
   });
 
   beforeEach(async () => {
-    ({ base, remote, server, mac } = await syncFixtureFrom(template, 'ancestry-sync-refs-'));
+    ({ base, remote, server, mac } = await syncFixtureFrom(template!.dir, 'ancestry-sync-refs-'));
     index = await IndexDatabase.openInMemory();
   });
   afterEach(async () => {
