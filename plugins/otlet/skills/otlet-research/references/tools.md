@@ -41,7 +41,8 @@ later) or the token can't use it: tell the researcher.
 | Photos, albums, collections | `create_photo`, `update_photo`, `create_album`, `update_album`, `update_album_items`, `create_collection`, `update_collection`, `update_collection_items` |
 
 Documents, photos and collections have their own workflows (upload, attachment, transcription,
-photo backs, document dates); follow the server's instructions for them.
+photo backs, document dates): see the **document-to-evidence** and **photos-and-collections**
+skills, which follow the server's instructions for them.
 
 ## Written at once
 

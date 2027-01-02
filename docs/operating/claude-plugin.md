@@ -12,6 +12,8 @@ What it contains:
 | MCP server `otlet` (`plugins/otlet/.mcp.json`) | Streamable HTTP to `<server address>/mcp`, with `Authorization: Bearer <token>` |
 | Options (`plugin.json` `userConfig`) | `url` (server address) and `token` (macOS keychain, otherwise Claude Code's credentials file) |
 | Skill `otlet-research` | The research method: evidence and conclusions, surety, provenance, `_request_id`, batches, to-dos, branches, approving only when asked |
+| Skill `document-to-evidence` | One document from upload to attachment, transcription and translation, source, evidence and the citation on a fact, in the order the server accepts |
+| Skill `photos-and-collections` | Photo backs, people and events in photos, new photos, albums, collections of sources, document dates, and writer, recipient and mentioned |
 
 This guide covers Claude Code. Claude Desktop and claude.ai come later (Story 33.4); until then, use
 the bridge in [MCP over HTTP](mcp-over-http.md#claude-desktop) for Desktop.
@@ -132,8 +134,9 @@ Claude stops and asks you to update it instead of retrying.
 
 - The plugin version must equal the app version in the root `package.json`, in both
   `plugins/otlet/.claude-plugin/plugin.json` and the marketplace entry, and in the skill's
-  `prompt_template_id` (`otlet/otlet-research@<version>` in `references/writing.md`). Bump them
-  together; the drift guard fails otherwise.
+  `prompt_template_id` (`otlet/<skill>@<version>`, in each skill's references, e.g.
+  `otlet/otlet-research@<version>` in `references/writing.md`). Bump them together; the drift guard
+  fails otherwise.
 - **Update delivery:** Claude Code offers an update only when the plugin's `version` changes; pushing
   commits with the same version changes nothing for installed users. So a plugin-only fix between
   releases needs a patch bump (app and plugin together, e.g. 3.0.0 → 3.0.1) to reach anyone.

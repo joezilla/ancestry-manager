@@ -103,3 +103,7 @@ researcher asks.
 - [references/writing.md](references/writing.md): provenance, request ids, batches, idempotent
   answers, approvals, branches.
 - [references/tools.md](references/tools.md): which tool for which task.
+- The **document-to-evidence** skill: a document from upload to transcription, evidence and
+  citation on a fact.
+- The **photos-and-collections** skill: photo backs, people in photos, albums, collections,
+  document dates, writers and recipients.

@@ -10,6 +10,10 @@ plugin does two things:
 - **Teaches Claude the archive's research method** with the `otlet-research` skill: evidence before
   conclusions, careful surety, no silent corrections, provenance and request ids on every write,
   batches, to-dos instead of guesses, and approving changes only when you ask.
+- **Knows the archive's workflows** with two more skills: `document-to-evidence` (a scan or PDF from
+  upload to transcription, translation, evidence and a citation on the fact) and
+  `photos-and-collections` (photo backs, people in photos, albums, collections of letters, document
+  dates, writers and recipients).
 
 Claude's changes wait in Otlet's review queue until you approve them, in the app or by asking Claude.
 
@@ -68,9 +72,16 @@ Then run `/reload-plugins` (or restart Claude Code) and check `/mcp`: the server
 - "What should I fix first in my tree?"
 - "Review Anna Reppot: what is unsourced or missing?"
 - "Add what this baptism record says to Karl Reppot, then show me what you proposed."
+- "Here is the baptism record for Anna Reppot: add it, with a transcription and translation."
+- "Transcribe the backs of the photos in the Reppot album; the scans are in this folder."
+- "Make a collection of Karl Reppot's letters to Anna and date them."
 - "Approve the batch you just made." (Claude approves only when you ask like this.)
 
-You can also call the skill directly: `/otlet:otlet-research`.
+Claude can only see the images and PDFs you give it (a file on your computer, or pasted into the
+chat); it uploads small files itself, while big scans are best uploaded in the app first.
+
+You can also call a skill directly: `/otlet:otlet-research`, `/otlet:document-to-evidence`,
+`/otlet:photos-and-collections`.
 
 ## Tool names
 

@@ -347,3 +347,61 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
     expect(bad).toEqual([]);
   });
 });
+
+/**
+ * Story 33.2: the records skills (documents, photos, collections). Each skill
+ * folder's provenance names that skill and the plugin version, and the skills
+ * name the tools of their workflow, so the guard above is not vacuous for them.
+ */
+describe('the records skills (Story 33.2)', () => {
+  const skillsDir = join(PLUGIN, 'skills');
+  const app = readJson(join(REPO, 'package.json'));
+  const toolsIn = (skill: string) =>
+    new Set(walk(join(skillsDir, skill)).filter((p) => p.endsWith('.md')).flatMap((p) => extractToolMentions(readText(p)).tools));
+
+  it('document-to-evidence names the upload-to-citation tools', () => {
+    const names = toolsIn('document-to-evidence');
+    for (const t of [
+      'upload_attachment', 'create_attachment', 'attach_to_entity', 'update_attachment_transcription', 'update_attachment_translation',
+      'create_source', 'create_evidence', 'create_conclusion', 'update_conclusion', 'update_source_metadata',
+    ]) {
+      expect(names.has(t), t).toBe(true);
+    }
+  });
+
+  it('photos-and-collections names the photo, album and collection tools', () => {
+    const names = toolsIn('photos-and-collections');
+    for (const t of [
+      'find_photos', 'get_photo', 'update_photo', 'create_photo', 'list_albums', 'get_album', 'create_album', 'update_album_items',
+      'list_collections', 'get_collection', 'create_collection', 'update_collection_items', 'update_source_metadata', 'update_source_people', 'get_source_people',
+    ]) {
+      expect(names.has(t), t).toBe(true);
+    }
+  });
+
+  it('every prompt_template_id in a skill folder names that skill and the plugin version', () => {
+    const skills = readdirSync(skillsDir).filter((d) => lstatSync(join(skillsDir, d)).isDirectory());
+    const wrong: string[] = [];
+    for (const s of skills) {
+      for (const file of walk(join(skillsDir, s)).filter((p) => p.endsWith('.md'))) {
+        for (const m of readText(file).matchAll(/"prompt_template_id":\s*"([^"]+)"/g)) {
+          if (m[1] !== `otlet/${s}@${String(app.version)}`) wrong.push(`${rel(file)}: ${m[1]}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    for (const s of ['document-to-evidence', 'photos-and-collections']) {
+      const text = walk(join(skillsDir, s)).filter((p) => p.endsWith('.md')).map(readText).join('\n');
+      expect(text, `${s} gives its prompt_template_id`).toContain(`"prompt_template_id": "otlet/${s}@${String(app.version)}"`);
+    }
+  });
+
+  it('skill descriptions are distinct, and the records skills point back to otlet-research', () => {
+    const skills = readdirSync(skillsDir).filter((d) => lstatSync(join(skillsDir, d)).isDirectory());
+    const descriptions = skills.map((s) => String(skillFrontmatter(readText(join(skillsDir, s, 'SKILL.md'))).description));
+    expect(new Set(descriptions).size).toBe(descriptions.length);
+    for (const s of ['document-to-evidence', 'photos-and-collections']) {
+      expect(readText(join(skillsDir, s, 'SKILL.md')), `${s} links the method skill`).toContain('otlet-research');
+    }
+  });
+});

@@ -6,6 +6,7 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 
 ### Claude plugin
 - **One install connects Claude Code to your archive:** `/plugin marketplace add joezilla/otlet`, then `/plugin install otlet@otlet`, and enter your server's address and MCP token (kept in the macOS keychain, otherwise in Claude Code's credentials file). The plugin adds the `otlet-research` skill, so Claude works as a research peer: evidence before conclusions, careful surety, provenance and request ids on every write, batches, to-dos instead of guesses, and approving only when you ask. Needs Otlet 3.0.0 or later. Setup, tokens and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md).
+- **Skills for documents, photos and collections:** `document-to-evidence` takes a scan or PDF from upload to a transcription and translation on the file, a source, evidence and a citation on the fact, in the order Otlet accepts (the file and source are approved before what it says). `photos-and-collections` transcribes the backs of photos, tags the people and links the photo to their facts, adds photos and arranges albums, builds collections of letters, and records a document's date and who wrote, received or is mentioned in it. Claude sees only the images and PDFs you give it, and big scans are best uploaded in the app first.
 
 ## 3.0.0 (2027-01-02)
 
