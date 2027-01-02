@@ -939,6 +939,11 @@ These replace the 35.15 review's routing of per-spec seeding, more Playwright wo
 - **Workspace users over MCP**: for a workspace user's token the server stages record writes on main but refuses to-dos and approvals (403 `workspace_only`), so an agent learns it is in a workspace only halfway through. A server-side answer (a field in `list_branches` or `/api/health`, or staging a workspace user's main writes onto their workspace) would let it choose the branch before the first write. The skills check `list_branches` and ask meanwhile.
 - **Retire the owner's personal person-review skill** (outside the repo) once `/otlet:person-review` covers it: Story 33.5, with the owner's OK. The plugin README and guide warn that a same-named skill may trigger alongside.
 
+## Deferred from: code review of 33-4-desktop-and-claude-ai (2027-01-02)
+
+- **Retry Claude Desktop's *Connect* against the new server** (owner): the OAuth probes, `/authorize`, `/token` and `/register` now answer a JSON 404 in every mode, and the MCP SDK's own client ends with "Otlet has no OAuth sign-in. Give the client your Otlet token instead: …". Desktop itself wasn't retried; record its exact error in the guide's troubleshooting row (claude-plugin.md 8) and the CHANGELOG entry.
+- **claude.ai end to end** (owner, needs a public HTTPS address): the custom connector with an API-key token, the Caddy rule that forwards only `/mcp` and the OAuth probe paths, and the skills from the account's plugins page or the zips are all written from Anthropic's docs and not yet tried. Also re-check whether a single uploaded skill has limits of its own (the script applies the plugin limits, 5,000 files and 200 MB, to every zip).
+
 ## Deferred from: code review of 33-5-docs-wrap-up (2027-01-02)
 
 - **MCP status for non-owners**: the plugin block on Personal tokens can't tell an editor or viewer whether MCP over HTTP is on, because `GET /api/settings/mcp` is owner-only; it says the owner switches it on. A read-only `mcp_http` flag in `/api/health` or the session would let the block say "MCP over HTTP is off; ask the owner".

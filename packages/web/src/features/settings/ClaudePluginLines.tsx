@@ -67,8 +67,8 @@ export function ClaudePluginLines({ address, tokenHint, before }: { address: str
   return (
     <Stack spacing={1.5} data-testid="claude-plugin-lines">
       <Typography variant="body2" color="text.secondary">
-        The Otlet plugin for Claude Code connects to this archive and adds the research skills. Type these two lines in
-        Claude Code, one at a time:
+        The Otlet plugin for Claude Code (and Claude Desktop&apos;s Code tab) connects to this archive and adds the
+        research skills. Type these two lines in Claude Code, one at a time:
       </Typography>
       {before}
       <CopyBlock label="Add the marketplace" text={PLUGIN_MARKETPLACE_LINE} testId="plugin-line-marketplace" />

@@ -130,7 +130,7 @@ Code review 2027-01-02 (Blind Hunter 19 findings, Edge Case Hunter + Acceptance 
 - [x] [Review][Patch] Site tools page from an unreleased commit; site describes the plugin before release — Completion Notes TODO: deploy after the release lands on main, regenerate the tools page from the release commit.
 - [x] [Review][Patch] Completion Notes TODO missing deploy, screenshot, regeneration — added.
 - [x] [Review][Patch] Landing page classes (`cta-row`, `btn-text`, `big`) — exist in `marketing.css`; checked at 360 px after a build (no sideways scroll, spacing as the other CTA rows).
-- [ ] [Review][Patch] Site Desktop section vs the guide's "come later (33.4)" line — 33.4 is not on dev at the end of the review; reconcile at the merge (Completion Notes TODO list, items 2-6).
+- [x] [Review][Patch] Site Desktop section vs the guide's "come later (33.4)" line — reconciled when dev (33.4) was merged into lane-k: guide uses 33.4's sections 1-9 with 33.5's Settings and update wording (33.4's marketplace row replaces 33.5's), plugin README troubleshooting links §8 and gains the Connect line, root README gains Desktop and claude.ai lines, Settings' Desktop snippet matches the guide (`mcp-remote@latest`, `--no-oauth`, `--allow-http` only for a loopback http address) with a caption on the Code tab and Connect, Personal tokens' new-token dialog names the plugin and connectors; site pages updated to match.
 - [Review][Dismiss] Custom MCP path — `s.http.path` is always `/mcp` (`mcp-http-settings.ts`); the plugin address now strips the fixed `PLUGIN_MCP_PATH` the plugin appends.
 - [Review][Dismiss] "Same version as Otlet" vs plugin 3.0.0 — `claude-plugin.test.ts` pins plugin and marketplace versions to the app's, so a release bump can't skip the plugin.
 - [Review][Dismiss] `amt_…` prefix on the site's 401 row — correct (`TOKEN_PREFIX` in `packages/core/src/auth/tokens.ts`).
@@ -158,3 +158,4 @@ Site (the getotlet.com repository):
 
 - 2027-01-02: story created and implemented (lane-k); Status review.
 - 2027-01-02: code review (blind, edge case + acceptance); 23 patches applied, 4 dismissed, 1 deferral; 33.4 still not on dev (not merged); Status done (site deploy waits for the release).
+- 2027-01-02: dev (Story 33.4) merged into lane-k; Desktop and claude.ai wording reconciled across guide, READMEs, Settings and the site.

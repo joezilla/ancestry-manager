@@ -55,13 +55,16 @@ More in the guides: [connect an agent](https://getotlet.com/docs/ai/connect-an-a
 
 ### Agentic research with Claude
 
-The Otlet plugin for Claude Code connects Claude to your server and teaches it the archive's research method.
+The Otlet plugin for Claude connects Claude to your server and teaches it the archive's research method. The steps below are for Claude Code.
 
 1. In Otlet, open **Settings → MCP over HTTP**, switch it on and **Generate token** (with sign-in: **Settings → Personal tokens**, scopes read and write). Copy the token. The same page shows the lines below and your server address, ready to copy.
 2. In Claude Code, add the marketplace: `/plugin marketplace add joezilla/otlet`
 3. Install the plugin: `/plugin install otlet@otlet`
 4. Enter your server's address (e.g. `http://127.0.0.1:3000`) and the token when asked. The token is kept in the macOS keychain, otherwise in Claude Code's credentials file.
 5. Ask Claude: "What should I fix first?"
+
+- **Claude Desktop:** its Code tab uses the same plugin; if it doesn't ask for the address and token, set them in the plugin's options and don't press *Connect* ([guide](docs/operating/claude-plugin.md#3-claude-desktop-the-code-tab)). Its chat uses a custom connector or a local bridge ([guide](docs/operating/claude-plugin.md#4-claude-desktop-chat)).
+- **claude.ai:** a custom connector with your token (sign-in method API key) at a public HTTPS address, plus the skills from your Claude account's plugins page or as zips from `pnpm plugin:skill-zips` ([guide](docs/operating/claude-plugin.md#5-claudeai)).
 
 Claude proposes; you approve in the review queue, or ask Claude to approve for you. Setup details, tokens for the home server, and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md). The plugin needs Otlet 3.0.0 or later; installed copies update when the plugin's version changes, with Otlet releases.
 

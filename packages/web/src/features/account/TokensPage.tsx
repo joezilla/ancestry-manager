@@ -193,7 +193,7 @@ export function TokensPage() {
             <Stack spacing={2} sx={{ pt: 1 }}>
               <OneTimeSecret label="Token" value={created} warning="Copy it now: it won’t be shown again." />
               <Typography variant="body2">
-                <strong>Use it in Claude Desktop</strong> or another MCP client: point it at <code>{`${window.location.origin}/mcp`}</code> and add the header <code>Authorization: Bearer {'<token>'}</code>.
+                <strong>Use it in the Claude plugin</strong> (below) or another MCP client, such as a custom connector in Claude Desktop&apos;s chat or claude.ai (sign-in method API key): point it at <code>{`${window.location.origin}/mcp`}</code> and send the header <code>Authorization: Bearer {'<token>'}</code>.
               </Typography>
             </Stack>
           ) : null}

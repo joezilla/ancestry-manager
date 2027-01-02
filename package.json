@@ -37,7 +37,8 @@
     "auth:list-users": "pnpm --filter @otlet/scripts auth:list-users",
     "auth:create-token": "pnpm --filter @otlet/scripts auth:create-token",
     "auth:list-tokens": "pnpm --filter @otlet/scripts auth:list-tokens",
-    "auth:revoke-token": "pnpm --filter @otlet/scripts auth:revoke-token"
+    "auth:revoke-token": "pnpm --filter @otlet/scripts auth:revoke-token",
+    "plugin:skill-zips": "pnpm --filter @otlet/scripts plugin:skill-zips"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

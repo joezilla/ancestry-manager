@@ -100,10 +100,19 @@ describe('McpSettingsPanel', () => {
     const withToken = JSON.parse(claudeDesktopConfig('http://h:3000/mcp', 'T'));
     expect(withToken.mcpServers.otlet).toEqual({
       command: 'npx',
-      args: ['-y', 'mcp-remote', 'http://h:3000/mcp', '--header', 'Authorization:${AUTH_HEADER}'],
+      args: ['-y', 'mcp-remote@latest', 'http://h:3000/mcp', '--header', 'Authorization:${AUTH_HEADER}', '--no-oauth'],
       env: { AUTH_HEADER: 'Bearer T' },
     });
     expect(JSON.parse(claudeDesktopConfig('http://h/mcp', null)).mcpServers.otlet.env).toBeUndefined();
+  });
+
+  it('allows plain http in the Desktop bridge only for this computer', () => {
+    const args = (url: string) => JSON.parse(claudeDesktopConfig(url, 'T')).mcpServers.otlet.args as string[];
+    expect(args('http://127.0.0.1:3000/mcp')).toContain('--allow-http');
+    expect(args('http://localhost:3000/mcp')).toContain('--allow-http');
+    expect(args('http://192.0.2.10:3000/mcp')).not.toContain('--allow-http');
+    expect(args('https://otlet.example.net/mcp')).not.toContain('--allow-http');
+    expect(args('https://otlet.example.net/mcp')).toContain('--no-oauth');
   });
 
   const block = (id: string) => screen.getByTestId(id);

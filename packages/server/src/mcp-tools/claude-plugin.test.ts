@@ -370,8 +370,8 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
     expect(used.filter((k) => !Object.hasOwn(config, k)), 'user_config keys used but not declared').toEqual([]);
   });
 
-  it('holds no token, personal path or private address (plugin, guide, README and CHANGELOG)', () => {
-    const files = [join(REPO, '.claude-plugin/marketplace.json'), ...pluginFiles, GUIDE, join(REPO, 'README.md'), join(REPO, 'CHANGELOG.md')].filter((p) => existsSync(p));
+  it('holds no token, personal path or private address (plugin, guides, README and CHANGELOG)', () => {
+    const files = [join(REPO, '.claude-plugin/marketplace.json'), ...pluginFiles, GUIDE, join(REPO, 'docs', 'operating', 'mcp-over-http.md'), join(REPO, 'README.md'), join(REPO, 'CHANGELOG.md')].filter((p) => existsSync(p));
     const bad = files.flatMap((f) => sensitiveFindings(readText(f)).map((b) => `${rel(f)}: ${b}`));
     expect(bad).toEqual([]);
   });

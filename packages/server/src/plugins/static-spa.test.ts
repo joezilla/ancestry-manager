@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { registerStaticSpaPlugin } from './static-spa.js';
+import { isNeverSpaPath, registerStaticSpaPlugin } from './static-spa.js';
 import { registerRequestIdPlugin } from './request-id.js';
 
 /**
@@ -139,6 +139,47 @@ describe('static-spa plugin', () => {
       const response = await app.inject({ method: 'GET', url: '/api' });
       expect(response.statusCode).toBe(404);
       expect(response.headers['content-type']).toContain('application/problem+json');
+    });
+
+    // MCP clients (Claude Desktop's Connect) look for OAuth metadata here; the web app's HTML
+    // made them fail with a JSON parse error. Otlet offers no OAuth, so: a JSON 404.
+    it('returns Problem-Details, not the web app, for OAuth discovery paths and anything under /mcp/', async () => {
+      for (const url of [
+        '/.well-known/oauth-protected-resource',
+        '/.well-known/oauth-protected-resource/mcp',
+        '/.well-known/oauth-authorization-server',
+        '/.well-known/oauth-authorization-server/mcp',
+        '/.well-known/openid-configuration',
+        '/.well-known',
+        '/.well-known/',
+        '/.Well-Known/oauth-authorization-server',
+        '/%2Ewell-known/oauth-authorization-server',
+        '/.well-known/oauth-protected-resource?x=1',
+        '/mcp/.well-known/openid-configuration',
+        '/mcp/',
+      ]) {
+        const response = await app.inject({ method: 'GET', url });
+        expect(response.statusCode, url).toBe(404);
+        expect(response.headers['content-type'], url).toContain('application/problem+json');
+        expect((response.json() as { type: string }).type).toBe('https://ancestry-manager.dev/errors/not-found');
+      }
+    });
+
+    it('isNeverSpaPath decides on the decoded, normalised path and tests an undecodable one as sent', () => {
+      for (const url of ['//.well-known/openid-configuration', '/mcp/./x', '/people/../.well-known/x', '/MCP/', '/authorize', '/token/', '/Register', '/.well-known/%E0%A4%A', '/%2Fmcp%2F']) {
+        expect(isNeverSpaPath(url), url).toBe(true);
+      }
+      for (const url of ['/search/50%', '/people/50%25', '/mcp', '/mcp/..', '/authorized', '/tokens', '/settings/tokens', '/registry', '/', '/.well-knownx']) {
+        expect(isNeverSpaPath(url), url).toBe(false);
+      }
+    });
+
+    it('still serves the web app for client routes that only start like those paths', async () => {
+      for (const url of ['/mcpx', '/well-known', '/people/.well-known-name', '/settings?tab=mcp']) {
+        const response = await app.inject({ method: 'GET', url });
+        expect(response.statusCode, url).toBe(200);
+        expect(response.headers['content-type'], url).toContain('text/html');
+      }
     });
 
     it('returns Problem-Details for non-GET methods even on non-API paths', async () => {

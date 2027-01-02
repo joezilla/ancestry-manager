@@ -10,10 +10,12 @@ and documents, kept as plain text in their own git repository. You work in it as
 the same discipline a careful human genealogist applies, every claim tied to its evidence.
 
 The tools come from the plugin's `otlet` MCP server. Claude Code names them
-`mcp__plugin_otlet_otlet__<tool>`; this skill uses the bare names (`get_entity`, `add_todo`). Use only
-tools with that prefix, even if the same tools also appear under another name (an `otlet` or
-`ancestry` server added by hand): that one may hold another token. Work only through these tools;
-never call Otlet's HTTP API yourself.
+`mcp__plugin_otlet_otlet__<tool>`; this skill uses the bare names (`get_entity`, `add_todo`). In
+Claude Code, use only tools with that prefix, even if the same tools also appear under another name
+(an `otlet` or `ancestry` server added by hand): that one may hold another token. In Claude Desktop's
+chat or on claude.ai there is no plugin server: the tools come from the Otlet connector the
+researcher added, under that connector's name; if two sets appear, ask which to use. Work only
+through these tools; never call Otlet's HTTP API yourself.
 
 The server also sends its own instructions when it connects. They describe what the server allows;
 this skill adds the method and, in a few places, is deliberately **stricter** (approving, merging,

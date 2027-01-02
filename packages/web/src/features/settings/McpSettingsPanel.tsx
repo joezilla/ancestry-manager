@@ -50,8 +50,29 @@ const KEY = ['settings', 'mcp'] as const;
 export function claudeCodeCommand(url: string, token: string | null): string {
   return `claude mcp add --transport http otlet ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
 }
+/**
+ * The local bridge for Claude Desktop's chat. `--allow-http` only for a plain
+ * http address on this computer: elsewhere it would send the token across the
+ * network unencrypted. `--no-oauth` turns a refused token into an error
+ * instead of a browser sign-in Otlet doesn't offer (`@latest`: older
+ * mcp-remote versions lack the flag).
+ */
 export function claudeDesktopConfig(url: string, token: string | null): string {
-  const args = ['-y', 'mcp-remote', url, ...(token ? ['--header', 'Authorization:${AUTH_HEADER}'] : [])];
+  let loopbackHttp = false;
+  try {
+    const u = new URL(url);
+    loopbackHttp = u.protocol === 'http:' && isLoopbackHost(u.hostname);
+  } catch {
+    loopbackHttp = false;
+  }
+  const args = [
+    '-y',
+    'mcp-remote@latest',
+    url,
+    ...(token ? ['--header', 'Authorization:${AUTH_HEADER}'] : []),
+    ...(loopbackHttp ? ['--allow-http'] : []),
+    '--no-oauth',
+  ];
   const server: Record<string, unknown> = { command: 'npx', args };
   if (token) server.env = { AUTH_HEADER: `Bearer ${token}` };
   return JSON.stringify({ mcpServers: { otlet: server } }, null, 2);
@@ -215,11 +236,17 @@ export function McpSettingsPanel() {
                 Or add the server by hand
               </Typography>
               <CopyBlock label="Claude Code" text={claudeCodeCommand(url, tokenForSnippet)} />
-              <CopyBlock label="Claude Desktop (claude_desktop_config.json)" text={claudeDesktopConfig(url, tokenForSnippet)} />
-              <Typography variant="caption" color="text.secondary">
-                Claude Desktop launches the <code>mcp-remote</code> bridge (a community package); if it can&apos;t find{' '}
-                <code>npx</code>, use its full path (for example from nvm) and restart Desktop. Details in
-                docs/operating/mcp-over-http.md.
+              <CopyBlock label="Claude Desktop chat (claude_desktop_config.json)" text={claudeDesktopConfig(url, tokenForSnippet)} />
+              <Typography variant="caption" color="text.secondary" data-testid="mcp-desktop-caption">
+                Desktop&apos;s Code tab uses the plugin above; if it shows Connect, don&apos;t press it (Otlet has no OAuth
+                sign-in): set the plugin&apos;s address and token and restart Desktop. This config is for Desktop&apos;s chat
+                on this computer: it launches the <code>mcp-remote</code> bridge (a community package); if Desktop can&apos;t
+                find <code>npx</code>, use its full path (for example from nvm). For a server on another machine use an
+                https address or a tunnel, never plain http across the network. Details, and claude.ai, in the{' '}
+                <Link href="https://getotlet.com/docs/ai/claude-plugin/" target="_blank" rel="noopener noreferrer">
+                  plugin guide
+                </Link>
+                .
               </Typography>
             </Stack>
           </Box>
