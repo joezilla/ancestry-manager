@@ -23,7 +23,7 @@ import { BranchError } from '@ancestry-manager/core';
 import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
 import { branchProblem } from './routes/branches.js';
 import { countWorkspaceBranches } from './branch/workspace.js';
-import { assertWritePolicyListed, decideRefWrite, isReadCapability, routeWritePolicy } from './auth/branch-write-policy.js';
+import { assertWritePolicyListed, decideRefWrite, isReadCapability, refWriteRefusalByName, routeWritePolicy } from './auth/branch-write-policy.js';
 
 /**
  * Routes about the app or the repo as a whole, not one branch's
@@ -175,7 +175,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     route.handler = async function (this: unknown, request, reply) {
       let lease;
       try {
-        lease = await acquireBranch(ctx.branches, requestedBranch(request.headers, request.query));
+        const wanted = requestedBranch(request.headers, request.query);
+        // Someone else's workspace is refused by its name, before the branch is looked up.
+        if (policy?.scope === 'ref' && !isReadCapability(cap)) {
+          const refused = refWriteRefusalByName({ principal: auth ? request.principal : null, name: wanted, entry: policy, capability: cap, requestId: request.requestId });
+          if (refused) return sendProblem(reply, refused);
+        }
+        lease = await acquireBranch(ctx.branches, wanted);
       } catch (err) {
         if (err instanceof BranchError) return branchProblem(request, reply, err, 'Branch not available');
         throw err;

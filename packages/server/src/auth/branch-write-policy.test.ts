@@ -10,6 +10,7 @@ import {
   isReadCapability,
   MCP_WRITE_POLICY,
   principalKey,
+  refWriteRefusalByName,
   routeWritePolicy,
   WORKSPACE_DIRECT_STAGED_DETAIL,
   type PolicyAction,
@@ -258,5 +259,20 @@ describe('branch-write policy tables (Story 35.3): every write goes through it',
       expect(onMain(MCP_WRITE_POLICY[r]), r).toBe('A');
     }
     expect(onMain(HTTP_WRITE_POLICY['POST /api/export_gedcom_7'])).toBe('A');
+  });
+
+  it('someone else’s workspace is refused by its name alone, in any letter case, before any branch lookup', () => {
+    const entry = HTTP_WRITE_POLICY['POST /api/create_person'];
+    if (entry?.scope !== 'ref') throw new Error('not a ref entry');
+    const byName = (principal: Principal | undefined, name: string | null) => refWriteRefusalByName({ principal, name, entry, capability: 'write', requestId: 'r' });
+    for (const name of ['work/anna/main', 'Work/anna/main', 'WORK/Anna/main', 'refs/heads/Work/anna/main', 'work/anna/none']) {
+      expect(byName(PRINCIPALS['session editor'], name), name).toMatchObject({ status: 403, code: 'not_your_branch' });
+      expect(byName(PRINCIPALS['token with approve'], name), name).toMatchObject({ code: 'not_your_branch' });
+      // hers, and the owner's: left to the full decision once the branch is open
+      expect(byName(PRINCIPALS['workspace user'], name), name).toBeNull();
+      expect(byName(PRINCIPALS['session owner'], name), name).toBeNull();
+    }
+    // other names need the branch's facts: never decided here
+    for (const name of [null, 'main', 'ai/claude/census', 'hypo/x', 'dev']) expect(byName(PRINCIPALS['session editor'], name), String(name)).toBeNull();
   });
 });

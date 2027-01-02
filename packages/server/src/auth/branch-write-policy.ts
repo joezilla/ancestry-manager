@@ -555,6 +555,34 @@ export async function decideRefWrite(opts: {
 }
 
 /**
+ * The refusal for a ref write decided by the ref's name alone, before the branch
+ * is looked up or opened: someone else's workspace (`work/<user>/…` in any letter
+ * case, with or without `refs/heads/`) is refused as `not_your_branch` whether or
+ * not a branch of that spelling exists, so the answer never depends on the file
+ * system's letter case (a case-insensitive one finds her branch under another
+ * spelling, a case-sensitive one doesn't). Other names need the branch's facts:
+ * null, and the full decision runs once the branch is open.
+ */
+export function refWriteRefusalByName(opts: {
+  principal: Principal | null | undefined;
+  name: string | null;
+  entry: Extract<WriteEntry, { scope: 'ref' }>;
+  capability: Capability | undefined;
+  requestId: string;
+}): ProblemDetails | null {
+  if (!opts.name || workspaceUserOf(opts.name) === null) return null;
+  const d = decideBranchWrite({
+    principal: opts.principal,
+    target: { name: opts.name },
+    action: opts.entry.action,
+    main: opts.entry.main,
+    ...(opts.capability ? { capability: opts.capability } : {}),
+    requestId: opts.requestId,
+  });
+  return d.outcome === 'refuse' ? d.problem : null;
+}
+
+/**
  * The branch executors' one call (discard, review, update, merge, undo): the
  * refusal for `action` on the branch `name` they name, or null. A missing branch
  * is left to the operation (404), except where its ownership must be read.

@@ -281,13 +281,21 @@ describe('workspaces (Story 29.9)', () => {
   it('review 29.9: another letter case or refs/heads/ is still her workspace', async () => {
     await enableWorkspace('anna');
     await as('anna', 'POST', '/api/branches/workspace', {});
-    for (const spelled of ['Work/anna/main', 'WORK/Anna/main', 'refs/heads/Work/anna/main']) {
+    const eddie = await mcpAs('eddie', ['read', 'write', 'approve']);
+    // The refusal is decided by the name before the branch is looked up, so it is the same on a
+    // case-sensitive file system (where no branch has these spellings) and for a workspace that
+    // doesn't exist under any spelling (`work/anna/none`): never a 404 first.
+    for (const spelled of ['Work/anna/main', 'WORK/Anna/main', 'refs/heads/Work/anna/main', 'work/anna/none', 'Work/Anna/none']) {
       const w = await createPerson('eddie', 'Intruder', spelled);
       expect(w.status, spelled).toBe(403);
       expect(w.body).toMatchObject({ code: 'not_your_branch' });
+      const viaMcp = await eddie.call('create_person', { display_name: 'Intruder', _provenance: PROV, branch: spelled });
+      expect(viaMcp.body, spelled).toMatchObject({ code: 'not_your_branch' });
       expect((await as('eddie', 'POST', '/api/branches/discard', { name: spelled, reasoning: 'x' })).body, spelled).toMatchObject({ code: 'not_your_branch' });
       expect((await as('eddie', 'POST', '/api/branches/merge', { name: spelled, all: 'approve', reasoning: 'x', tip: 'abcdef1' })).body, spelled).toMatchObject({ code: 'not_your_branch' });
+      expect((await eddie.call('discard_branch', { name: spelled, reasoning: 'x', _provenance: PROV })).body, spelled).toMatchObject({ code: 'not_your_branch' });
     }
+    expect(await git(repo, ['grep', '-l', 'Intruder', 'work/anna/main', '--']).catch(() => '')).toBe('');
     // her own workspace, off or on, is never merged by her under another spelling
     await as('olive', 'PATCH', `/api/users/${ids.anna}`, { default_branch: null });
     expect((await as('anna', 'POST', '/api/branches/merge', { name: 'Work/anna/main', all: 'approve', reasoning: 'x', tip: 'abcdef1' })).body).toMatchObject({ code: 'not_your_branch' });

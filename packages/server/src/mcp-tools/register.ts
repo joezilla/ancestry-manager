@@ -22,7 +22,7 @@ import { thrownProblem } from '../problem-mapper.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
 import { branchErrorType } from '../routes/branches.js';
-import { assertToolWritePolicyListed, decideRefWrite, isReadCapability, writePolicyForTool } from '../auth/branch-write-policy.js';
+import { assertToolWritePolicyListed, decideRefWrite, isReadCapability, refWriteRefusalByName, writePolicyForTool } from '../auth/branch-write-policy.js';
 import { buildToolTable, MAIN_ONLY_TOOLS } from './tool-table.js';
 import { withBranchArg } from './schemas.js';
 import type { ToolDef, ToolEntry } from './tool-entry.js';
@@ -146,10 +146,17 @@ export function registerAllTools(
     // X-Rootline-Branch (streamable HTTP), else main. Taken out of the args
     // before the run (schemas refuse unknown properties).
     const { branch: branchArg, ...toolArgs } = args;
+    const cap = capabilityForTool(name);
+    const policy = writePolicyForTool(name);
     let lease;
     try {
       const header = extra?.requestInfo?.headers?.['x-rootline-branch'];
       const wanted = branchForCall(entry, branchArg, header, toolArgs);
+      // Someone else's workspace is refused by its name, before the branch is looked up.
+      if (policy?.scope === 'ref' && !isReadCapability(cap)) {
+        const refused = refWriteRefusalByName({ principal, name: wanted, entry: policy, capability: cap, requestId });
+        if (refused) return formatToolError(refused as never);
+      }
       lease = await acquireBranch(ctx.branches, wanted);
     } catch (err) {
       if (err instanceof BranchError) {
@@ -166,8 +173,6 @@ export function registerAllTools(
     // The one branch-write policy (auth/branch-write-policy.ts) for every tool that changes
     // something on the call's ref: read-only refs, workspaces, ai/ ownership, main.
     // Main-only branch tools ask it in their executors.
-    const cap = capabilityForTool(name);
-    const policy = writePolicyForTool(name);
     if (policy?.scope === 'ref' && !isReadCapability(cap)) {
       let decision;
       try {
