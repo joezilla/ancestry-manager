@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { IndexDatabase } from '../index-db/database.js';
 import { git } from './exec.js';
 import { catchUpIndex, classifyGitNetworkError, readIndexHead, refreshIndexForPaths, syncWithRemote } from './sync.js';
 import { prepareDataRepo, testRemoteAccess, validateRemoteUrl } from './prepare.js';
+import { makeSyncTemplate, type TemplateHandle, syncFixtureFrom } from './test-repo.js';
 
 /** Story 28.5 — sync with a remote (temp bare repos over plain paths). */
 const ID = { name: 'Server', email: 'server@example.invalid' };
@@ -29,16 +30,18 @@ describe('syncWithRemote', () => {
     await git(repo, [...C, 'commit', '-q', '-m', `note ${title}`]);
   };
 
+  /** Built once per file (remote, server synced once, mac clone); each test works on its own copy. */
+  let template: TemplateHandle | undefined;
+  beforeAll(async () => {
+    template = await makeSyncTemplate(ID);
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
+
   beforeEach(async () => {
-    base = await mkdtemp(path.join(tmpdir(), 'ancestry-sync-'));
-    remote = path.join(base, 'remote.git');
-    server = path.join(base, 'server');
-    mac = path.join(base, 'mac');
-    await git(base, ['init', '-q', '--bare', '-b', 'main', remote]);
-    await prepareDataRepo({ mode: 'empty', dir: server, remoteUrl: remote, identity: ID });
+    ({ base, remote, server, mac } = await syncFixtureFrom(template!.dir));
     index = await IndexDatabase.openInMemory();
-    expect((await syncWithRemote({ dataRepoRoot: server, index, identity: ID })).outcome).toBe('pushed');
-    await git(base, ['clone', '-q', remote, mac]);
   });
   afterEach(async () => {
     index.close();

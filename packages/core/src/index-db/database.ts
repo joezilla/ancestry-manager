@@ -60,6 +60,36 @@ export class IndexDatabase {
     return new IndexDatabase(db);
   }
 
+  /**
+   * Tests only: an in-memory copy of an image taken with {@link snapshot}, so
+   * a test starts from a seeded index without replaying the writes that made
+   * it. The schema and additive migrations run on the copy as on every open
+   * (idempotent), so an image from an older schema still gets today's tables.
+   */
+  static async openInMemoryFrom(image: Buffer): Promise<IndexDatabase> {
+    const db = new Database(image);
+    try {
+      db.pragma('foreign_keys = ON');
+      db.exec(await loadSchema());
+      applyAdditiveMigrations(db);
+    } catch (err) {
+      db.close();
+      throw err;
+    }
+    if (perfEnabled()) installStatementTiming(db);
+    return new IndexDatabase(db);
+  }
+
+  /**
+   * Tests only: the whole in-memory database as one image (see
+   * {@link openInMemoryFrom}). A file-backed index is refused: its image
+   * would carry the WAL mode an in-memory copy cannot open.
+   */
+  snapshot(): Buffer {
+    if (!this.db.memory) throw new Error('IndexDatabase.snapshot: only an in-memory index can be copied');
+    return this.db.serialize();
+  }
+
   close(): void {
     this.db.close();
   }

@@ -1,16 +1,15 @@
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { stateDir } from '../config/paths.js';
 import { IndexDatabase } from '../index-db/database.js';
 import { git } from './exec.js';
 import { syncWithRemote } from './sync.js';
 import { parsePushPorcelain, pushedRefsFor, pushedRefsKey, readPushedRefs, syncRefs } from './sync-refs.js';
 import { classifyGitNetworkError } from './sync.js';
-import { prepareDataRepo } from './prepare.js';
 import { openBranch } from './branch-open.js';
 import { discardBranch } from './branches.js';
+import { makeSyncTemplate, type TemplateHandle, plumbingCommit, syncFixtureFrom } from './test-repo.js';
 
 /** Story 29.10 — branches, snapshots and kept tips pushed with main (temp bare remotes only). */
 const ID = { name: 'Server', email: 'server@example.invalid' };
@@ -28,20 +27,15 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
   let index: IndexDatabase;
   let n = 0;
 
-  /** A commit on `branch` (made in a temporary worktree, as the app's branch contexts are). */
+  /**
+   * A commit on `branch` that adds one place (plumbing: no worktree or
+   * checkout; the branch is never checked out in these repos). A new branch
+   * starts at main.
+   */
   const commitOn = async (repo: string, branch: string, title: string): Promise<string> => {
     n += 1;
-    const wt = path.join(base, `wt-${n}`);
-    const exists = await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
-    await git(repo, ['worktree', 'add', '-q', ...(exists ? [wt, branch] : ['-b', branch, wt, 'main'])]);
     const id = `PL-01${String(n).padStart(24, 'A').replace(/[ILOU]/g, 'B')}`;
-    await mkdir(path.join(wt, 'places'), { recursive: true });
-    await writeFile(path.join(wt, 'places', `${id}.md`), placeFile(id, title));
-    await git(wt, ['add', '-A']);
-    await git(wt, [...C, 'commit', '-q', '-m', title]);
-    const sha = (await git(wt, ['rev-parse', 'HEAD'])).trim();
-    await git(repo, ['worktree', 'remove', '--force', wt]);
-    return sha;
+    return plumbingCommit(repo, branch, { [`places/${id}.md`]: placeFile(id, title) }, title);
   };
   const remoteRefs = async (): Promise<Map<string, string>> => {
     const out = new Map<string, string>();
@@ -59,16 +53,18 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
   };
   const sync = (opts: { refs?: boolean; pushOnly?: boolean } = {}) => syncWithRemote({ dataRepoRoot: server, index, identity: ID, ...opts });
 
+  /** Built once per file (remote, server synced once, mac clone); each test works on its own copy. */
+  let template: TemplateHandle | undefined;
+  beforeAll(async () => {
+    template = await makeSyncTemplate(ID);
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
+
   beforeEach(async () => {
-    base = await mkdtemp(path.join(tmpdir(), 'ancestry-sync-refs-'));
-    remote = path.join(base, 'remote.git');
-    server = path.join(base, 'server');
-    mac = path.join(base, 'mac');
-    await git(base, ['init', '-q', '--bare', '-b', 'main', remote]);
-    await prepareDataRepo({ mode: 'empty', dir: server, remoteUrl: remote, identity: ID });
+    ({ base, remote, server, mac } = await syncFixtureFrom(template!.dir, 'ancestry-sync-refs-'));
     index = await IndexDatabase.openInMemory();
-    expect((await sync()).outcome).toBe('pushed');
-    await git(base, ['clone', '-q', remote, mac]);
   });
   afterEach(async () => {
     index.close();

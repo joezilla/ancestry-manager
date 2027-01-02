@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ThemeProvider } from '@mui/material';
-import { rootlineTheme } from '../../theme/rootlineTheme';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { mockFetch, reply, type FetchStub } from '../../test-utils/fetch';
+import { renderWithProviders } from '../../test-utils/render';
 import { claudeCodeCommand, claudeDesktopConfig, McpSettingsPanel } from './McpSettingsPanel';
 import type { McpHttpStatus } from '../../api/settings';
 
@@ -14,43 +13,37 @@ function status(over: Partial<{ http: Partial<McpHttpStatus['http']>; token: Par
     stdio: { enabled: true },
   };
 }
-const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json', 'x-request-id': '01HXSETTINGS00000000000000' } });
+type TokenCreated = { token: string; status: McpHttpStatus };
 
 let current: McpHttpStatus;
-let calls: Array<{ method: string; url: string }>;
+let api: FetchStub;
+// The real settings client runs against typed route handlers (test-utils/fetch).
 beforeEach(() => {
   current = status();
-  calls = [];
-  globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-    const method = init?.method ?? 'GET';
-    calls.push({ method, url });
-    if (url === '/api/settings/mcp' && method === 'GET') return Promise.resolve(json(current));
-    if (url === '/api/settings/mcp' && method === 'PUT') {
-      current = { ...current, http: { ...current.http, enabled: JSON.parse(init!.body as string).enabled } };
-      return Promise.resolve(json(current));
-    }
-    if (url === '/api/settings/mcp/token' && method === 'POST') {
+  api = mockFetch({
+    'GET /api/settings/mcp': () => reply<McpHttpStatus>(current),
+    'PUT /api/settings/mcp': ({ body }) => {
+      current = { ...current, http: { ...current.http, enabled: (body as { enabled: boolean }).enabled } };
+      return reply<McpHttpStatus>(current);
+    },
+    'POST /api/settings/mcp/token': () => {
       current = { ...current, token: { configured: true, source: 'settings', hint: TOKEN.slice(-4), created_at: '2026-12-19T12:00:00.000Z' } };
-      return Promise.resolve(json({ token: TOKEN, status: current }));
-    }
-    if (url === '/api/settings/mcp/token' && method === 'DELETE') {
+      return reply<TokenCreated>({ token: TOKEN, status: current });
+    },
+    'DELETE /api/settings/mcp/token': () => {
       current = { ...current, token: { configured: false, source: null, hint: null, created_at: null } };
-      return Promise.resolve(json(current));
-    }
-    return Promise.resolve(json({}, 404));
+      return reply<McpHttpStatus>(current);
+    },
   });
   Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  expect(api.unhandled).toEqual([]);
+});
 
-const renderPanel = () =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ThemeProvider theme={rootlineTheme}>
-        <McpSettingsPanel />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+const renderPanel = () => renderWithProviders(<McpSettingsPanel />);
 
 describe('McpSettingsPanel', () => {
   it('switches MCP over HTTP on', async () => {
@@ -59,7 +52,7 @@ describe('McpSettingsPanel', () => {
     expect((sw as HTMLInputElement).checked).toBe(false);
     fireEvent.click(sw);
     await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true));
-    expect(calls.some((c) => c.method === 'PUT')).toBe(true);
+    expect(api.callsTo('PUT /api/settings/mcp').length > 0).toBe(true);
     expect(screen.getByText('On: http://127.0.0.1:3000/mcp')).toBeDefined();
   });
 
@@ -79,7 +72,7 @@ describe('McpSettingsPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Rotate token' }));
     const dialog = screen.getByRole('dialog', { name: 'Rotate the token?' });
     expect(within(dialog).getByText(/ending in …abcd will stop working/)).toBeDefined();
-    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    expect(api.callsTo('POST /api/settings/mcp/token').length > 0).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rotate' }));
     expect(await screen.findByText(/Copy this token now/)).toBeDefined();
   });

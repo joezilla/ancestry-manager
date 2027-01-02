@@ -16,7 +16,7 @@ import {
 } from '../index.js';
 import { stage } from './stage.js';
 import { approve } from './approve.js';
-import { bulkApprove, BULK_CHUNK_SIZE } from './bulk-approve.js';
+import { bulkApprove, resolveChunkSize, BULK_CHUNK_SIZE } from './bulk-approve.js';
 import { parseStagingFile } from './serialize.js';
 import { readDecidedStagedWrite } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
@@ -175,8 +175,8 @@ describe('staging.bulkApprove', () => {
     );
   });
 
-  it(`120 eligible items → 3 chunks (BULK_CHUNK_SIZE=${BULK_CHUNK_SIZE}) → 3 bulk-chunk commits`, { timeout: 60_000 }, async () => {
-    const seeded = await seedN(120);
+  it('10 eligible items with chunkSize 4 → 3 chunks (4/4/2) → 3 bulk-chunk commits, every item approved', async () => {
+    const seeded = await seedN(10);
     const bulkRequestId = newRequestId();
     const result = await bulkApprove({
       dataRepoRoot: dataRoot,
@@ -184,6 +184,7 @@ describe('staging.bulkApprove', () => {
       validator,
       identity: TEST_IDENTITY,
       now: () => LATER,
+      chunkSize: 4,
       applyFnFactory: makeApplyFactory(),
       args: {
         stagedRequestIds: seeded.map((s) => s.stagedRequestId),
@@ -192,25 +193,46 @@ describe('staging.bulkApprove', () => {
       },
     });
 
-    expect(result.succeeded).toBe(120);
+    expect(result.succeeded).toBe(10);
     expect(result.failed).toBe(0);
     expect(result.chunks).toBe(3);
 
-    const log = await gitLog(dataRoot, { limit: 200 });
-    // 120 stage commits + 3 bulk-chunk commits = 123
-    expect(log).toHaveLength(123);
-    const bulkSubjects = log
-      .slice(0, 3)
-      .map((c) => c.subject);
-    expect(bulkSubjects[0]).toMatch(/^approve\(bulk-chunk\): \d+ writes/);
-    expect(bulkSubjects[1]).toMatch(/^approve\(bulk-chunk\): \d+ writes/);
-    expect(bulkSubjects[2]).toMatch(/^approve\(bulk-chunk\): \d+ writes/);
-    // Chunk sizes sum to 120, distributed as 50/50/20.
-    const expectedSizes = [BULK_CHUNK_SIZE, BULK_CHUNK_SIZE, 120 - 2 * BULK_CHUNK_SIZE];
-    const sizes = bulkSubjects
-      .map((s) => Number.parseInt(s.match(/^approve\(bulk-chunk\): (\d+) writes/)?.[1] ?? '0', 10))
-      .sort((a, b) => b - a);
-    expect(sizes).toEqual([...expectedSizes].sort((a, b) => b - a));
+    const log = await gitLog(dataRoot, { limit: 50 });
+    // 10 stage commits + 3 bulk-chunk commits = 13
+    expect(log).toHaveLength(13);
+    expect(log.slice(0, 3).map((c) => c.subject.replace(` — bulk ${bulkRequestId}`, ''))).toEqual([
+      'approve(bulk-chunk): 2 writes chunk 2',
+      'approve(bulk-chunk): 4 writes chunk 1',
+      'approve(bulk-chunk): 4 writes chunk 0',
+    ]);
+    for (const s of seeded) expect(getEntityRow(idx, s.personId)).toBeDefined();
+  });
+
+  it('chunk size: the default is BULK_CHUNK_SIZE (50); larger values are capped there; invalid ones mean the default', () => {
+    expect(BULK_CHUNK_SIZE).toBe(50);
+    expect(resolveChunkSize(undefined)).toBe(50);
+    expect(resolveChunkSize(4)).toBe(4);
+    expect(resolveChunkSize(1)).toBe(1);
+    expect(resolveChunkSize(50)).toBe(50);
+    for (const big of [51, 500, 1_000_000]) expect(resolveChunkSize(big)).toBe(50);
+    for (const bad of [0, -3, 2.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) expect(resolveChunkSize(bad)).toBe(50);
+  });
+
+  it('an invalid chunkSize (0) falls back to the default: 6 items in one chunk', async () => {
+    const seeded = await seedN(6);
+    const bulkRequestId = newRequestId();
+    const result = await bulkApprove({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      chunkSize: 0,
+      applyFnFactory: makeApplyFactory(),
+      args: { stagedRequestIds: seeded.map((s) => s.stagedRequestId), humanReasoning: 'approved in bulk', bulkRequestId },
+    });
+    expect(result).toMatchObject({ succeeded: 6, failed: 0, chunks: 1 });
+    expect((await gitLog(dataRoot, { limit: 1 }))[0]!.subject.replace(` — bulk ${bulkRequestId}`, '')).toBe('approve(bulk-chunk): 6 writes chunk 0');
   });
 
   it('mixed: 3 eligible + 1 already-approved + 1 unregistered-operation → succeeded=3, skipped=1, failed=1', async () => {

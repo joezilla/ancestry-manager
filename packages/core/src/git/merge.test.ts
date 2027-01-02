@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { IndexDatabase } from '../index-db/database.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { getEntityRow } from '../index-db/query.js';
@@ -17,6 +17,7 @@ import { createBranch, branchStatus } from './branches.js';
 import { readBranchMeta, requestBranchReview } from './branch-open.js';
 import { gitInit } from './commit.js';
 import { git } from './exec.js';
+import { buildTemplate, copyTemplate, type TemplateHandle } from './test-repo.js';
 import { decisionTrailers, listMerges, mergeBranch, parseMergeMessage, planMerge, undoMerge, updateBranchFromMain, MergeError, type MergePreview, type MergeResult } from './merge.js';
 
 /** Story 29.6 — merging a branch into main per record (spec §9, §13). Real git, invented names. */
@@ -92,16 +93,37 @@ const refusal = async (p: Promise<unknown>): Promise<MergeError> => {
   throw new Error('expected a refusal');
 };
 
-beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'merge-main-'));
-  await initializeDataRepo(root);
-  await gitInit(root);
-  mainIndex = await IndexDatabase.openInMemory();
-  await onMain((tx) => {
-    tx.writeEntity('person', person(P(1), 'Anna Keller'));
-    tx.writeEntity('person', person(P(2), 'Hartmut Keller'));
+/**
+ * Built once: main with Anna and Hartmut (written through a transaction, as
+ * the app does) and branch b1 at the same commit. Each test copies it, opens
+ * b1 in a worktree of the copy and indexes both sides from the files (what a
+ * server start does).
+ */
+let template: TemplateHandle | undefined;
+beforeAll(async () => {
+  template = await buildTemplate('merge-template-', async (dir) => {
+    await initializeDataRepo(dir);
+    await gitInit(dir);
+    const idx = await IndexDatabase.openInMemory();
+    try {
+      await write(dir, idx, (tx) => {
+        tx.writeEntity('person', person(P(1), 'Anna Keller'));
+        tx.writeEntity('person', person(P(2), 'Hartmut Keller'));
+      });
+    } finally {
+      idx.close();
+    }
+    await createBranch(dir, 'b1');
   });
-  await createBranch(root, 'b1');
+});
+afterAll(async () => {
+  await template?.dispose();
+});
+
+beforeEach(async () => {
+  root = await copyTemplate(template!.dir, 'merge-main-');
+  mainIndex = await IndexDatabase.openInMemory();
+  await rebuildIndex(mainIndex, root);
   wt = path.join(await mkdtemp(path.join(tmpdir(), 'merge-wt-')), 'tree');
   await git(root, ['worktree', 'add', '-q', wt, 'b1']);
   branchIndex = await IndexDatabase.openInMemory();

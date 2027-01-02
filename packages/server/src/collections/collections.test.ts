@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { getEntityRow, readEntity } from '@ancestry-manager/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
-import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
+import { makeHarness, makeHarnessTemplate, PROV, type Harness, type HarnessTemplate } from '../mcp-tools/test-harness.js';
 import { nextPeople } from '../operations/collections.js';
 import { plainExcerpt } from './read.js';
 
@@ -43,21 +43,39 @@ describe('collections and people on sources', () => {
     return readFile(path.join(h.ctx.dataRepoRoot, row.file_path), 'utf8');
   };
 
+  /**
+   * Built once through the real tools: Anna and Karl, and three letters (two
+   * dated). Each test starts from a copy of that archive and its index.
+   */
+  let template: HarnessTemplate;
+  let seeded: { anna: string; karl: string; letters: string[] };
+  beforeAll(async () => {
+    template = await makeHarnessTemplate(async (t) => {
+      h = t;
+      await approve(await mcp('create_person', { display_name: 'Anna Beispiel' }));
+      await approve(await mcp('create_person', { display_name: 'Karl Muster' }));
+      const people = await ids('person');
+      const out = { anna: people.find((p) => p.display_name === 'Anna Beispiel')!.id, karl: people.find((p) => p.display_name === 'Karl Muster')!.id, letters: [] as string[] };
+      for (const [title, date] of [['Brief 1923', '1923-04-12'], ['Brief 1898', '1898-11-02'], ['Brief ohne Datum', null]] as const) {
+        await approve(await mcp('create_source', { title, source_type: 'letter' }));
+        const id = (await ids('source')).find((s) => s.display_name === title)!.id;
+        if (date) await approve(await mcp('update_source_metadata', { source_id: id, frontmatter: { document_date: { precision: 'exact', value: date, surety: 'high' } } }));
+        out.letters.push(id);
+      }
+      seeded = out;
+    });
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
+
   beforeEach(async () => {
-    h = await makeHarness();
+    h = await makeHarness({ template });
     app = await buildApp({ ctx: h.ctx, registry: buildDefaultRegistry() });
-    await approve(await mcp('create_person', { display_name: 'Anna Beispiel' }));
-    await approve(await mcp('create_person', { display_name: 'Karl Muster' }));
-    const people = await ids('person');
-    anna = people.find((p) => p.display_name === 'Anna Beispiel')!.id;
-    karl = people.find((p) => p.display_name === 'Karl Muster')!.id;
+    anna = seeded.anna;
+    karl = seeded.karl;
     letters.length = 0;
-    for (const [title, date] of [['Brief 1923', '1923-04-12'], ['Brief 1898', '1898-11-02'], ['Brief ohne Datum', null]] as const) {
-      await approve(await mcp('create_source', { title, source_type: 'letter' }));
-      const id = (await ids('source')).find((s) => s.display_name === title)!.id;
-      if (date) await approve(await mcp('update_source_metadata', { source_id: id, frontmatter: { document_date: { precision: 'exact', value: date, surety: 'high' } } }));
-      letters.push(id);
-    }
+    letters.push(...seeded.letters);
   });
   afterEach(async () => {
     await app.close();

@@ -14,7 +14,7 @@ import {
 } from '../index.js';
 import { stage } from './stage.js';
 import { reject } from './reject.js';
-import { bulkReject } from './bulk-reject.js';
+import { bulkReject, BULK_CHUNK_SIZE } from './bulk-reject.js';
 import { parseStagingFile } from './serialize.js';
 import { readDecidedStagedWrite } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
@@ -116,8 +116,8 @@ describe('staging.bulkReject', () => {
     );
   });
 
-  it('120 eligible items → 3 chunks', { timeout: 60_000 }, async () => {
-    const seeded = await seedN(120);
+  it('10 eligible items with chunkSize 4 → 3 chunks (4/4/2), one commit each, every item rejected', async () => {
+    const seeded = await seedN(10);
     const bulkRequestId = newRequestId();
     const result = await bulkReject({
       dataRepoRoot: dataRoot,
@@ -125,14 +125,44 @@ describe('staging.bulkReject', () => {
       validator,
       identity: TEST_IDENTITY,
       now: () => LATER,
+      chunkSize: 4,
       args: {
         stagedRequestIds: seeded.map((s) => s.stagedRequestId),
         humanReasoning: 'wrong batch upload',
         bulkRequestId,
       },
     });
-    expect(result.succeeded).toBe(120);
+    expect(result.succeeded).toBe(10);
     expect(result.chunks).toBe(3);
+    const subjects = (await gitLog(dataRoot, { limit: 20 })).slice(0, 3).map((c) => c.subject);
+    expect(subjects.map((s) => s.replace(/ — bulk \S+/, ''))).toEqual([
+      'reject(bulk-chunk): 2 writes chunk 2',
+      'reject(bulk-chunk): 4 writes chunk 1',
+      'reject(bulk-chunk): 4 writes chunk 0',
+    ]);
+    for (const s of seeded) expect(getStagedWriteRow(idx, s.stagedRequestId)?.status).toBe('rejected');
+  });
+
+  it('the default chunk is BULK_CHUNK_SIZE (50)', () => {
+    expect(BULK_CHUNK_SIZE).toBe(50);
+  });
+
+  it('an invalid (NaN) or oversized (500) chunkSize means the default: 3 items in one chunk', async () => {
+    for (const chunkSize of [Number.NaN, 500]) {
+      const seeded = await seedN(3);
+      const bulkRequestId = newRequestId();
+      const result = await bulkReject({
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: TEST_IDENTITY,
+        now: () => LATER,
+        chunkSize,
+        args: { stagedRequestIds: seeded.map((s) => s.stagedRequestId), humanReasoning: 'wrong batch upload', bulkRequestId },
+      });
+      expect(result, `chunkSize ${chunkSize}`).toMatchObject({ succeeded: 3, chunks: 1 });
+      expect((await gitLog(dataRoot, { limit: 1 }))[0]!.subject.replace(/ — bulk \S+/, '')).toBe('reject(bulk-chunk): 3 writes chunk 0');
+    }
   });
 
   it('mixed: 3 eligible + 1 already-rejected → succeeded=3, skipped=1', async () => {
