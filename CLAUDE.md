@@ -35,7 +35,7 @@ npx vitest --run --maxWorkers=4     # full suite; one file: npx vitest --run pat
 ./run.sh                            # build, then server (tsx --watch) + web (vite build --watch) on :3000
 ```
 
-`run.sh` points at the owner's data repo and loads `.env` (blob store keys; never committed) or the file in `ANCESTRY_ENV_FILE`. After changing `packages/core`, rebuild it (`cd packages/core && npx tsc -b`) before running server code.
+`run.sh` points at the owner's data repo and loads `.env` (blob store keys; never committed) or the file in `ANCESTRY_ENV_FILE`. After changing `packages/core`, rebuild it (`cd packages/core && npx tsc -b`) before running server code. Web builds (run.sh's watch build, Docker, CI) emit no source maps; `ROOTLINE_SOURCEMAP=1` turns them on for debugging.
 
 CI (`.github/workflows/ci.yml`) runs install, build, typecheck, lint and tests on every push and pull request; pushes to `dev`, `main` and `v*` tags also build, smoke-test and publish the Docker image to GHCR (`docs/operating/ci-cd.md`).
 
