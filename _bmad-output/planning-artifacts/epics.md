@@ -3181,3 +3181,82 @@ So that imports and the web app stay fast on a slow uplink, with nothing lost.
 - Local-driver mode is unchanged.
 
 Story file: `_bmad-output/implementation-artifacts/37-1-uploads-answer-from-local-outbox.md`.
+
+## Epic 38: Otlet Companion for Mac (DRAFT, brainstormed 2027-01-02 with the owner; not ready for dev)
+
+A small Mac menu-bar app that gets photos into Otlet without prompting an agent for every file, then hands the new
+batch to Claude for the metadata work. It works **alongside Lightroom**: Lightroom stays where photos are imported,
+culled, starred and edited; Otlet receives the keepers.
+
+**Why (owner, 2027-01-02):** the last photo upload went through Claude. The metadata help was the best part; the
+slowness and having to prompt it for every step were the worst. The owner also wants to use Otlet for today's family
+photos (the children), not only for ancestry, and uses the Lightroom Mac and iOS apps daily.
+
+**Owner decisions (2027-01-02):**
+- **Export folder, not a Lightroom plugin or API** (option 3 of three discussed): the owner saves a Lightroom export
+  preset that writes to an inbox folder, e.g. `~/Pictures/Otlet Inbox/<album name>/`. Works with any tool (Photos,
+  a scanner, a relative's USB stick), not only Lightroom.
+- **The companion imports; Claude describes.** The app does the mechanical part fast (new files only, upload, what
+  the file already knows) and then offers to pass the batch to Claude (Epic 33 plugin) for people, events and captions.
+- **Stars**: a photo can carry a 1–5 rating (from the file's XMP rating, editable in Otlet) to pick out the best.
+- **Servers**: the Unraid box on the local network now; a public Otlet server later. Token sign-in, HTTPS when remote.
+- **Lightroom-style SD-card/USB import** (grid, culling, stars in the companion itself) is a later story, not v1.
+
+**Open questions (to settle before stories are created):**
+1. **Scale** (Winston): a family photo library adds thousands of photos a year; every photo is a Markdown record in
+   git. Check git, the index, sync and the web app at 10k / 50k photos, and decide whether photos need a lighter
+   record shape. Gate for the epic.
+2. **Which photos go in**: everything, or only picks (e.g. 4★ and up, or an export)? Drives the scale answer.
+3. **Formats**: HEIC and Live Photos, video, camera RAW? (The server already probes audio/video with ffprobe.)
+4. **Re-edits**: a re-exported photo has a new sha256. Keep a stable origin id (Lightroom's photo id from XMP, or
+   file name + capture time) so a re-edit becomes a new version of the same photo, not a duplicate?
+5. **App technology**: native Swift/SwiftUI (menu bar, folder watching, notifications, keychain) is the natural fit;
+   it would be the first non-TypeScript package. Decide where it lives (this repo under `apps/mac`, or its own repo)
+   and how it is signed and distributed (unsigned for personal use first).
+6. **Who else uploads**: only the owner in v1; relatives through accounts/workspaces later?
+
+**Dependencies:** Epic 33 (Claude plugin) for the hand-off; Story 37.1 (uploads answer from the local outbox), so big
+batches stay fast.
+
+Cross-cutting ACs, every story:
+- Nothing is uploaded twice: files are recognised by sha256, and the server is asked which ones it already has.
+- Nothing is lost: an upload interrupted by sleep, network loss or quitting resumes; the inbox file is only marked
+  done (moved to `Imported/` or left with a marker, to decide) after the server confirms the photo record.
+- The token lives in the macOS keychain, never in a file.
+- No real family data in fixtures, logs, screenshots or test names; invented names only.
+
+### Story 38.1 (draft): Scale check for a family photo library
+As the owner, I want to know Otlet stays fast with tens of thousands of photos, so that I can use it for today's
+family photos too. Winston measures git, the index, sync, the album and photo-wall screens and backups with generated
+photo records (10k, 50k), and proposes changes (record shape, pagination, index) or limits. Outcome: go / go with
+changes / no-go for the epic.
+
+### Story 38.2 (draft): Server support for the companion
+As the companion app, I want to ask the server which files it already has and to create photos with what the file
+knows, so that uploads are fast and never duplicated.
+- A batch "which of these sha256 do you have?" call (HTTP, token with write), answering known/unknown per hash.
+- Photo schema: optional `rating` (integer 1–5, no `default`), and an optional origin id for re-edits (open question 4).
+- Creating a photo fills date (EXIF capture time), place (GPS, matched or suggested, never a silent new place),
+  camera, and caption/keywords from XMP as suggestions; the album comes from the inbox sub-folder name.
+- Ratings show and can be edited in the web app (photo wall filter "★★★★ and up").
+
+### Story 38.3 (draft): Mac menu-bar app: watch the inbox, upload what is new
+As the owner, I want photos I export from Lightroom into the inbox folder to appear in the right Otlet album on
+their own, so that I never upload by hand or prompt an agent per file.
+- Menu-bar app; first run asks for the server address and a token (keychain), and the inbox folder.
+- Watches the inbox; each sub-folder is an album (created if missing, after a confirmation the first time).
+- Fingerprints new files, asks the server which are new, uploads only those, with progress, pause and resume.
+- Notification when a batch is done: "48 photos added to Summer 2027".
+- Works offline: queues until the server is reachable.
+
+### Story 38.4 (draft): Hand the batch to Claude
+As the owner, I want to pass a finished batch to Claude with one click, so that it suggests people, events and
+captions without me writing the prompt.
+- The notification and the app offer "Ask Claude to describe these"; it opens Claude with a prepared prompt naming
+  the album and the new photo ids.
+- An Otlet plugin skill (Epic 33) "describe new photos": reads each photo, uses the file's date and place, proposes
+  people (existing people first), events and a caption, as staged writes in one batch; approves nothing unless asked.
+
+### Story 38.5 (later): Import from SD cards and USB sticks
+A Lightroom-style import window in the companion: detects a card or stick, shows only what Otlet doesn't have, grid
+with stars and reject, album picker, front/back pairing for scans, then the same upload and hand-off as 38.3/38.4.

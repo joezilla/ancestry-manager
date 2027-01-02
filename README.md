@@ -4,8 +4,9 @@
 
 <p align="center">
   <a href="#get-it"><b>Get it</b></a> ·
-  <a href="docs/operating/running-with-docker.md">Docker</a> ·
-  <a href="docs/operating/unraid.md">Unraid</a> ·
+  <a href="https://getotlet.com/docs/install/docker/">Docker</a> ·
+  <a href="https://getotlet.com/docs/install/unraid/">Unraid</a> ·
+  <a href="https://getotlet.com">Documentation</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/joezilla/otlet/releases">Releases</a>
@@ -30,9 +31,9 @@ docker run -d --name otlet -p 3000:3000 \
 
 Open http://localhost:3000. A short setup in the browser creates your account and connects your data repository and file storage.
 
-On Unraid, install it from the template ([guide](docs/operating/unraid.md)). For the full Docker setup, see [running with Docker](docs/operating/running-with-docker.md). To run it on your own Mac or PC without Docker, see [running natively](docs/operating/running-natively.md).
+New here? The [quick start](https://getotlet.com/docs/getting-started/quick-start/) walks through the first hour. On Unraid, install it from the template ([guide](https://getotlet.com/docs/install/unraid/)). For the full Docker setup, see [Docker](https://getotlet.com/docs/install/docker/) and [first-run setup](https://getotlet.com/docs/install/first-run-setup/). To run it on your own Mac or PC without Docker, see [running from source](https://getotlet.com/docs/install/from-source/).
 
-Set up before the rename to Otlet (after 2.1.0)? Servers, env files and folders from before keep working; see [moving to Otlet](docs/operating/moving-to-otlet.md).
+Upgrading from 2.x, from before the rename? Back up the state folder first: 3.0.0 upgrades it, and 2.x can't use it afterwards. Servers, env files and folders from before keep working; see [moving to Otlet](https://getotlet.com/docs/install/moving-to-otlet/) and [upgrading](https://getotlet.com/docs/install/upgrading/).
 
 ## Your whole archive in one place
 
@@ -48,17 +49,21 @@ Connect Claude over MCP from **Settings**, and it works in the archive the way a
 
 Its changes wait in the **review queue** until you approve or reject them, one at a time or a whole batch. Your own edits apply at once. Each decision is a git commit, so you can always see who changed what, and why.
 
+For bigger jobs it works on **its own branch**: an import lands there, not on your research, and you review the branch record by record before it is merged. Branches are also for you: try a **hypothesis** beside main, give a family member a **workspace** whose edits you review, and take **snapshots** of your research to look back at. While you view a branch, new and changed records are marked in the tree, the lists and on each page.
+
+More in the guides: [connect an agent](https://getotlet.com/docs/ai/connect-an-agent/), [what agents can do](https://getotlet.com/docs/ai/what-agents-can-do/), [review and approval](https://getotlet.com/docs/ai/review-and-approval/), [branches and hypotheses](https://getotlet.com/docs/guide/branches-and-hypotheses/).
+
 ### Agentic research with Claude
 
 The Otlet plugin for Claude Code connects Claude to your server and teaches it the archive's research method.
 
 1. In Otlet, open **Settings → MCP over HTTP**, switch it on and **Generate token** (with sign-in: **Settings → Personal tokens**, scopes read and write). Copy the token.
 2. In Claude Code, add the marketplace: `/plugin marketplace add joezilla/otlet`
-3. Install the plugin: `/plugin install otlet@otlet` (or in one step: `/plugin install otlet --marketplace joezilla/otlet`)
-4. Enter your server's address (e.g. `http://127.0.0.1:3000`) and the token when asked. The token is kept in your system keychain.
+3. Install the plugin: `/plugin install otlet@otlet`
+4. Enter your server's address (e.g. `http://127.0.0.1:3000`) and the token when asked. The token is kept in the macOS keychain, otherwise in Claude Code's credentials file.
 5. Ask Claude: "What should I fix first?"
 
-Claude proposes; you approve in the review queue, or ask Claude to approve for you. Setup details, tokens for the home server, and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md).
+Claude proposes; you approve in the review queue, or ask Claude to approve for you. Setup details, tokens for the home server, and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md). The plugin needs Otlet 3.0.0 or later.
 
 ## A tree you can work in
 
@@ -89,7 +94,7 @@ Bookbinder in Altona. Wrote to his wife Elise for more than thirty years.
 
 Read it in any editor, keep its full history, and take it anywhere. Otlet exports GEDCOM 7 (and a command-line tool imports GEDCOM 5.5.1), and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
 
-More about the ideas behind it: [how it works](docs/how-it-works.md).
+More about the ideas behind it: [how it works](docs/how-it-works.md). Guides for using and running Otlet: [getotlet.com](https://getotlet.com).
 
 ## Made for phones too
 
@@ -101,12 +106,12 @@ Every page works from a 360-pixel phone up to a wide desktop, so you can look so
 
 | | |
 |---|---|
-| **On your Mac or PC** | Node 24 and pnpm, no Docker needed ([guide](docs/operating/running-natively.md)) |
-| **On a home server** | one Docker container, with logins for the whole family ([Docker](docs/operating/running-with-docker.md), [Unraid](docs/operating/unraid.md)) |
-| **Files** | Cloudflare R2, S3, or a local folder ([blob store](docs/operating/blob-store.md)) |
-| **AI peers** | Claude Code with the Otlet plugin ([guide](docs/operating/claude-plugin.md)), Claude Desktop, or any MCP client ([MCP over HTTP](docs/operating/mcp-over-http.md)) |
-| **People** | owners, editors and viewers, with personal tokens for agents ([auth mode](docs/operating/auth-mode.md)) |
-| **Tools** | backup and restore, index rebuild, users, storage checks ([command line](docs/operating/cli.md)) |
+| **On your Mac or PC** | Node 24 and pnpm, no Docker needed ([guide](https://getotlet.com/docs/install/from-source/)) |
+| **On a home server** | one Docker container, with logins for the whole family ([Docker](https://getotlet.com/docs/install/docker/), [Unraid](https://getotlet.com/docs/install/unraid/), [HTTPS](https://getotlet.com/docs/install/https-reverse-proxy/)) |
+| **Files** | Cloudflare R2, S3, or a local folder ([file storage](https://getotlet.com/docs/install/blob-storage/)) |
+| **AI peers** | Claude Code with the Otlet plugin ([plugin](https://getotlet.com/docs/ai/claude-plugin/), [repo guide](docs/operating/claude-plugin.md)), Claude Desktop, or any MCP client ([connect an agent](https://getotlet.com/docs/ai/connect-an-agent/)) |
+| **People** | owners, editors and viewers, with personal tokens for agents ([users and tokens](https://getotlet.com/docs/runbooks/users-and-tokens/)) |
+| **Tools** | backup and restore, index rebuild, users, storage checks ([command line](https://getotlet.com/docs/reference/command-line/), [runbooks](https://getotlet.com/docs/runbooks/backup-and-restore/)) |
 
 ## Work on it
 
@@ -128,4 +133,4 @@ The screenshots on this page show invented records, made by [`packages/web/scrip
 
 ## License
 
-[Apache License 2.0](LICENSE). Copyright 2026 Toppe//Digital.
+Otlet is open source under the [Apache License 2.0](LICENSE): use it, change it and share it, as long as the licence travels with it.

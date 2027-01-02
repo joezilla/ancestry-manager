@@ -4,14 +4,25 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 
 ## Unreleased
 
+### Claude plugin
+- **One install connects Claude Code to your archive:** `/plugin marketplace add joezilla/otlet`, then `/plugin install otlet@otlet`, and enter your server's address and MCP token (kept in the macOS keychain, otherwise in Claude Code's credentials file). The plugin adds the `otlet-research` skill, so Claude works as a research peer: evidence before conclusions, careful surety, provenance and request ids on every write, batches, to-dos instead of guesses, and approving only when you ask. Needs Otlet 3.0.0 or later. Setup, tokens and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md).
+
+## 3.0.0 (2027-01-02)
+
+A major version: the app has a new name (image, settings and folder names change), and it upgrades its state folder in a way 2.x can't read.
+
+> **Before you upgrade**
+> - **Back up the state folder first** (`state/` in Docker and on Unraid, which holds `auth.db`; `.ancestry-manager-state/` in the data repo on your own computer).
+> - **There is no going back without that backup.** On its first start 3.0.0 upgrades the user database (`auth.db`, with accounts) and renames `.ancestry-manager-state/` to `.otlet-state/`. After that, a 2.x version refuses to start on it instead of starting empty. To go back, stop 3.0.0, restore the backup and start the older version.
+> - **Nothing has to be renamed today.** `ANCESTRY_*` environment variables and `.ancestry-manager.toml` are still read in this release, with a warning in the log for each; rename them when convenient. The old state folder is renamed for you.
+> - **Both image names work.** The image is published as `ghcr.io/joezilla/otlet` and, for this release and the next, also as `ghcr.io/joezilla/ancestry-manager`.
+> - Step by step, including going back: [moving to Otlet](docs/operating/moving-to-otlet.md).
+
 ### Rootline is now Otlet
 - **The app is called Otlet** everywhere: the app, the tab title, About, the MCP server (which now reports the app's real version), GEDCOM exports and the docs. Your archive, backups, tokens and sign-ins don't change, and nobody is signed out.
 - **Image and repo:** `ghcr.io/joezilla/otlet` and `github.com/joezilla/otlet`. The image is also published under the old name `ghcr.io/joezilla/ancestry-manager` with this release and the next one; it stops with the release after next, which will say so here.
 - **Settings:** environment variables are `OTLET_*` (were `ANCESTRY_*`), the settings file is `.otlet.toml` and the state folder `.otlet-state/`. The old names keep working for one release with a warning in the log, and the state folder is renamed on the first start; an older version started on the same data repo afterwards refuses to start instead of starting empty (going back is described on the moving page). Details and the full list: [moving to Otlet](docs/operating/moving-to-otlet.md).
 - **Unraid:** the template is now `docker/unraid/otlet.xml`; the old one points to it.
-
-### Claude plugin
-- **One install connects Claude Code to your archive:** `/plugin marketplace add joezilla/otlet`, then `/plugin install otlet@otlet`, and enter your server's address and MCP token (kept in your system keychain). The plugin adds the `otlet-research` skill, so Claude works as a research peer: evidence before conclusions, careful surety, provenance and request ids on every write, batches, to-dos instead of guesses, and approving only when you ask. Setup, tokens and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md).
 
 ### Big imports stay fast
 - **Uploads answer at once** with file storage (R2): a file is stored on the server and usable right away (it opens, gets its thumbnail and can be attached), and is sent to R2 in the background, two at a time by default (`OTLET_BLOB_UPLOAD_CONCURRENCY`). Thumbnails of files still on their way are drawn on the server, so browsing stays fast during an import. The MCP answer says `blob_state: "queued"` until R2 has the file.
@@ -19,6 +30,42 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 - **A full disk** is now a clear answer ("This server's disk is full; nothing was stored.") instead of a failed upload; new uploads stop while less than 2 GiB would be left (`OTLET_BLOB_OUTBOX_MIN_FREE_BYTES`).
 - **Backups** (`backup:export --with-blobs`) include files still waiting to go to R2, and refuse (instead of leaving them out) when the upload queue folder can't be read: run the export with the server's `OTLET_STATE_DIR`. A setup whose server never ran can add `--allow-missing-queue`.
 - **Network and FUSE shares** (Unraid user shares, some SMB, NFS and virtiofs mounts) that can't report their free space no longer refuse every upload as "disk full".
+
+### Branches: try things without touching your research
+- **Branches open beside main.** Main stays your research; any other branch opens next to it, and each browser tab views one branch, chosen in the branch switcher (now on servers too, not only on your own computer). The address shows `?branch=`, so a link opens on the same branch. A banner on every page says which branch you are on, and *Back to main* returns.
+- **Snapshots** keep a named, unchangeable point of main ("Before the census import"). *Branches and snapshots* lists them; open one to look at the archive as it was then (read only), or compare a record with it. Agents can take one too.
+- **Hypotheses** try an alternative ("Anna's father is the Bremen Hartmut") on their own branch. *Compare a person* shows them on main and on the hypothesis side by side. *Promote into main* merges it; *Abandon* closes it and keeps your reason.
+- **Workspaces** (with accounts): turn on *Workspace* for an editor in *Users and activity*, and their changes go to their own branch, which you review and merge. Main is read only for them.
+- **Agents work on their own branch** for big jobs such as an import. Their writes there apply at once, each with its provenance, instead of hundreds of proposals; when done they ask for a review. On main, agent writes still wait in the review queue as before.
+- **Review a branch like a proposal.** Branches waiting for review appear in the review queue with what they changed, record by record and field by field. Approve or reject each record (or all), where main changed the same field, keep main's value, take the branch's or (for text) write your own, and give your reason. The merge is one commit on main that records every decision; it can be undone per record or as a whole.
+- **Update from main** brings main's newer changes into a branch. **Discard** throws a branch away but keeps its last state as a tag, so it can be brought back.
+- **Backed up to GitHub:** every sync also sends branches, snapshots and the kept states of merged and discarded branches. File clean-up keeps every file a branch or snapshot still uses.
+
+### See what a branch changed
+- **The banner counts it:** "12 records changed here: 3 new, 8 changed, 1 deleted." Each count links to that list in History.
+- **Markers where you look:** new and changed records carry a green *New* or blue *Changed* mark in source, artifact and people lists, on the photo wall, in search and on record pages. In the tree, a new person has a dashed outline and a changed one a solid outline. A new record's page says "Only on this branch. It reaches main when the branch is merged."; a changed one offers *See what changed*.
+- **"Changed on this branch"** in the Sources and Albums side panels lists only what the branch touched, with the records it deleted at the end. Albums and collections say how many new records they gained.
+- **Deleted records have a page:** opening a record the branch deleted says so, with *Compare with main* and *Open it on main*, instead of "not found".
+- **Show branch markers** in the avatar menu turns the marks off when nearly everything is new (the banner count and the Changed views stay). It is saved on the server for each person, together with dark mode, so both follow you to every device.
+- On main and on snapshots nothing changes.
+
+### Safer and faster
+- **Local mode answers only itself.** Without sign-in, the server now refuses requests addressed to another name or sent from another website (DNS rebinding, cross-site uploads, framing). Open the app at `http://localhost:3000`; to use another name for this machine, list it in `MCP_ALLOWED_HOSTS`.
+- **Tokens:** a token that can write but not approve now has its direct changes to main staged for review, like its MCP writes. Tokens that can approve may still change main directly; the tokens page says which is which.
+- **Logs and error messages keep your data out:** request logs no longer record query strings, server errors answer a generic message, and git errors are cleaned before they are logged.
+- **Fewer ways to lose a change:** editing a proposal is committed like every other write, and races between sync, *Update from main* and discarding a branch are closed.
+- **PDF text survives an index rebuild**, so search still finds words in PDFs afterwards.
+- **Quicker:** the first page load downloads about 60 % less (screens and the PDF viewer load when needed). A sync after your own edits no longer re-indexes them, the branch list asks git fewer questions, and storage clean-up reads much less.
+- **New artifacts get `AR-` ids.** Older `A-` ids stay valid for good; `pnpm artifacts:prefix-check` counts both.
+- **Docker image:** includes `ffprobe`, so audio and video uploads get their duration, codec and size. Known security advisories in dependencies are cleared.
+- **Docs:** the operating guides and architecture describe what was built.
+
+### Smaller fixes
+- **Storage maintenance** no longer lists a file as unused while a branch still uses it.
+- **The tree** keeps the centred person in the middle when the bar above it grows (as the branch list and change count load).
+- **Menus** use the app's normal text size, like the header tabs.
+- **Unraid** shows the app's icon (a PNG; Unraid can't show SVG icons).
+- **README:** says what GEDCOM support really is (export GEDCOM 7; import GEDCOM 5.5.1 from the command line).
 
 ## 2.1.0 (2026-12-31)
 

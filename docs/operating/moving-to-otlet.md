@@ -1,6 +1,6 @@
 # Moving to Otlet from ancestry-manager (Rootline)
 
-After version 2.1.0 the app is called **Otlet**. The screens, the MCP server, the image, the repo and the settings use the new name. A server updated without any change keeps working: the old names are still read for one release, with a warning in the log for each one. Rename them at your own pace, then the warnings stop.
+From version 3.0.0 the app is called **Otlet** (2.1.0 was the last release under the old name). The screens, the MCP server, the image, the repo and the settings use the new name. A server updated without any change keeps working: the old names are still read for one release, with a warning in the log for each one. Rename them at your own pace, then the warnings stop.
 
 Your archive does not change. Record ids, the files in your data repo, backups (older backups still import), tokens, sign-ins and the MCP tool names all stay as they are.
 
@@ -71,7 +71,9 @@ The server refuses to start, and changes nothing, when:
 
 The running-server check sees only processes in the same pid namespace. **A server in another container is not detected**: each container numbers its processes from 1, so an old container's lock looks stale (or like the new server's own) from inside the new one. Stop the old container before the new one starts on the same folders; with Compose, the project name changed, so `up -d` alone does not replace the old container (see below).
 
-**Going back to an older version** on your own computer: stop the server, delete the file `.ancestry-manager-state`, rename `.otlet-state` back to `.ancestry-manager-state`, then start the older version. If branches were open, run `git worktree repair .ancestry-manager-state/worktrees/*/tree` in the data repo afterwards. In the container the users and index are in `/state`, which is not renamed; only the lock folder in `/data` is. To go back to the old image: stop the container, then in the host folder mounted at `/data` delete the file `.ancestry-manager-state` and rename `.otlet-state` to `.ancestry-manager-state`.
+**Back up the state folder before you update** (in the container, the folder mounted at `/state`). 3.0.0 also upgrades the user database `auth.db` (with accounts), and a 2.x version refuses an `auth.db` it doesn't know ("newer than this app understands"). With accounts, going back therefore means restoring the `auth.db` (or the whole state folder) from that backup, in addition to the steps below.
+
+**Going back to an older version** on your own computer: stop the server, delete the file `.ancestry-manager-state`, rename `.otlet-state` back to `.ancestry-manager-state`, then run `pnpm index:rebuild` with the older version (the search index changed since 2.1 and is rebuilt from your files) and start it. If branches were open, run `git worktree repair .ancestry-manager-state/worktrees/*/tree` in the data repo afterwards. In the container the users and index are in `/state`, which is not renamed; only the lock folder in `/data` is. To go back to the old image: stop the container, then in the host folder mounted at `/data` delete the file `.ancestry-manager-state` and rename `.otlet-state` to `.ancestry-manager-state`.
 
 ## Updating a server
 

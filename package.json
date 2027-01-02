@@ -1,6 +1,6 @@
 {
   "name": "otlet",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Personal-first, AI-peer-augmented, MCP-server-exposed ancestry and artifact archive. Plain-text + git canonical store.",
   "license": "Apache-2.0",

@@ -75,10 +75,10 @@ Story 35.19.
 ## Releasing a version tag (optional)
 
 ```bash
-git tag -a v1.6.0 -m "v1.6.0" && git push origin v1.6.0
+git tag -a v3.0.0 -m "v3.0.0" && git push origin v3.0.0
 ```
 
-This publishes `:1.6.0` next to the branch tags, and later `git describe` versions count from it.
+This publishes `:3.0.0` next to the branch tags, and later `git describe` versions count from it.
 
 ## Costs
 
