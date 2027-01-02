@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Story 28.4 — build the image and prove the container keeps nothing inside it.
+# It also proves ffprobe works in the image: an uploaded WAV (generated here) gets a duration.
 # Uses three temp folders (never your real data). Usage: docker/smoke.sh [--no-build]
 # SMOKE_IMAGE picks the image (default ancestry-manager:smoke); CI passes the image it just built.
 set -euo pipefail
@@ -88,6 +89,31 @@ curl -fsS "$B/api/health" | grep -q '"status":"ready"' || fail "health is not re
 [[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$B/api/people")" != "503" ]] || fail "the app still answers setup-required after setup"
 [[ -d "$TMP/data/.git" && -f "$TMP/config/server-settings.json" ]] || fail "setup did not write the repo and the settings to the volumes"
 say "setup finished in place (no restart)"
+
+say "ffprobe runs in the container, and an uploaded WAV gets a duration"
+docker exec "$NAME" ffprobe -version >/dev/null 2>&1 || fail "ffprobe -version failed in the container"
+probe=$(docker logs "$NAME" 2>&1 | grep 'ffprobe_probe' || true)
+grep -q '"available":true' <<<"$probe" || fail "the startup log has no ffprobe_probe with available: true"
+# One second of silence: 8 kHz, mono, 8-bit PCM (44-byte header + 8000 samples), made here, no media download.
+WAV="$TMP/smoke-tone.wav"
+{
+  printf 'RIFF\144\037\000\000WAVEfmt \020\000\000\000\001\000\001\000\100\037\000\000\100\037\000\000\001\000\010\000data\100\037\000\000'
+  head -c 8000 /dev/zero | LC_ALL=C tr '\0' '\200'
+} >"$WAV"
+[[ "$(wc -c <"$WAV" | tr -d ' ')" == "8044" ]] || fail "the test WAV is not 8044 bytes"
+field() { sed -nE "s/.*\"$1\":(\"[^\"]*\"|[0-9]+).*/\1/p"; }
+up=$(curl -fsS -b "$JAR" -H "Origin: $B" -H "X-CSRF-Token: $csrf" -F "file=@$WAV;type=audio/wav;filename=smoke-tone.wav" "$B/api/upload_attachment") \
+  || fail "uploading the WAV failed"
+att=$(field attachment_id <<<"$up")
+[[ -n "$att" && "$(field kind <<<"$up")" == '"audio"' ]] || fail "the WAV upload was not stored as audio"
+create="{\"attachment_id\":$att,\"kind\":$(field kind <<<"$up"),\"mime\":$(field mime <<<"$up"),\"local_path\":$(field local_path <<<"$up"),\"sha256\":$(field sha256 <<<"$up"),\"size_bytes\":$(field size_bytes <<<"$up"),\"original_filename\":\"smoke-tone.wav\",\"direct_execute\":true}"
+created=$(api -H 'x-ai-model: human-ui' -H 'x-ai-version: 1' -H 'x-ai-prompt-template-id: spa-reasoning-edit-v1' \
+  -d "$create" "$B/api/create_attachment") || fail "create_attachment for the WAV was refused"
+grep -q '"status":"applied"' <<<"$created" || fail "create_attachment for the WAV was not applied"
+entity=$(api "$B/api/get_entity?id=${att//\"/}") || fail "reading the WAV attachment failed"
+grep -qE '"duration_seconds":(1|1\.0+|0\.9[0-9]*)[,}]' <<<"$entity" || fail "the WAV attachment has no duration of about 1 s (ffprobe did not run)"
+grep -q '"codec":"pcm_u8"' <<<"$entity" || fail "the WAV attachment has no codec pcm_u8"
+say "ffprobe: WAV attachment has duration 1 s and codec pcm_u8"
 
 say "recreate the container: state survives"
 docker rm -f "$NAME" >/dev/null

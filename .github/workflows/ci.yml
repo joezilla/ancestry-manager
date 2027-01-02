@@ -5,7 +5,7 @@
 #   push to main                    →  image …:latest, :main, :sha-<short>
 #   push of a tag v1.2.3            →  image …:1.2.3
 #
-# The image job smoke-tests the built image (first-run setup, recreate, graceful stop)
+# The image job smoke-tests the built image (first-run setup, ffprobe on an uploaded WAV, recreate, graceful stop)
 # before it pushes anything. Unraid pulls :latest (docs/operating/unraid.md).
 #
 # Story 35.19: third-party actions (pnpm/*, docker/*) are pinned to commit SHAs (version in the

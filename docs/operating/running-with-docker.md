@@ -89,7 +89,7 @@ If a folder isn't writable, the container stops with exit code 78 and a `chown` 
 - **Health:** `GET /api/health` answers 200 when the app is ready or waiting for setup. The image's `HEALTHCHECK` uses it.
 - **Stopping:** `docker compose stop` (or Unraid's stop) sends SIGTERM. The app finishes in-flight requests and queued writes and flushes uploads, all bounded, before it exits. The compose file allows 120 s.
 - **Plain http on the LAN** is accepted, and the app warns about it in the log. Remote access with TLS is Epic 30.
-- **No audio/video metadata.** The image ships without `ffprobe`, so audio and video uploads work and play but get no duration, codec, bitrate or dimensions. The startup log says `ffprobe_probe` with `available: false`.
+- **Audio/video metadata is on.** The image includes `ffprobe` (Debian's `ffmpeg` package), so audio and video uploads get their duration, codec, bitrate and (for video) dimensions. The startup log says `ffprobe_probe` with `available: true`. If extraction fails for a file, the upload still succeeds without the metadata, and the log says `ffprobe_failed`.
 
 ## Keeping GitHub in sync
 
@@ -139,7 +139,9 @@ Commands that need the server stopped (`blobs:gc --delete`, `index:rebuild`, `st
 2. checks that it contains no settings, state, databases or keys;
 3. runs it as your uid and waits for it to be healthy in server mode;
 4. checks that the state landed in `/state` and the lock in `/data`;
-5. recreates the container;
-6. checks a graceful stop exits 0.
+5. runs the first-run setup through the API;
+6. checks that `ffprobe` runs in the container and that a short WAV it generates (no downloaded media) gets a duration and codec when uploaded;
+7. recreates the container;
+8. checks a graceful stop exits 0.
 
 `docker/smoke.sh --no-build` reuses the last build.
