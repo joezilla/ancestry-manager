@@ -6,6 +6,7 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 
 ### Claude plugin
 - **One install connects Claude Code to your archive:** `/plugin marketplace add joezilla/otlet`, then `/plugin install otlet@otlet`, and enter your server's address and MCP token (kept in the macOS keychain, otherwise in Claude Code's credentials file). The plugin adds the `otlet-research` skill, so Claude works as a research peer: evidence before conclusions, careful surety, provenance and request ids on every write, batches, to-dos instead of guesses, and approving only when you ask. Needs Otlet 3.0.0 or later. Setup, tokens and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md).
+- **Skills for a healthy tree:** `person-review` checks one person fact by fact (unsourced facts, scans and evidence not on their fact, duplicate or empty facts, date conflicts, broken links) and opens to-dos for missing birth, marriage and death records; `tree-maintenance` works through the quality list across the tree, including likely duplicates and what can be deleted; `branches-and-review` keeps experiments on a branch and handles the review queue, approving or merging only when you ask.
 
 ## 3.0.0 (2027-01-02)
 

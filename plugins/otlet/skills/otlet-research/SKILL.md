@@ -103,3 +103,9 @@ researcher asks.
 - [references/writing.md](references/writing.md): provenance, request ids, batches, idempotent
   answers, approvals, branches.
 - [references/tools.md](references/tools.md): which tool for which task.
+
+Other skills in this plugin build on this method:
+
+- `person-review`: review and clean up one person, fact by fact, with to-dos for missing records.
+- `tree-maintenance`: the quality worklist across the tree, duplicates, placeholders, what can be deleted.
+- `branches-and-review`: branches, snapshots, the review queue, and approving or merging when asked.

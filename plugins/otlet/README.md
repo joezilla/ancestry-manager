@@ -11,6 +11,14 @@ plugin does two things:
   conclusions, careful surety, no silent corrections, provenance and request ids on every write,
   batches, to-dos instead of guesses, and approving changes only when you ask.
 
+Skills that build on that method:
+
+| Skill | Use it to |
+|---|---|
+| `person-review` | Review and clean up one person: unsourced facts, scans and evidence not on their fact, duplicate or empty facts, date conflicts, broken links, and to-dos for missing birth, marriage and death records |
+| `tree-maintenance` | Work through the tree's quality list: what to fix first, one problem across many people, likely duplicate people, placeholders, and what can be deleted (and by whom) |
+| `branches-and-review` | Keep experiments and bulk work on a branch, take snapshots, see what waits for review, and approve, reject or merge when you ask |
+
 Claude's changes wait in Otlet's review queue until you approve them, in the app or by asking Claude.
 
 Needs **Otlet 3.0.0 or later**; the plugin's version follows Otlet's.
@@ -69,8 +77,12 @@ Then run `/reload-plugins` (or restart Claude Code) and check `/mcp`: the server
 - "Review Anna Reppot: what is unsourced or missing?"
 - "Add what this baptism record says to Karl Reppot, then show me what you proposed."
 - "Approve the batch you just made." (Claude approves only when you ask like this.)
+- "Clean up Karl Reppot's facts and open to-dos for the records he's missing."
+- "Which likely duplicates are on my own line?"
+- "Try the Reppot letters import on a branch and ask me to review it."
 
-You can also call the skill directly: `/otlet:otlet-research`.
+You can also call a skill directly: `/otlet:otlet-research`, `/otlet:person-review`,
+`/otlet:tree-maintenance`, `/otlet:branches-and-review`.
 
 ## Tool names
 

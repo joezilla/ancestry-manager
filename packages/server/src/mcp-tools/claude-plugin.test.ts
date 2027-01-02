@@ -346,4 +346,19 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
     const bad = files.flatMap((f) => sensitiveFindings(readText(f)).map((b) => `${rel(f)}: ${b}`));
     expect(bad).toEqual([]);
   });
+
+  // Story 33.3: every skill's provenance names that skill and the plugin version it shipped with.
+  it('each prompt_template_id in a skill names its own skill and the app version', () => {
+    const version = String(readJson(join(REPO, 'package.json')).version);
+    const skills = readdirSync(skillsDir).filter((d) => lstatSync(join(skillsDir, d)).isDirectory());
+    const wrong: string[] = [];
+    for (const s of skills) {
+      for (const file of walk(join(skillsDir, s)).filter((p) => p.endsWith('.md'))) {
+        for (const m of readText(file).matchAll(/"prompt_template_id":\s*"([^"]+)"/g)) {
+          if (m[1] !== `otlet/${s}@${version}`) wrong.push(`${rel(file)}: ${m[1]}`);
+        }
+      }
+    }
+    expect(wrong, `use "otlet/<skill folder>@${version}"`).toEqual([]);
+  });
 });
