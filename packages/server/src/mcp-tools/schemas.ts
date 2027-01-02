@@ -30,6 +30,9 @@ export const REQUEST_ID_SCHEMA = {
     'Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy.',
 } as const;
 
+/** Groups a registry write with others in a batch (start_batch's batch_id). */
+export const BATCH_ID_SCHEMA = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,100}$' } as const;
+
 /** Every tool takes an optional `branch` (default main), appended to its published schema. */
 export const BRANCH_ARG_SCHEMA = {
   type: 'string',
@@ -42,7 +45,7 @@ export function buildWriteInputSchema(argsSchema: Record<string, unknown>): Reco
   const properties = {
     ...((argsSchema.properties as Record<string, unknown>) ?? {}),
     _provenance: PROVENANCE_SCHEMA,
-    _batch_id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,100}$' },
+    _batch_id: BATCH_ID_SCHEMA,
     _request_id: REQUEST_ID_SCHEMA,
   };
   const requiredArr = Array.isArray(argsSchema.required) ? [...(argsSchema.required as string[])] : [];

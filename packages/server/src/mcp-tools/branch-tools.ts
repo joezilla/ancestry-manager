@@ -263,11 +263,19 @@ const BRANCH_TOOL_RUNS: Record<string, { run: (call: ToolCall) => unknown; branc
   },
 };
 
-export const BRANCH_TOOL_ENTRIES: ToolEntry[] = BRANCH_TOOL_DEFS.map((def) => {
-  const spec = BRANCH_TOOL_RUNS[def.name];
-  if (!spec) throw new Error(`branch tool ${def.name} has no run`);
-  return { def, run: spec.run, mainOnly: true, ...(spec.branch ? { branch: spec.branch } : {}) };
-});
+/** Joined by name and checked both ways at load, as `entriesOf` in tool-table.ts. */
+export const BRANCH_TOOL_ENTRIES: ToolEntry[] = branchToolEntries(BRANCH_TOOL_DEFS, BRANCH_TOOL_RUNS);
+
+export function branchToolEntries(defs: readonly ToolDef[], runs: Record<string, { run: (call: ToolCall) => unknown; branch?: BranchRule }>): ToolEntry[] {
+  const names = new Set(defs.map((d) => d.name));
+  const orphan = Object.keys(runs).find((n) => !names.has(n));
+  if (orphan !== undefined) throw new Error(`branch tool run ${orphan} has no definition`);
+  return defs.map((def) => {
+    const spec = runs[def.name];
+    if (!spec) throw new Error(`branch tool ${def.name} has no run`);
+    return { def, run: spec.run, mainOnly: true, ...(spec.branch ? { branch: spec.branch } : {}) };
+  });
+}
 
 /**
  * A main-only tool applied at once (snapshots, branches): provenance required,

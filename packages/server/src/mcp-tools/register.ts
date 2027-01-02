@@ -31,18 +31,61 @@ export { MAIN_ONLY_TOOLS };
 
 /**
  * Startup rules for the tool table: each name once, each tool in the permission
- * table (MCP_PERMISSIONS), and each tool that isn't a read in the branch-write
- * policy with an entry of the right kind (ref exactly when it runs on the call's ref).
+ * table (MCP_PERMISSIONS), each tool that isn't a read in the branch-write
+ * policy with an entry of the right kind (ref exactly when it runs on the call's
+ * ref), and each branch rule on a main-only tool that takes the arguments it names.
  */
 export function assertToolTable(entries: readonly ToolEntry[]): void {
   const seen = new Set<string>();
-  for (const { def, mainOnly } of entries) {
+  for (const { def, mainOnly, branch } of entries) {
     if (seen.has(def.name)) throw new Error(`MCP tool ${def.name} is in the tool table twice (server/src/mcp-tools/tool-table.ts)`);
     seen.add(def.name);
     const cap = capabilityForTool(def.name);
     if (cap === undefined) throw new Error(`MCP tool ${def.name} has no entry in MCP_PERMISSIONS (server/src/auth/permissions.ts)`);
     assertToolWritePolicyListed(def.name, cap, !mainOnly);
+    assertBranchRule(def, mainOnly, branch);
   }
+}
+
+/**
+ * A branch rule only makes sense on a main-only tool (a tool on the call's ref
+ * takes `branch` as its lease), and only for arguments the tool publishes:
+ * `fill` names one of its properties, `unless-name` compares with its `name`.
+ */
+function assertBranchRule(def: ToolDef, mainOnly: true | undefined, rule: ToolEntry['branch']): void {
+  if (!rule) return;
+  const where = `MCP tool ${def.name}: branch rule (server/src/mcp-tools/tool-table.ts)`;
+  if (!mainOnly) throw new Error(`${where} on a tool that runs on the call's branch; only main-only tools take one`);
+  const props = (def.inputSchema.properties ?? {}) as Record<string, unknown>;
+  if (rule.fill && !Object.hasOwn(props, rule.fill)) throw new Error(`${where} fills '${rule.fill}', which the tool doesn't take`);
+  if (rule.foreign?.refuse === 'unless-name' && !Object.hasOwn(props, 'name')) throw new Error(`${where} compares with 'name', which the tool doesn't take`);
+}
+
+/**
+ * The branch a call works on, after applying the tool's branch rule to its
+ * arguments (in place): the `branch` argument, else the X-Rootline-Branch
+ * header (streamable HTTP), else main (null). In order: fill `at` from that
+ * branch; refuse a foreign `branch` argument (BranchError 400 invalid_branch);
+ * fill `name` from that branch. A main-only tool never opens a branch (null).
+ */
+export function branchForCall(entry: Pick<ToolEntry, 'mainOnly' | 'branch'> | undefined, branchArg: unknown, header: unknown, toolArgs: Record<string, unknown>): string | null {
+  const named = () => parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
+  const rule = entry?.branch;
+  if (rule?.fill === 'at' && toolArgs.at === undefined) {
+    const at = named();
+    if (at !== null) toolArgs.at = at;
+  }
+  if (rule?.foreign) {
+    const given = parseBranchName(branchArg);
+    const allowedHere = rule.foreign.refuse === 'unless-name' && (given === toolArgs.name || (rule.fill === 'name' && toolArgs.name === undefined));
+    if (given !== null && given !== MAIN_BRANCH && !allowedHere) throw new BranchError(rule.foreign.detail, 400, 'invalid_branch');
+  }
+  if (rule?.fill === 'name' && toolArgs.name === undefined) {
+    const on = named();
+    if (on !== null) toolArgs.name = on;
+  }
+  // Main-only tools take refs explicitly; a branch never opens for them.
+  return entry?.mainOnly ? null : named();
 }
 
 /**
@@ -106,23 +149,7 @@ export function registerAllTools(
     let lease;
     try {
       const header = extra?.requestInfo?.headers?.['x-rootline-branch'];
-      const named = () => parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
-      const rule = entry?.branch;
-      if (rule?.fill === 'at' && toolArgs.at === undefined) {
-        const at = named();
-        if (at !== null) toolArgs.at = at;
-      }
-      if (rule?.foreign) {
-        const given = parseBranchName(branchArg);
-        const allowedHere = rule.foreign.refuse === 'unless-name' && (given === toolArgs.name || (rule.fill === 'name' && toolArgs.name === undefined));
-        if (given !== null && given !== MAIN_BRANCH && !allowedHere) throw new BranchError(rule.foreign.detail, 400, 'invalid_branch');
-      }
-      if (rule?.fill === 'name' && toolArgs.name === undefined) {
-        const on = named();
-        if (on !== null) toolArgs.name = on;
-      }
-      // Main-only tools take refs explicitly; a branch never opens for them.
-      const wanted = entry?.mainOnly ? null : named();
+      const wanted = branchForCall(entry, branchArg, header, toolArgs);
       lease = await acquireBranch(ctx.branches, wanted);
     } catch (err) {
       if (err instanceof BranchError) {

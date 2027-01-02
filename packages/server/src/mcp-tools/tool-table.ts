@@ -319,14 +319,17 @@ const STAGING_TOOL_RUNS: Record<string, (call: ToolCall) => unknown> = {
 };
 
 /** Research to-dos: written directly (not staged), with provenance; list_todos is a read. */
-function runTodo(call: ToolCall): unknown {
-  const { ctx, name, args, requestId } = call;
-  if (name === 'list_todos') return parsed(parseListTodosArgs(args, requestId), (p) => executeListTodos(ctx, p));
+const TODO_TOOL_RUNS: Record<string, (call: ToolCall) => unknown> = {
+  list_todos: ({ ctx, args, requestId }) => parsed(parseListTodosArgs(args, requestId), (p) => executeListTodos(ctx, p)),
+  add_todo: (call) => withAgentBy(call, (by) => parsed(parseCreateTodoArgs(call.args, call.requestId), (p) => executeCreateTodo(call.ctx, call.requestId, p, by))),
+  update_todo: (call) => withAgentBy(call, (by) => parsed(parseUpdateTodoArgs(call.args, call.requestId), (p) => executeUpdateTodo(call.ctx, call.requestId, p, by))),
+};
+
+/** The provenance envelope as the to-do's author, or its Problem. */
+function withAgentBy(call: ToolCall, run: (by: ReturnType<typeof envelopeToAgentProvenance>) => unknown): unknown {
   const envelope = envelopeOf(call);
   if (isProblemDetails(envelope)) return envelope;
-  const by = envelopeToAgentProvenance(envelope);
-  if (name === 'add_todo') return parsed(parseCreateTodoArgs(args, requestId), (p) => executeCreateTodo(ctx, requestId, p, by));
-  return parsed(parseUpdateTodoArgs(args, requestId), (p) => executeUpdateTodo(ctx, requestId, p, by));
+  return run(envelopeToAgentProvenance(envelope));
 }
 
 /** Batch lifecycle: they change the `batches` table, so provenance is required. */
@@ -361,8 +364,15 @@ const LIFECYCLE_TOOL_RUNS: Record<string, (call: ToolCall) => unknown> = {
   },
 };
 
-/** Entries for definitions answered by a map of runs (one per name, checked). */
-function entriesOf(defs: readonly ToolDef[], runs: Record<string, (call: ToolCall) => unknown>): ToolEntry[] {
+/**
+ * Entries for definitions answered by a map of runs, joined by name and checked
+ * both ways at load: a definition with no run, or a run with no definition
+ * (a misspelt or removed tool), stops the server from starting.
+ */
+export function entriesOf(defs: readonly ToolDef[], runs: Record<string, (call: ToolCall) => unknown>): ToolEntry[] {
+  const names = new Set(defs.map((d) => d.name));
+  const orphan = Object.keys(runs).find((n) => !names.has(n));
+  if (orphan !== undefined) throw new Error(`MCP tool run ${orphan} has no definition`);
   return defs.map((def) => {
     const run = runs[def.name];
     if (!run) throw new Error(`MCP tool ${def.name} has no run`);
@@ -407,13 +417,19 @@ const LEADING_ENTRIES: ToolEntry[] = entriesOf(READ_TOOL_DEFS, READ_TOOL_RUNS);
 const TRAILING_ENTRIES: ToolEntry[] = [
   ...entriesOf(STAGING_TOOL_DEFS, STAGING_TOOL_RUNS),
   // Bulk approve / reject, by batch_id or id list.
-  ...group(BULK_TOOL_DEFS, ({ ctx, registry, name, args, requestId }) => executeMcpBulk(name === 'bulk_approve_staged_writes' ? 'approve' : 'reject', ctx, registry, requestId, args)),
+  ...entriesOf(BULK_TOOL_DEFS, {
+    bulk_approve_staged_writes: ({ ctx, registry, args, requestId }) => executeMcpBulk('approve', ctx, registry, requestId, args),
+    bulk_reject_staged_writes: ({ ctx, registry, args, requestId }) => executeMcpBulk('reject', ctx, registry, requestId, args),
+  }),
   // Binary upload: stored at once, not staged (like POST /api/upload_attachment).
   { def: UPLOAD_TOOL_DEF, run: ({ ctx, requestId, args }) => executeUploadAttachmentTool(ctx, requestId, args) },
-  ...group(TODO_TOOL_DEFS, runTodo),
+  ...entriesOf(TODO_TOOL_DEFS, TODO_TOOL_RUNS),
   { def: QUALITY_TOOL_DEF, run: ({ ctx, requestId, args }) => executeQualityTool(ctx, requestId, args) },
   // Read-only blob audits (no delete over MCP).
-  ...group(BLOB_TOOL_DEFS, ({ ctx, requestId, name, args }) => executeBlobTool(ctx, requestId, name, args)),
+  ...entriesOf(BLOB_TOOL_DEFS, {
+    audit_blobs: ({ ctx, requestId, name, args }) => executeBlobTool(ctx, requestId, name, args),
+    find_unreferenced_attachments: ({ ctx, requestId, name, args }) => executeBlobTool(ctx, requestId, name, args),
+  }),
   // Albums, photos and collections: the reads (their writes are registry operations).
   ...group(PHOTO_READ_TOOL_DEFS, ({ ctx, name, requestId, args }) => executePhotoReadTool(ctx, name, requestId, args)),
   ...group(COLLECTION_READ_TOOL_DEFS, ({ ctx, name, requestId, args }) => executeCollectionReadTool(ctx, name, requestId, args)),

@@ -1,6 +1,6 @@
 # Story 35.12: MCP tool table
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story, authorised by the owner; conservative choices recorded instead of stopping to ask). Built in the lane worktree ~/src/am-lane-a (branch lane/a = dev at be5e110, includes 35.9, 35.10, 35.19) while lanes B (35.13, web) and C (35.11 review fixes, core git) run in parallel. Source: epics.md Story 35.12; architecture-review-2027-01-01.md C-2 (and C-1, C-4, C-7 context); deferred-work.md (tool-count pin hygiene); stories 35.2–35.6, 35.10. Surveyed at be5e110. -->
 
@@ -42,6 +42,23 @@ so that adding or changing a tool is one entry in one place, no tool can skip th
 - [x] T6 Tests (AC4): exactly-once table check; keep every existing test green unchanged (the integration title drops its literal count, assertions unchanged).
 - [x] T7 Verify (AC6); compare the snapshot with `/tmp/tools-list-before-35-12.json`.
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 11, Edge Case Hunter 7, Acceptance Auditor 4; 22 raw findings, deduplicated to 17): 6 patches applied, 5 deferred, 6 dismissed. Would-be decisions resolved by the binding priorities (same answers, status codes, check order and log levels for every MCP client): the pre-existing gaps (lease/policy catches without the mapper, un-normalised `name` comparison, `undo_merge` ignoring `branch`, double HTTP log lines, attachment 4xx at error level) are deferred rather than changed here, because each fix changes an answer or a log line; the auditor's "definitions and runs in two structures" is met by a both-ways load check instead of moving every definition next to its run (the definitions stay verbatim, so `tools/list` stays byte-identical).
+
+- [x] [Review][Patch] Catch-all runs by name: `runTodo` answered every unknown name as `update_todo`, the bulk run every name but approve as a bulk **reject** [packages/server/src/mcp-tools/tool-table.ts] — to-dos, bulk and blob audits are now name-keyed maps through `entriesOf` (one run per tool, a definition without a run fails at load); test checks each has its own run.
+- [x] [Review][Patch] A run with no definition (misspelt or removed tool) went unnoticed [tool-table.ts `entriesOf`, branch-tools.ts `branchToolEntries`] — both joins are checked both ways at load; tests for "no run" and "run with no definition" on each.
+- [x] [Review][Patch] Nothing checked a branch rule at startup (a rule on a ref-scoped tool, `fill` of an argument the tool lacks, `unless-name` without `name`) [packages/server/src/mcp-tools/register.ts `assertToolTable`] — `assertBranchRule` refuses all three; test per case.
+- [x] [Review][Patch] The table test did not exercise the branch rules it replaced (the `unless-name` allowed path, `update_branch_from_main` with a differing `name`, `open_branch` with `main`, header fills, no lease for main-only tools) [register.ts, tool-table.test.ts] — the rule logic moved verbatim into an exported `branchForCall(entry, branchArg, header, args)` (same order: fill `at`, foreign check, fill `name`, lease name), driven by a table test over every rule entry: branch absent, `main`, equal to `name`, other, header only, malformed.
+- [x] [Review][Patch] Mapper tests missed `BlobIntegrityError`, `AttachmentContentError`, the HTTP Retry-After headers and HTTP log fields [tool-table.test.ts] — added: integrity 500 + error log, attachment 413/404 + log, and `sendBusyIfBusy` with a fake reply (busy 503 + Retry-After + warn `{label, waited_ms}` only + marked logged; blob_unavailable 503 + Retry-After; integrity 500 without Retry-After; request id reused 409; other errors left to the caller).
+- [x] [Review][Patch] T2 was checked but `BATCH_ID_SCHEMA` did not exist; the new test carried story tags (C-4) [packages/server/src/mcp-tools/schemas.ts, tool-table.test.ts] — `BATCH_ID_SCHEMA` added and used by `buildWriteInputSchema` (same JSON, snapshot unchanged; test pins it on a registry tool); "Story 35.12" removed from the test's comment and suite name.
+- [x] [Review][Defer] Lease (`acquireBranch`) and policy (`decideRefWrite`) catches answer a generic 500 for a thrown busy/blob/request-id error instead of using the shared mapper [register.ts] — deferred, pre-existing (identical before); changing it changes answers.
+- [x] [Review][Defer] `branch` compared with the raw `name` (`refs/heads/…`, spaces refused as foreign); `name: null` blocks the fill [register.ts `branchForCall`] — deferred, pre-existing.
+- [x] [Review][Defer] `undo_merge` (and the ref-taking reads) silently ignore a `branch` argument; the foreign check ignores the X-Rootline-Branch header [branch-tools.ts] — deferred, pre-existing; a refusal changes answers.
+- [x] [Review][Defer] Mapped 5xx other than busy are logged twice over HTTP (mapper + `server_error_response`) [problem-mapper.ts] — deferred, pre-existing (old `sendBusyIfBusy` marked only busy).
+- [x] [Review][Defer] `AttachmentContentError` 4xx (`too_large`, `not_found`) logged at error level [problem-mapper.ts] — deferred, pre-existing on both transports.
+- Dismissed (6): import cycle at load (no module imported by tool-table/branch-tools imports register.ts or tool-table.ts; only comments name them); snapshot file missing (committed in 249eb20, and CI=1 run compares it); MCP busy now `markLogged` (a symbol key, never serialised; MCP logs through `logServerError` only for returned Problems); HTTP check order (the six classes are disjoint `instanceof` checks; `isRepoBusyError` is `instanceof RepoBusyError`); stricter startup (a duplicate name or a tool without a capability was already invalid: published twice, or refused by the gate); registry captured at registration (the registry is built once before `registerAllTools`; `tools/list` was built once before too).
+
 ## Dev Notes
 
 - **Keep every answer.** Move code, don't rewrite it: each `run` is the former `case`/`if` body. Watch the subtle ones: `list_branches` boolean check; `start_batch` `DuplicateBatchError` → inline 409 body (not `problem()`; keep the exact shape incl. `instance`); `get_attachment_translation` not-found text; registry writes validate `_batch_id` with `validateBatchId` and strip MCP extensions before `stageOperation`; `withToolLedger` uses main's ledger; `merge_branch` / `update_branch_from_main` / `undo_merge` use `withProvenance` (core keeps their ledger).
@@ -81,20 +98,23 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - **Verification (worktree, Node 24):** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing no-console warnings); Vitest `--maxWorkers=2` with CI=1: 483 files passed, 2 skipped; 4,609 tests passed, 39 skipped; Playwright `E2E_PORT=3996`: 192 passed, 4 skipped (3.8 min), no flakes this run.
 - Correction to Evidence: the branch/snapshot group has 12 tools, not 14.
+- **Code review (2027-01-01):** 6 patches applied (see Review Findings): explicit runs for to-dos, bulk and blob audits; both-ways def/run checks at load; startup checks for branch rules; `branchForCall` extracted verbatim and covered by a rule-by-rule table test; mapper and HTTP `sendBusyIfBusy` tests (Retry-After, log fields); `BATCH_ID_SCHEMA`, story tags out of the test. `tools/list` snapshot unchanged (CI=1). Verification: `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); Vitest CI=1 `--maxWorkers=2`: 4,624 passed, 39 skipped, 1 failed = the known blob-maintenance "delete waits for an upload holding the gate" timing flake, 18/18 green alone; tool-table.test.ts 94 tests; Playwright `E2E_PORT=3996`: 192 passed, 4 skipped (3.9 min).
 
 ### Change Log
 
 - 2027-01-01: Story 35.12 implemented: MCP tool table, shared problem mapper, tools/list snapshot and exactly-once checks. Status → review.
+- 2027-01-01: Code review: 6 patches applied, 5 deferred, 6 dismissed. Status → done.
 
 ### File List
 
-- packages/server/src/mcp-tools/register.ts (modified: handlers over the table, `assertToolTable`)
-- packages/server/src/mcp-tools/tool-table.ts (new)
-- packages/server/src/mcp-tools/branch-tools.ts (new)
+- packages/server/src/mcp-tools/register.ts (modified: handlers over the table, `assertToolTable`; review: `branchForCall`, branch-rule startup checks)
+- packages/server/src/mcp-tools/tool-table.ts (new; review: explicit to-do/bulk/blob runs, `entriesOf` checked both ways)
+- packages/server/src/mcp-tools/branch-tools.ts (new; review: `branchToolEntries` checked both ways)
 - packages/server/src/mcp-tools/tool-entry.ts (new)
-- packages/server/src/mcp-tools/schemas.ts (new)
+- packages/server/src/mcp-tools/schemas.ts (new; review: `BATCH_ID_SCHEMA`)
 - packages/server/src/problem-mapper.ts (new)
 - packages/server/src/plugins/error-handler.ts (modified: `sendBusyIfBusy` uses the mapper)
-- packages/server/src/mcp-tools/tool-table.test.ts (new)
+- packages/server/src/mcp-tools/tool-table.test.ts (new; review: branch-rule, load-check, mapper and HTTP tests)
 - packages/server/src/mcp-tools/__snapshots__/tools-list.json (new)
 - packages/server/src/server.integration.test.ts (modified: test title only)
+- _bmad-output/implementation-artifacts/deferred-work.md (review: 5 deferred items)
