@@ -5,6 +5,7 @@ import { isSnapshotName } from '../api/snapshots';
 import { useLiveUpdates } from '../live/LiveUpdatesProvider';
 import { useSession } from '../auth/session-store';
 import { workspaceUserOf } from '../auth/use-can';
+import { existingQueryClient, queryClient as mainQueryClient } from '../api/query-client';
 import { useBranches } from '../shell/BranchSwitcher';
 import { MAIN_BRANCH, useViewedBranch } from './branch-store';
 import { changePlaceOf, type ChangePlace } from './branch-words';
@@ -53,13 +54,18 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!active || !live) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const key = branchStatusKey(branch);
+    // A read still running is never cancelled (on a big branch a storm of
+    // events would cancel every one): wait for it, then read once more.
+    const refresh = () => {
+      timer = null;
+      if (qc.getQueryState(key)?.fetchStatus === 'fetching') timer = setTimeout(refresh, REFRESH_MS);
+      else void qc.invalidateQueries({ queryKey: key }, { cancelRefetch: false });
+    };
     // Only the viewed branch's events reach subscribers (LiveUpdatesProvider).
     const stop = live.subscribe((event) => {
       if (event.type !== 'changed' || timer !== null) return;
-      timer = setTimeout(() => {
-        timer = null;
-        void qc.invalidateQueries({ queryKey: branchStatusKey(branch) });
-      }, REFRESH_MS);
+      timer = setTimeout(refresh, REFRESH_MS);
     });
     return () => {
       stop();
@@ -76,6 +82,16 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
     [active, data, place],
   );
   return <BranchStatusContext.Provider value={value}>{children}</BranchStatusContext.Provider>;
+}
+
+/**
+ * A branch's changes against main moved without an event on the branch (a
+ * merge into main that keeps it, a discard): refresh its status map and
+ * change lists in its own cache and in main's (History lists them there).
+ */
+export async function invalidateBranchChanges(branch: string): Promise<void> {
+  const clients = new Set([existingQueryClient(branch), mainQueryClient]);
+  await Promise.all([...clients].map((c) => c?.invalidateQueries({ queryKey: ['branch-changes', branch] }).catch(() => undefined)));
 }
 
 /** The viewed branch's status map (empty on main, on a snapshot, and without a provider). */

@@ -1,6 +1,6 @@
 # Story 36.1: Branch status map, banner count, `ChangeMark` and the preference
 
-Status: review
+Status: done
 
 ## Story
 
@@ -170,6 +170,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - All ACs built. Not built (36.2/36.3): markers on rows/tree/photo wall/record pages/search, Changed views, deleted record page.
 - ChangeMark is not yet placed on any screen (36.2 does that); it is covered by unit tests (rendering, words by branch kind, preference off, provider map) and a contrast test (6 pairs × light/dark × over `--surface`/`--bg`).
 - Verification: build, typecheck (exit 0), lint 0 errors (4 pre-existing warnings in scripts), full vitest and full Playwright (see the caller's report for numbers); screenshots at 1280 and 360, light and dark, checked (banner, History filter, avatar menu, drawer).
+- After the code review: `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `CI=1 npx vitest --run --maxWorkers=3`: 514 files passed, 3 skipped; 4879 tests passed, 1 expected fail, 43 skipped; Playwright (`E2E_PORT=3994`, all projects): 357 passed, 3 skipped, 0 failed (4.7 min). Screenshots checked: tree strip at 360 light/dark and 1280, People banner at 360, drawer switches at 360 dark.
 
 ### File List
 
@@ -186,7 +187,39 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/web/src/features/settings/BranchBanner.tsx`, `packages/web/src/features/history/HistoryPage.tsx`
 - `packages/web/src/shell/OtletShell.tsx`, `packages/web/src/shell/NavDrawer.tsx`, `packages/web/src/shell/shell-app.css`
 - `packages/web/e2e/branch-markers.spec.ts` (new)
+- Review: `packages/web/src/features/review-queue/BranchReviewView.tsx`, `packages/web/src/features/history/history-fixes.test.tsx`, `_bmad-output/implementation-artifacts/deferred-work.md`
 
 ### Change Log
 
 - 2027-01-02: Story 36.1 built (status map + `kinds`, preferences API and storage, dark mode moved to the server, banner count, History kind filter, ChangeMark, switches in avatar menu and drawer).
+- 2027-01-02: Code review (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 15 patches applied, 8 deferred, 4 dismissed (see Review Findings).
+
+### Review Findings
+
+Code review 2027-01-02 of commit 7c3e46e (Blind Hunter, Edge Case Hunter, Acceptance Auditor; 46 raw findings, 27 after dedupe). The owner pre-approved applying all patches. 15 patch, 8 defer, 4 dismiss.
+
+- [x] [Review][Patch] Colour-mode migration sent the previous user's choice as the next user's (blind 1, edge 3, audit 5) [preferences-store.ts] — `otlet.preferencesFromServer` marks the browser once any load succeeds; only a colour choice from before that is sent, once per browser. A person with no stored value gets the default. Sign-out clears the adopted values (both caches, in-memory defaults).
+- [x] [Review][Patch] One global save counter across keys skipped needed rollbacks; a toast showed even when a later save won (blind 2, edge 2, audit 7b) [preferences-store.ts] — one save lane per setting: a single PATCH in flight, the latest choice queued behind it (sent in order), a failure rolls back to the last value the server holds unless a newer choice is queued; the toast only with a rollback.
+- [x] [Review][Patch] The first load's answer overwrote a change made while the GET was in flight (blind 3, edge 1, audit 7a) [preferences-store.ts] — settings changed since the read was sent keep their value; a change made before the session is known is saved once it names a person.
+- [x] [Review][Patch] Saves went out with nobody signed in (login, password to change, unreachable) and rolled back with a toast; a save in flight on a user change could roll back or toast for the next person (blind 4, edge 4) [preferences-store.ts] — no owner: the change stays in this browser, nothing sent, no toast; a user change aborts running requests and ignores their answers.
+- [x] [Review][Patch] Sign-out kept the last person's marker and theme values (blind 5) [preferences-store.ts] — `reset()` clears them (folded into the migration fix).
+- [x] [Review][Patch] Weak snapshot `kinds` test (`slug=x`) (blind 6, audit 11) [routes/diff.test.ts] — a real snapshot tag answers 200, the same request with `kinds` is 400 naming `kinds`.
+- [x] [Review][Patch] `PATCH /api/me/preferences` needs only `read` (blind 7, edge 11, audit 1) [permissions.ts] — accepted deviation kept; a comment says why (own preference row only, `self` shuts out tokens and local mode, share links refused, CSRF for sessions).
+- [x] [Review][Patch] Drawer switch nested an MUI `Switch` input inside `<button role="switch">` (blind 10, edge 15, audit 3) [NavDrawer.tsx, shell-app.css] — the button is the only control; the track is a visual `span` (tokens only), checked by screenshot at 360 dark.
+- [x] [Review][Patch] A live-event storm cancelled the status read in flight on every throttle tick (edge 5) [branch-status.tsx] — `cancelRefetch: false`, and while a read runs the refresh waits and reads once more after it (trailing).
+- [x] [Review][Patch] Status map stale after a merge that keeps the branch (edge 6) [branch-status.tsx, HistoryPage.tsx, BranchReviewView.tsx] — `invalidateBranchChanges(branch)` refreshes the branch's changes in its own cache and main's after a merge from History or the Review queue, and after a discard.
+- [x] [Review][Patch] An invalid or inapplicable `?kind=` stayed in the URL (edge 12) [HistoryPage.tsx] — removed with replace (unknown value, main's page, snapshot / abandoned / all views), ui-rules §2.4.
+- [x] [Review][Patch] The compact (tree) banner grew by a 40 px count row on phones (edge 16, audit 6) [BranchBanner.tsx] — compact shows one "n changed" link (40 px, accessible name with the full breakdown) among the banner's actions, nothing when zero; on phones the strip's Compare button reads "Compare" (accessible name unchanged) so the row fits at 360 with no sideways scroll. Screenshots at 360 light/dark and 1280 checked: the strip keeps its height.
+- [x] [Review][Patch] Task claimed a "share refused" test that did not exist (audit 2) [auth.integration.test.ts] — a share principal is refused on GET and PATCH (share links are not issued over HTTP yet, so at the permission layer).
+- [x] [Review][Patch] No test that Update from main refreshes the status map (audit 4) [branch-status.test.tsx] — `refreshQueryClient` and `invalidateBranchChanges` on the viewed branch's real client re-read the map.
+- [x] [Review][Patch] Verification numbers not recorded in the story (audit 8) — recorded in Completion Notes.
+- [x] [Review][Defer] Local-mode `preferences.json` read-modify-write has no cross-process lock (blind 8) — deferred: single-process writes are synchronous; two servers on one state folder is not a supported setup.
+- [x] [Review][Defer] auth.db schema v4 stops an older image from starting on the same volume (blind 9) — deferred: operational; belongs in the release notes of the version that ships 36.1.
+- [x] [Review][Defer] Status map sent in full on every first page and every refresh; no cap or ETag (blind 11, edge 9) — deferred: payload caps / conditional requests are a larger API change; the banner's per-render count is now memoised.
+- [x] [Review][Defer] A failed status read hides the count and markers silently with no retry (edge 8) — deferred: needs an error wording/design decision; live events and Update from main still refresh it.
+- [x] [Review][Defer] Local mode captures the preferences file path on first use (edge 10) — deferred: same lifetime as the other per-process state; only matters if the data repo changes at run time without a restart.
+- [x] [Review][Defer] Icon-only `ChangeMark` tooltip unreachable by keyboard and barely by touch (edge 14) — deferred to 36.2, where icon-only marks are first placed on screens.
+- [x] [Review][Defer] Preferences changed on another device appear only after the next load (edge 17) — deferred: cross-device live sync needs a live event or refetch policy.
+- [x] [Review][Defer] An empty `kinds` list means "everything" (edge 18) — deferred: the same as `types` today; changing both is an API decision.
+- Dismissed (4): banner total leaves out moved records (edge 7; AC 1 leaves moves out by design: file-layout moves, not record changes); kind chips use replace (edge 13; AC 4 and ui-rules §2.3 refinement, pinned by e2e); padding reading (audit 9; matches the approved mockup); scope additions for 36.2/36.3 (audit 10; documented).
+

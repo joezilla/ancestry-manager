@@ -16,5 +16,5 @@ export type PreferencesPatch = { [K in keyof ServerPreferences]?: ServerPreferen
 
 export const getPreferences = (opts?: { signal?: AbortSignal }): Promise<ApiResult<{ preferences: ServerPreferences }>> => apiGet('/api/me/preferences', opts);
 
-export const patchPreferences = (patch: PreferencesPatch): Promise<ApiResult<{ preferences: ServerPreferences }>> =>
-  apiPatch<PreferencesPatch, { preferences: ServerPreferences }>('/api/me/preferences', patch);
+export const patchPreferences = (patch: PreferencesPatch, opts?: { signal?: AbortSignal }): Promise<ApiResult<{ preferences: ServerPreferences }>> =>
+  apiPatch<PreferencesPatch, { preferences: ServerPreferences }>('/api/me/preferences', patch, opts);

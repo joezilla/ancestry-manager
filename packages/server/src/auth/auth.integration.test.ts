@@ -5,13 +5,14 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo, issueToken } from '@otlet/core';
+import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo, issueToken, type Principal } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
 import { createAuthRuntime, SESSION_COOKIE, type AuthRuntime } from './plugin.js';
 import { startAuth } from './startup.js';
 import { resolveAuthMode, type AuthMode } from './mode.js';
+import { allowed, capabilityFor } from './permissions.js';
 
 /**
  * Story 27.2 — auth mode end to end through buildApp + inject: setup, login,
@@ -588,6 +589,15 @@ describe('display preferences (GET/PATCH /api/me/preferences)', () => {
     expect((await patch({ authorization: `Bearer ${token}` }, { color_mode: 'system' })).json()).toEqual({ preferences: { show_branch_markers: false, color_mode: 'system' } });
     // Signed out: 401.
     expect((await get({ origin: ORIGIN })).statusCode).toBe(401);
+  });
+
+  it('a share link reaches neither route (share links hold only share_read)', () => {
+    const share = { kind: 'share', shareId: 'SH-1', scope: { kind: 'tree' } } as unknown as Principal;
+    for (const method of ['GET', 'PATCH']) {
+      const cap = capabilityFor(method, '/api/me/preferences');
+      expect(cap, method).toBe('read');
+      expect(allowed(share, cap!), method).toBe(false);
+    }
   });
 });
 

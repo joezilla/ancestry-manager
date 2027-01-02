@@ -1,5 +1,5 @@
 import { Alert, Box, Button } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
@@ -97,7 +97,8 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const recordId = !gone && !branchGone ? comparableIdOfPath(location.pathname) : null;
   const nameCopy = <IdCopy id={branch} />;
   // What the branch did, counted from its status map (not on a snapshot, nor a branch that is gone).
-  const counts = !onSnapshot && !branchGone && !myWorkspaceGone ? <ChangeCounts branch={branch} /> : null;
+  // The tree's thin strip keeps its height: one short link among the actions, not a second line.
+  const counts = !onSnapshot && !branchGone && !myWorkspaceGone ? <ChangeCounts branch={branch} compact={compact} /> : null;
   return (
     <>
       <Alert
@@ -114,9 +115,14 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
         data-testid="branch-banner"
         action={
           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'nowrap' }}>
+            {compact && counts}
             {recordId && (
-              <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => setComparing(recordId)} data-testid="banner-compare">
-                Compare with main
+              <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => setComparing(recordId)} aria-label="Compare with main" data-testid="banner-compare">
+                {/* The tree's strip on a phone: the short word, so the count fits on the same row. */}
+                Compare
+                <Box component="span" sx={compact ? { display: { xs: 'none', sm: 'inline' } } : undefined}>
+                  &nbsp;with main
+                </Box>
               </Button>
             )}
             <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }} onClick={() => goTo(MAIN_BRANCH)}>
@@ -164,7 +170,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
             Viewing branch <b>{branchTitle}</b>. Changes here stay on this branch. {nameCopy}
           </>
         )}
-        {counts}
+        {!compact && counts}
       </Alert>
       {comparing &&
         (onSnapshot ? (
@@ -186,15 +192,36 @@ const COUNT_ORDER: readonly { kind: ChangeStatus; word: string }[] = [
  * The banner's second line: "12 records changed here: 3 new, 8 changed,
  * 1 deleted." from the status map (moved records left out). Each count opens
  * History's page for the branch, filtered to that kind (push). Shown while the
- * markers preference is off too. Nothing until the map is in.
+ * markers preference is off too. Nothing until the map is in. `compact` (the
+ * tree's strip): one "12 changed" link to the branch's History page, among the
+ * banner's actions, and nothing while the branch has no changes.
  */
-function ChangeCounts({ branch }: { branch: string }) {
+function ChangeCounts({ branch, compact = false }: { branch: string; compact?: boolean }) {
   const { active, loaded, status } = useBranchStatus();
+  const n = useMemo(() => {
+    const out: Record<ChangeStatus, number> = { added: 0, modified: 0, deleted: 0 };
+    for (const k of Object.values(status)) out[k]++;
+    return out;
+  }, [status]);
   if (!active || !loaded) return null;
-  const n: Record<ChangeStatus, number> = { added: 0, modified: 0, deleted: 0 };
-  for (const k of Object.values(status)) n[k]++;
   const total = n.added + n.modified + n.deleted;
   const parts = COUNT_ORDER.filter((c) => n[c.kind] > 0);
+  const words = parts.map((c) => `${n[c.kind]} ${c.word}`).join(', ');
+  if (compact) {
+    return total === 0 ? null : (
+      <Button
+        component={Link}
+        to={`/history?branch_name=${encodeURIComponent(branch)}`}
+        color="inherit"
+        size="small"
+        sx={{ whiteSpace: 'nowrap', minHeight: 40, textDecoration: 'underline', textUnderlineOffset: 2 }}
+        aria-label={`${total} ${total === 1 ? 'record' : 'records'} changed here: ${words}. Open in History`}
+        data-testid="branch-change-counts"
+      >
+        {total} changed
+      </Button>
+    );
+  }
   return (
     <Box component="span" sx={{ display: 'block', mt: 0.25 }} data-testid="branch-change-counts">
       {total === 0 ? (

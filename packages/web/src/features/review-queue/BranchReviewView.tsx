@@ -7,6 +7,7 @@ import { queryClient as mainQueryClient } from '../../api/query-client';
 import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { isHypothesis, isMe, reviewItemTitle, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, whoseLine } from '../../branch/branch-words';
+import { invalidateBranchChanges } from '../../branch/branch-status';
 import { ConfirmDialog, Icon, IdCopy, isListKeyInert, ProblemDetailsDisplay, unknownLabel, useListKeyboard, useNavigationGuard } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
 import { useNavigate } from '../../ui/useAppNavigate';
@@ -274,6 +275,8 @@ export function BranchReviewView() {
       qc.invalidateQueries({ queryKey: ['review-queue'] }),
       // Not this page's plan: the branch may be gone, and the page is left right away.
       mainQueryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'branch-review-plan' }),
+      // A branch kept after the merge: its status map (banner count, markers) is out of date.
+      invalidateBranchChanges(name),
     ]);
     setMergeOpen(false);
     setMerged(hypo ? `Promoted “${branch?.title || UNTITLED_HYPOTHESIS}” into main: ${a} approved, ${r} rejected.` : `Merged “${title}” into main: ${a} approved, ${r} rejected.`);

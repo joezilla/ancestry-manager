@@ -61,6 +61,21 @@ test('the banner counts what the branch did; a count opens History filtered to t
   await expect(counts).toBeVisible();
 });
 
+test('the tree’s thin strip: one “3 changed” link beside Back to main, no extra line', { tag: '@narrow' }, async ({ page }) => {
+  await open(page, `/tree?branch=${enc}`);
+  const strip = page.locator('.sh-tree-screen').getByTestId('branch-banner');
+  const link = strip.getByTestId('branch-change-counts');
+  await expect(link).toHaveText('3 changed');
+  const back = strip.getByRole('button', { name: 'Back to main' });
+  const [l, b] = [await link.boundingBox(), await back.boundingBox()];
+  expect(l!.height).toBeGreaterThanOrEqual(40);
+  // Same row as the banner's action.
+  expect(Math.abs(l!.y + l!.height / 2 - (b!.y + b!.height / 2))).toBeLessThanOrEqual(2);
+  await expectNoSidewaysScroll(page, 'tree strip with the count');
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/history\\?branch_name=${enc}&branch=${enc}$`));
+});
+
 test('History: the kind filter replaces (Back skips it) and All lists every change', async ({ page }) => {
   await open(page, `/people?branch=${enc}`);
   await page.getByTestId('branch-count-added').click();

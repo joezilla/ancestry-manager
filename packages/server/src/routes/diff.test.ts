@@ -109,8 +109,12 @@ describe('diff routes and tools', () => {
     const mcp = await h.call('get_branch_changes', { name: 'try/bremen', kinds: ['added'] });
     expect(mcp.body).toEqual(added.body);
     expect((await h.call('get_branch_changes', { name: 'try/bremen', kinds: ['nope'] })).ok).toBe(false);
-    // Snapshot changes take no kinds.
-    expect((await get('/api/snapshots/changes?slug=x&kinds=added')).status).toBe(400);
+    // Snapshot changes take no kinds: a real snapshot answers, and the same request with kinds is refused for kinds.
+    await git(root, ['tag', 'snap/vorher', 'main']);
+    expect((await get('/api/snapshots/changes?slug=vorher')).status).toBe(200);
+    const snapKinds = await get('/api/snapshots/changes?slug=vorher&kinds=added');
+    expect(snapKinds.status).toBe(400);
+    expect(String(snapKinds.body.detail)).toMatch(/unexpected property 'kinds'/);
     // An abandoned hypothesis' kept tip (HTTP only).
     await git(root, ['tag', 'discarded/try/bremen/20270101T000000Z', 'try/bremen']);
     const gone = await get(`/api/branches/changes?name=${encodeURIComponent('discarded/try/bremen/20270101T000000Z')}&limit=1`);

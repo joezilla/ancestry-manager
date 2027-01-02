@@ -64,6 +64,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/get_entity': 'read',
   // A person's own display preferences (routes/preferences.ts): `read`, so a session,
   // the person's own tokens and local mode reach them; they change nothing in the archive.
+  // PATCH is a write needing only `read` on purpose: it touches only the caller's own
+  // preference row (theme, markers), never archive data; `self` would shut out tokens and
+  // local mode. Share links hold only `share_read` and are refused; sessions still need CSRF.
   'GET /api/me/preferences': 'read',
   'PATCH /api/me/preferences': 'read',
   'GET /api/person_documents/:id': 'read',

@@ -1,4 +1,4 @@
-import { Drawer, Switch } from '@mui/material';
+import { Drawer } from '@mui/material';
 import { useLocation } from 'react-router';
 import { Link } from '../ui/Link';
 import logoUrl from '@otlet-design/assets/logo-mark.svg';
@@ -138,7 +138,8 @@ function DrawerSwitch({ icon, label, checked, onToggle, testId }: { icon: string
     <button type="button" role="switch" aria-checked={checked} className="sh-drawer-item sh-drawer-switch" onClick={onToggle} data-testid={testId}>
       <Icon name={icon} />
       <span style={{ flex: 1, textAlign: 'left' }}>{label}</span>
-      <Switch size="small" checked={checked} tabIndex={-1} slotProps={{ input: { 'aria-hidden': true } }} />
+      {/* Only the look of a switch: the button is the control (no input nested in it). */}
+      <span className="sh-switch" aria-hidden="true" />
     </button>
   );
 }

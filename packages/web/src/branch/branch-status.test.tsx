@@ -11,7 +11,8 @@ import { mockFetch, reply } from '../test-utils/fetch';
 import { renderWithProviders } from '../test-utils/render';
 import { usePreferences } from '../preferences/preferences-store';
 import { ChangeMark } from '../ui/ChangeMark';
-import { BranchStatusProvider, useBranchStatus } from './branch-status';
+import { getQueryClient, refreshQueryClient } from '../api/query-client';
+import { BranchStatusProvider, invalidateBranchChanges, useBranchStatus } from './branch-status';
 import { MAIN_BRANCH, useBranchStore } from './branch-store';
 
 const P1 = 'P-01AAAAAAAAAAAAAAAAAAAAAA01';
@@ -51,7 +52,7 @@ const connect = (o: StagedWritesStreamOptions) => {
   return { close: () => undefined };
 };
 
-function show(ui: React.ReactNode, route: string) {
+function show(ui: React.ReactNode, route: string, client?: ReturnType<typeof getQueryClient>) {
   return renderWithProviders(
     <LiveUpdatesProvider connect={connect} coalesceMs={10}>
       <BranchStatusProvider>
@@ -59,9 +60,11 @@ function show(ui: React.ReactNode, route: string) {
         <Where />
       </BranchStatusProvider>
     </LiveUpdatesProvider>,
-    { route },
+    { route, ...(client ? { client } : {}) },
   );
 }
+const changed = () =>
+  emit!({ type: 'changed', at: '2027-01-01T00:00:00Z', request_id: '01KS0000000000000000000001', operation: 'x', actor: { kind: 'agent', label: 'a' }, entities: [], staged: [], branch: BRANCH });
 
 beforeEach(() => {
   useSession.setState({ mode: 'local', user: null });
@@ -109,9 +112,65 @@ describe('BranchStatusProvider', () => {
     show(<Count />, `/people?branch=${BRANCH}`);
     await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('1 on this hypothesis'));
     status = { [P1]: 'added', [P2]: 'deleted' };
-    act(() => emit!({ type: 'changed', at: '2027-01-01T00:00:00Z', request_id: '01KS0000000000000000000001', operation: 'x', actor: { kind: 'agent', label: 'a' }, entities: [], staged: [], branch: BRANCH }));
+    act(() => changed());
     await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('2 on this hypothesis'), { timeout: 3000 });
     expect(api.calls.filter((c) => c.route === 'GET /api/branches/changes').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('BranchStatusProvider refreshes', () => {
+  it('a storm of live events never cancels the read in flight; one more read follows it', async () => {
+    useBranchStore.setState({ viewed: BRANCH });
+    let slow: ((r: ReturnType<typeof reply>) => void) | null = null;
+    let n = 0;
+    const api = mockFetch({
+      'GET /api/branches/changes': () => {
+        n++;
+        if (n === 2) return new Promise((r) => (slow = r));
+        return reply(changes(n === 1 ? { [P1]: 'added' } : { [P1]: 'added', [P2]: 'added', [P3]: 'added' }));
+      },
+      'GET /api/branches': () => reply(branches()),
+    });
+    show(<Count />, `/people?branch=${BRANCH}`);
+    await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('1 on this hypothesis'));
+    act(() => changed());
+    await waitFor(() => expect(n).toBe(2), { timeout: 2000 });
+    const reads = () => api.fetch.mock.calls.filter(([u]) => String(u).includes('/api/branches/changes'));
+    const signal = (reads()[1]![1] as RequestInit).signal!;
+    // Events keep coming for well over the refresh interval while the read runs.
+    for (let i = 0; i < 8; i++) {
+      act(() => changed());
+      await act(() => new Promise((r) => setTimeout(r, 200)));
+    }
+    expect(signal.aborted).toBe(false);
+    expect(n).toBe(2);
+    act(() => slow!(reply(changes({ [P1]: 'added', [P2]: 'added' }))));
+    await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('2 on this hypothesis'));
+    // The events during the read are not lost: one more read, with the latest state.
+    await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('3 on this hypothesis'), { timeout: 3000 });
+    expect(n).toBe(3);
+  });
+
+  it('Update from main (the viewed branch’s cache refreshed) and a merge that keeps the branch read the map again', async () => {
+    useBranchStore.setState({ viewed: BRANCH });
+    let status: Record<string, 'added' | 'modified' | 'deleted'> = { [P1]: 'added', [P2]: 'modified' };
+    mockFetch({
+      'GET /api/branches/changes': () => reply(changes(status)),
+      'GET /api/branches': () => reply(branches()),
+    });
+    const client = getQueryClient(BRANCH);
+    try {
+      show(<Count />, `/people?branch=${BRANCH}`, client);
+      await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('2 on this hypothesis'));
+      status = { [P1]: 'added' };
+      act(() => refreshQueryClient(BRANCH));
+      await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('1 on this hypothesis'));
+      status = {};
+      await act(() => invalidateBranchChanges(BRANCH));
+      await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('0 on this hypothesis'));
+    } finally {
+      client.clear();
+    }
   });
 });
 
@@ -146,6 +205,29 @@ describe('the banner count line', () => {
     status = { [P1]: 'modified' };
     show(<BranchBanner />, `/people?branch=${BRANCH}`);
     await waitFor(() => expect(screen.getByTestId('branch-change-counts')).toHaveTextContent('1 record changed here: 1 changed.'));
+  });
+
+  it('the tree’s compact strip: one “n changed” link among the actions (no second line), nothing when none', async () => {
+    useBranchStore.setState({ viewed: BRANCH });
+    let status: Record<string, 'added' | 'modified' | 'deleted'> = { [P1]: 'added', [P2]: 'modified', [P3]: 'deleted' };
+    mockFetch({
+      'GET /api/branches/changes': () => reply(changes(status)),
+      'GET /api/branches': () => reply(branches()),
+      'GET /api/snapshots': () => reply({ snapshots: [] }),
+    });
+    const v = show(<BranchBanner compact />, `/tree?branch=${encodeURIComponent(BRANCH)}`);
+    const link = await screen.findByTestId('branch-change-counts');
+    expect(link).toHaveTextContent('3 changed');
+    expect(link).toHaveAccessibleName('3 records changed here: 1 new, 1 changed, 1 deleted. Open in History');
+    expect(link.closest('.MuiAlert-action')).not.toBeNull();
+    fireEvent.click(link);
+    expect(screen.getByTestId('where').textContent).toBe(`/history?branch_name=${encodeURIComponent(BRANCH)}&branch=${encodeURIComponent(BRANCH)}`);
+    v.unmount();
+    status = {};
+    show(<BranchBanner compact />, `/tree?branch=${encodeURIComponent(BRANCH)}`);
+    await waitFor(() => expect(screen.getByTestId('branch-banner')).toBeInTheDocument());
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByTestId('branch-change-counts')).toBeNull();
   });
 
   it('no count line on a snapshot', async () => {

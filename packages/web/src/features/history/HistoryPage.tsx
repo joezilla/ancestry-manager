@@ -38,6 +38,7 @@ import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
+import { invalidateBranchChanges } from '../../branch/branch-status';
 import { ConfirmDeleteDialog, ConfirmDialog, Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import { copyText } from '../../ui/copy-text';
@@ -145,6 +146,12 @@ export function HistoryPage() {
       : abandonedParam
         ? { kind: 'abandoned', tag: abandonedParam }
         : { kind: 'all' };
+  // `?kind=` filters a branch's changes (not main's): an unknown value, or one anywhere else, leaves the URL (ui-rules §2.4).
+  const kindParam = url.get('kind');
+  const kindValid = kindParam === null || (view.kind === 'branch' && view.name !== MAIN_BRANCH && CHANGE_STATUSES.some((k) => k === kindParam));
+  useEffect(() => {
+    if (!kindValid) url.set({ kind: null }, 'replace');
+  }, [kindValid, url]);
   const listedAbandoned = view.kind === 'abandoned' ? abandoned.find((x) => x.tag === view.tag) : undefined;
   // A deep link to a tag older than the list: read that one tag.
   const abandonedTagQ = useQuery({
@@ -335,7 +342,7 @@ export function HistoryPage() {
           if (hypo) useToastStore.getState().push(`Hypothesis “${b.title || UNTITLED_HYPOTHESIS}” abandoned`);
           const target = hypo ? `/history?abandoned=${encodeURIComponent(tag)}` : '/history';
           // The History screen reads main's refs: refresh main's cache too (this tab may be leaving the branch's).
-          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
+          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey }), invalidateBranchChanges(b.name)]);
           if (viewed === b.name) goTo(MAIN_BRANCH, target);
           else open(hypo ? { abandoned: tag } : {});
           setTimeout(() => dropQueryClient(b.name), 0);
@@ -343,7 +350,8 @@ export function HistoryPage() {
         onMerged={async (res) => {
           useToastStore.getState().push(isHypothesis(b) ? `“${b.title || UNTITLED_HYPOTHESIS}” promoted into main` : `“${branchTitle(b)}” merged into main`);
           // main's records changed: every query of main's cache is out of date.
-          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey }), mainQueryClient.invalidateQueries()]);
+          // A branch kept after the merge has nothing of its own left: its count and markers go.
+          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey }), mainQueryClient.invalidateQueries(), invalidateBranchChanges(b.name)]);
           if (res.branch_deleted) {
             if (viewed === b.name) goTo(MAIN_BRANCH, '/history?branch_name=main');
             else open({ branch_name: MAIN_BRANCH });
