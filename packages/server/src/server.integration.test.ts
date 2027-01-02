@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 71 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit, collections)', async () => {
+  it('lists exactly the expected tools via MCP tools/list (the full surface is pinned in mcp-tools/__snapshots__/tools-list.json)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
