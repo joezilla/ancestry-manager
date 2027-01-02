@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -157,6 +157,35 @@ function sensitiveFindings(text: string): string[] {
 
 const rel = (p: string) => relative(REPO, p);
 const readJson = (p: string) => JSON.parse(readText(p)) as Record<string, unknown>;
+
+/** prompt_template_id values in a text, with the key quoted ("…" or '…') or bare, after `:` or `=`. */
+function templateIds(text: string): string[] {
+  return [...text.matchAll(/["']?\bprompt_template_id\b["']?\s*[:=]\s*["']?([^"'\s,}]+)/g)].map((m) => m[1]!);
+}
+
+/**
+ * The skill folders under `dir` (a folder with a SKILL.md). `statSync` follows a
+ * symlinked skill folder; a broken link is skipped. `walk` still skips links
+ * inside a folder, so a link loop can't recurse.
+ */
+function skillFolders(dir: string): string[] {
+  return readdirSync(dir).filter((d) => {
+    try {
+      return statSync(join(dir, d)).isDirectory() && existsSync(join(dir, d, 'SKILL.md'));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Names written as skills: "the `x` skill", "skill `x`", "`/otlet:x`". */
+function skillMentions(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(/`([a-z][a-z0-9-]*)` skill\b/g)) names.add(m[1]!);
+  for (const m of text.matchAll(/\bskill `([a-z][a-z0-9-]*)`/gi)) names.add(m[1]!);
+  for (const m of text.matchAll(/\/otlet:([a-z][a-z0-9-]*)/g)) names.add(m[1]!);
+  return [...names];
+}
 
 describe('extractToolMentions', () => {
   const args = new Set(['person_id', 'start_date', 'end_year', 'bulk_request_id', 'open_only', 'back_text']);
@@ -348,33 +377,67 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
   });
 
   // Story 33.3: every skill's provenance names that skill and the plugin version it shipped with.
-  it('each prompt_template_id in a skill names its own skill and the app version', () => {
+  it('finds prompt_template_id values written with a quoted or an unquoted key', () => {
+    const text = [
+      '{ "prompt_template_id": "otlet/a@1.0.0" }',
+      "{ 'prompt_template_id': 'otlet/b@1.0.0' }",
+      'prompt_template_id: otlet/c@1.0.0',
+      '{ prompt_template_id = "otlet/d@1.0.0", model: "x" }',
+      'prompt_template_id is named in prose, with no value',
+    ].join('\n');
+    expect(templateIds(text)).toEqual(['otlet/a@1.0.0', 'otlet/b@1.0.0', 'otlet/c@1.0.0', 'otlet/d@1.0.0']);
+  });
+
+  // Stories 33.2 and 33.3, one provenance check for every skill: each skill folder gives a
+  // prompt_template_id (key quoted or not) naming that skill and the app version, and any
+  // otlet/<skill>@<version> in a skill folder, prose included, names an existing skill and that
+  // version (placeholders such as otlet/<skill>@<version> are skipped).
+  it('each skill folder has a prompt_template_id naming its own skill and the app version, and every otlet/<skill>@<version> is real', () => {
     const version = String(readJson(join(REPO, 'package.json')).version);
-    const skills = readdirSync(skillsDir).filter((d) => lstatSync(join(skillsDir, d)).isDirectory());
+    const skills = skillFolders(skillsDir);
+    expect(skills.length).toBeGreaterThan(0);
     const wrong: string[] = [];
+    const missing: string[] = [];
     for (const s of skills) {
+      let own = 0;
       for (const file of walk(join(skillsDir, s)).filter((p) => p.endsWith('.md'))) {
-        for (const m of readText(file).matchAll(/"prompt_template_id":\s*"([^"]+)"/g)) {
-          if (m[1] !== `otlet/${s}@${version}`) wrong.push(`${rel(file)}: ${m[1]}`);
+        const text = readText(file);
+        for (const id of templateIds(text)) {
+          own += 1;
+          if (id !== `otlet/${s}@${version}`) wrong.push(`${rel(file)}: provenance ${id} (expected otlet/${s}@${version})`);
+        }
+        for (const m of text.matchAll(/\botlet\/([a-z0-9-]+)@([0-9][^\s"'`),\]]*)/g)) {
+          const [token, name, v] = [m[0], m[1]!, m[2]!.replace(/\.$/, '')];
+          if (!skills.includes(name)) wrong.push(`${rel(file)}: ${token} (no skill ${name})`);
+          if (v !== version) wrong.push(`${rel(file)}: ${token} (plugin version is ${version})`);
         }
       }
+      if (own === 0) missing.push(s);
     }
+    expect(missing, 'skill folders without a prompt_template_id').toEqual([]);
     expect(wrong, `use "otlet/<skill folder>@${version}"`).toEqual([]);
+  });
+
+  it('every skill the plugin docs name as a skill is a folder in plugins/otlet/skills', () => {
+    const skills = new Set(skillFolders(skillsDir));
+    const files = [...pluginFiles.filter((p) => p.endsWith('.md')), GUIDE].filter((p) => existsSync(p));
+    const unknown = files.flatMap((f) =>
+      skillMentions(readText(f))
+        .filter((n) => !skills.has(n))
+        .map((n) => `${rel(f)}: ${n}`),
+    );
+    expect(unknown).toEqual([]);
   });
 });
 
 /**
- * Story 33.2: the records skills (documents, photos, collections). Every
- * template id in a skill folder names an existing skill and the plugin version
- * (a skill's own provenance block names that skill), the skills name the tools
- * of their workflow, so the guard above is not vacuous for them, and the two
- * records skills don't share trigger phrases.
+ * Story 33.2: the records skills (documents, photos, collections). The skills
+ * name the tools of their workflow, so the guard above is not vacuous for them,
+ * and the two records skills don't share trigger phrases. (Their provenance is
+ * checked with every other skill's above.)
  */
 describe('the records skills (Story 33.2)', () => {
   const skillsDir = join(PLUGIN, 'skills');
-  const app = readJson(join(REPO, 'package.json'));
-  /** Skill folders: directories with a SKILL.md (a stray folder without one is left to the 33.1 check). */
-  const skillFolders = () => readdirSync(skillsDir).filter((d) => lstatSync(join(skillsDir, d)).isDirectory() && existsSync(join(skillsDir, d, 'SKILL.md')));
   const toolsIn = (skill: string) =>
     new Set(walk(join(skillsDir, skill)).filter((p) => p.endsWith('.md')).flatMap((p) => extractToolMentions(readText(p)).tools));
 
@@ -395,31 +458,6 @@ describe('the records skills (Story 33.2)', () => {
       'list_collections', 'get_collection', 'create_collection', 'update_collection_items', 'update_source_metadata', 'update_source_people', 'get_source_people',
     ]) {
       expect(names.has(t), t).toBe(true);
-    }
-  });
-
-  it('every otlet/<skill>@<version> in a skill folder names an existing skill and the plugin version', () => {
-    const skills = skillFolders();
-    const wrong: string[] = [];
-    for (const s of skills) {
-      for (const file of walk(join(skillsDir, s)).filter((p) => p.endsWith('.md'))) {
-        const text = readText(file);
-        // Any template id, in a provenance block or in prose; placeholders (`otlet/<skill>@<version>`) are skipped.
-        for (const m of text.matchAll(/\botlet\/([a-z0-9-]+)@([0-9][^\s"'`),\]]*)/g)) {
-          const [token, name, version] = [m[0], m[1]!, m[2]!.replace(/\.$/, '')];
-          if (!skills.includes(name)) wrong.push(`${rel(file)}: ${token} (no skill ${name})`);
-          if (version !== String(app.version)) wrong.push(`${rel(file)}: ${token} (plugin version is ${String(app.version)})`);
-        }
-        // A skill's own provenance block names that skill, never another one.
-        for (const m of text.matchAll(/"prompt_template_id":\s*"([^"]+)"/g)) {
-          if (m[1] !== `otlet/${s}@${String(app.version)}`) wrong.push(`${rel(file)}: provenance ${m[1]} (expected otlet/${s}@${String(app.version)})`);
-        }
-      }
-    }
-    expect(wrong).toEqual([]);
-    for (const s of ['document-to-evidence', 'photos-and-collections']) {
-      const text = walk(join(skillsDir, s)).filter((p) => p.endsWith('.md')).map(readText).join('\n');
-      expect(text, `${s} gives its prompt_template_id`).toContain(`"prompt_template_id": "otlet/${s}@${String(app.version)}"`);
     }
   });
 

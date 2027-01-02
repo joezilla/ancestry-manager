@@ -5,7 +5,7 @@
 | Argument | Use |
 |---|---|
 | (none) | Overall score, the four areas, every check ranked by impact |
-| `check` | The people one check affects, ancestors first (`limit` up to 200, default 50; `offset` to page; `lineage` to keep only `ancestor`, `close` or `other`) |
+| `check` | The people one check affects, ancestors first (`limit` up to 200, default 50; `offset` to page; `lineage`, a list such as `["ancestor"]` or `["ancestor", "close"]`, to keep only those) |
 | `person_id` | One person's score and issues (the `person-review` skill) |
 | `home` | Whose line to weight (default: the archive's first person) |
 | `include_stats` | Also counts of records, tree shape, activity and storage |
@@ -56,6 +56,10 @@ the evidence isn't in the archive.
 
 - `add_todo` with `subject` (the person), a one-line `title`, the `kind` from the table, `refs` from the
   issue, `details` saying what you looked at, and `check` set to the check id. The worklist then shows
-  the issue as covered.
-- `list_todos` first (by `subject`, or `kind` across the archive) so the same question isn't opened twice.
+  the issue as covered while the to-do is open.
+- `list_todos` first (by `subject`, or `kind` across the archive, with `status: ["open", "done",
+  "wontfix"]`; the default is open only), a page at a time (`total`, `limit`, `offset`), so the same
+  question isn't opened twice. A question closed `wontfix` stays closed: don't add it again, mention it.
 - `update_todo` closes one (`done` with a resolution, or `wontfix` with the reason).
+- To-dos belong to the branch they were written on (see `branches-and-review`); research gaps go on
+  main. No details of possibly living people in them.

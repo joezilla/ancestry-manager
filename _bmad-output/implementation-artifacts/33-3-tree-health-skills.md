@@ -56,6 +56,66 @@ so that I can say "review Anna Reppot", "what should I clean up?" or "try this o
 - [x] T7 Live check on port 3995 (AC 8); clean up.
 - [x] T8 `claude plugin validate --strict`, build, typecheck, lint, full vitest (AC 9).
 
+### Review Findings (2027-01-02)
+
+Code review (Blind Hunter, Edge Case Hunter, Acceptance Auditor; 48 raw findings, 38 after merging duplicates): **35 patches** (all applied, owner pre-approved), **4 deferred** (server-side or owner parts split off patched findings, in `deferred-work.md`), **3 dismissed**. After the fixes the lane merged `dev` (Story 33.2, records skills).
+
+**Server checks** (throwaway server on port 3995 from `packages/web/e2e/serve.mjs`, scratch repo, invented names; stopped by its task id and its temp folder removed):
+
+- Workspace user on main (edge 1): not run live (needs auth mode with a workspace account); verified from `auth/branch-write-policy.ts` (`MCP_WRITE_POLICY`: registry writes `stage`, `add_todo`/`update_todo` `direct`, batches and uploads `support`, approvals `approve`) and its cell table in `branch-write-policy.test.ts` (workspace user, main: write with `main: 'stage'` allowed, `direct` → W, `support` → A, approve → W). So record writes, `delete_conclusion` and `mark_disambiguation_relation` are **staged** on main; only to-dos and approvals (and merges) answer 403 `workspace_only`. The 33.1 text "a write on main answers 403" was wrong and is fixed in `otlet-research` too.
+- `value_patch` (auditor 1): refused with 400 "value_patch needs an object value" for a plain-text value (an occupation `OCCU`) and for a bare DateValue (a `baptism` whose value is `{precision, value, surety}`); accepted (staged) when adding `date` to an object value without one (a death `{place_text}`). `create_conclusion` on `born`/`died`/`baptized`/`buried`/`married` takes only a bare DateValue. Right way: `value_patch` on object values; otherwise `create_conclusion` with `preferred: true` citing the record, and the old one's removal with the researcher's OK once the new one is approved.
+- `list_todos` (edge 5): default status is `["open"]` (answer `{rows, total}`); with all three statuses a `wontfix` to-do shows. A `wontfix` to-do with `check: "no-death"` does **not** cover the check (`open_todo_checks` lists only open ones; the check row says `has_open_todo: false`).
+- Branches (edges 12, 15): a to-do added on `ai/owner/…` is listed only with that `branch`, not on main, and appears in the merge dry run as a `todo` record (merged like any record). `end_batch` without `branch` for a branch batch answers 404 "batch not found"; with `branch` it ends it. With an open batch, `discard_branch` and a real `merge_branch` answer 409 `branch_busy`; a dry run still answers the plan. `list_batches { status: "open" }` on main doesn't show branch batches; with `branch` it does.
+- Re-runs (edge 2): an identical `update_conclusion` and an identical `create_source` (with or without the same minted `source_id`) are staged again (no `already_proposed`); `create_source` answers no id, and its pending row has no `target_entity`, so `list_staged_writes { target_entity: <source> }` can't find it. Unbatched writes land in `batch-default-<date>-…`.
+- Places claim (blind 18): the only HTTP delete routes for records are photos, albums and collections (`routes/albums-photos.ts`, `routes/collections.ts`); no route or tool deletes people, sources or places. Kept.
+
+**Patches (35, applied):**
+
+- [x] [Review][Patch] **Standing "approve as you go" too broad** (blind) Never covers `delete_conclusion`, `mark_disambiguation_relation`, changed dates or places, relation changes, conflict or merge-conflict choices [person-review SKILL.md, fixes.md, tree-maintenance SKILL.md, duplicates-and-deletes.md, review-queue.md]
+- [x] [Review][Patch] **Bulk approve by `batch_id`** (blind) Only rows the researcher named (normally this session's); list `list_staged_writes { batch_id }` first; never a default day batch; `staged_request_ids` preferred [review-queue.md, branches-and-review SKILL.md]
+- [x] [Review][Patch] **Duplicate vs conflict contradiction** (blind+edge+auditor) One rule: same date/place/value = duplicate; different years = conflict, keep both; `duplicate` row's check column now "none (read from the record)" [audit-codes.md, fixes.md, duplicates-and-deletes.md, tree-maintenance SKILL.md]
+- [x] [Review][Patch] **Delete before the move is approved; dangling photo events and to-do refs** (blind+edge×2) Move citations, media, photo events (`find_photos { event }` + `update_photo`) and to-do refs first; propose `delete_conclusion` only after that move is approved [fixes.md, audit-codes.md, duplicates-and-deletes.md]
+- [x] [Review][Patch] **Merge with `all: "approve"`** (blind) A decision for every conflict; `all` never decides one; `keep_branch: true` unless the researcher says otherwise; report unmerged records [branches.md]
+- [x] [Review][Patch] **Name-search evidence treated as mechanical** (blind) Mechanical only when `subject_refs` include the person; otherwise ask [person-review SKILL.md, audit-codes.md, fixes.md]
+- [x] [Review][Patch] **Gallery document → source "mechanical" from a caption** (blind) Only with a transcription (or the image from the researcher); else ask or a to-do [person-review SKILL.md, audit-codes.md, fixes.md]
+- [x] [Review][Patch] **Closing to-dos in SKILL.md step 4 lacked the pending-citation caveat** (blind) [person-review SKILL.md]
+- [x] [Review][Patch] **Same-named personal skill may trigger alongside `/otlet:person-review`** (blind) Generic warning in the plugin README and a guide troubleshooting row (no owner paths); retiring the owner's own copy deferred [plugins/otlet/README.md, docs/operating/claude-plugin.md]
+- [x] [Review][Patch] **`open_branch` answering `exists` reused blindly** (blind) Reuse only if clearly the same task; else a new title or ask [branches-and-review SKILL.md, branches.md]
+- [x] [Review][Patch] **Branches and snapshots created unasked** (blind) Suggest; create when the researcher agrees or asked for bulk work [branches-and-review SKILL.md, branches.md, person-review, tree-maintenance, fixes.md, duplicates-and-deletes.md]
+- [x] [Review][Patch] **To-dos are per branch** (blind+edge; verified) Not listed on main, merged as records, dropped by a discard; research gaps on main [branches-and-review SKILL.md, branches.md, core-records.md, fixes.md, worklist.md]
+- [x] [Review][Patch] **`human_reasoning` could be invented** (blind) Relays only what the researcher said, marked as relayed [review-queue.md]
+- [x] [Review][Patch] **Living threshold 100 vs server 110; unknown birth** (blind+edge) Possibly living = marked living, or born within 110 years with no death, or no birth year and no death; no death to-do; no details in notes or to-dos [person-review SKILL.md, core-records.md, fixes.md, tree-maintenance]
+- [x] [Review][Patch] **Source id after approval** (blind+edge; verified) Mint `source_id`, `search` for the source first [person-review SKILL.md, fixes.md]
+- [x] [Review][Patch] **"Source first" stated as fact** (blind+auditor) Worded as "may"; a record of another event supports a birth only with low surety and the reason [person-review SKILL.md, fixes.md]
+- [x] [Review][Patch] **Provenance guard vacuous / quoted key only / lstat skips linked skills** (blind+edge+auditor) One test for all skills (reconciled with 33.2's): `templateIds` reads quoted and unquoted keys (fixture), at least one per skill folder, any `otlet/<skill>@<version>` names a real skill and the version; skill folders via `statSync` (broken links skipped; `walk` still skips links inside). Also: every skill the plugin docs and guide name as a skill ("the `x` skill", "`/otlet:x`") is a folder [claude-plugin.test.ts]
+- [x] [Review][Patch] **tools.md delete line self-contradictory** (blind) Reworded; places claim verified [otlet-research/references/tools.md]
+- [x] [Review][Patch] **Branch naming inconsistent; ambiguous branch** (blind) `ai/<name>/<slug>` everywhere (token's or account's name, the title as a slug); unclear branch → ask [branches-and-review SKILL.md, branches.md, otlet-research writing.md]
+- [x] [Review][Patch] **Separate `update_conclusion` calls; preferred with sibling proposals waiting** (blind) One call per fact per round with every change; check `list_staged_writes { target_entity }` before `preferred` [person-review SKILL.md, fixes.md]
+- [x] [Review][Patch] **Workspace rule wrong** (edge, High; verified from policy) Stated as the server does it; check before the first write; after `workspace_only` don't redo staged writes, report them [branches-and-review SKILL.md, branches.md, fixes.md, otlet-research SKILL.md and writing.md]
+- [x] [Review][Patch] **Re-runs stage duplicates** (edge, High; verified) Audit step 6: `list_staged_writes { target_entity, status: "proposed" }` and `list_batches { status: "open" }`; these tools don't answer `already_proposed` [person-review SKILL.md, fixes.md, tree-maintenance SKILL.md, duplicates-and-deletes.md, branches-and-review SKILL.md, review-queue.md]
+- [x] [Review][Patch] **A scan counted as a vital fact's record** (edge) A record = cited evidence; a scan alone → make it a source with evidence [person-review SKILL.md, core-records.md, audit-codes.md]
+- [x] [Review][Patch] **`list_todos` open only; wontfix re-opened** (edge; verified) Match across statuses; never re-open or re-add a `wontfix` stem; only open to-dos cover a check [core-records.md, person-review SKILL.md, worklist.md, tree-maintenance SKILL.md]
+- [x] [Review][Patch] **No check of a round's results before the next** (edge) `list_staged_writes { batch_id }`; go on only with approved prerequisites; report rejections [person-review SKILL.md, fixes.md, tree-maintenance SKILL.md]
+- [x] [Review][Patch] **Birth without a date** (edge) New row and recipe in core-records.md (object value: `value_patch { date }`; bare date: `create_conclusion`)
+- [x] [Review][Patch] **Spouse rule contradiction** (edge) To-dos on the reviewed person only; the spouse named and mentioned in the report [core-records.md]
+- [x] [Review][Patch] **Open batch after a crash** (edge; verified) `list_batches { status: "open", branch }`, `end_batch { batch_id, branch }`; 409 `branch_busy` named [branches-and-review SKILL.md, branches.md]
+- [x] [Review][Patch] **`not_your_branch` after a token rotation** (edge) Open a new title; report the old branch [branches-and-review SKILL.md]
+- [x] [Review][Patch] **Merge refusal list incomplete** (edge) Adds `list_staged_writes { branch, status: "proposed" }`, `branch_busy`, 403 (no approve, `workspace_only` even on a branch, someone's workspace) [branches.md]
+- [x] [Review][Patch] **`lineage` is a list; `list_todos` paged** (edge) [tree-maintenance SKILL.md, worklist.md, core-records.md, fixes.md]
+- [x] [Review][Patch] **Same `_batch_id` for attach and evidence** (edge) [fixes.md, person-review SKILL.md]
+- [x] [Review][Patch] **`value_patch` on string or DateValue values** (auditor; verified) [fixes.md, person-review SKILL.md, audit-codes.md, core-records.md, duplicates-and-deletes.md]
+- [x] [Review][Patch] **branches-and-review didn't link the other two** (auditor) Description and intro [branches-and-review SKILL.md]
+- [x] [Review][Patch] **`plugin.json` / marketplace descriptions named only otlet-research** (auditor) Reworded for all six skills (with 33.2's) [plugins/otlet/.claude-plugin/plugin.json, .claude-plugin/marketplace.json]
+
+**Deferred (4):**
+
+- [x] [Review][Defer] **A person merge tool** (from the duplicates findings) — no merge over MCP or in the app; skills keep both records marked `candidate_same`.
+- [x] [Review][Defer] **Server answering `already_proposed` / `unchanged` for more tools** (edge 2, server side) — `update_conclusion`, `create_conclusion`, `create_source`, `create_evidence`, `attach_to_entity`, `delete_conclusion`, `mark_disambiguation_relation`, `update_person_relations`; and a `target_entity` on pending `create_source` rows.
+- [x] [Review][Defer] **Workspace guard on the server** (edge 1, server side) — a way for an agent to learn it acts for a workspace user before writing, or staging of their main writes onto the workspace.
+- [x] [Review][Defer] **Retire the owner's personal person-review skill** (blind 9) — Story 33.5, with the owner's OK; the README and guide warn meanwhile.
+
+**Dismissed (3):** auditor 4 (`document-to-evidence` named before 33.2 landed: resolved by the merge, and the new skill-name check guards it); auditor 5 (otlet-research `tools.md` rewrite beyond AC 5: accepted deviation, the old line was wrong); auditor 8 (CLAUDE.md "no delete tools over MCP": already corrected on dev in 4713409).
+
 ## Dev Notes
 
 ### What exists (read before changing)
@@ -146,9 +206,13 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-i (from dev at ba09
 - `packages/server/src/mcp-tools/claude-plugin.test.ts` (modified: per-skill provenance test)
 - `docs/operating/claude-plugin.md` (modified: skills in "What it contains", maintainer note)
 - `CHANGELOG.md` (modified: Unreleased entry)
+- `plugins/otlet/skills/otlet-research/references/writing.md` (review: workspace rule, branch naming)
+- `plugins/otlet/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` (review: descriptions name all skills)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review: deferred items)
 - `_bmad-output/implementation-artifacts/33-3-tree-health-skills.md` (this story)
 
 ## Change Log
 
 - 2027-01-02: Story created (bmad-create-story) on lane-i; status ready-for-dev.
 - 2027-01-02: Implemented (bmad-dev-story): three skills, guard test, docs; checked against a live server on port 3995; status review.
+- 2027-01-02: Code review (bmad-code-review): 35 patches applied, 4 deferred, 3 dismissed; server behaviour checked on port 3995; merged dev (Story 33.2) and reconciled the provenance test, README, guide, otlet-research pointer and CHANGELOG.

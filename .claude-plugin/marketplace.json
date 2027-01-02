@@ -1,6 +1,6 @@
 {
   "name": "otlet",
-  "description": "Otlet, the family history archive you own: the Claude plugin that connects Claude to your Otlet server and teaches it the archive's research method.",
+  "description": "Otlet, the family history archive you own: the Claude plugin that connects Claude to your Otlet server and teaches it the archive's research method and workflows.",
   "owner": {
     "name": "Toppe//Digital",
     "url": "https://github.com/joezilla/otlet"
@@ -9,7 +9,7 @@
     {
       "name": "otlet",
       "source": "./plugins/otlet",
-      "description": "Research your Otlet family archive with Claude: connects to your server's MCP endpoint and adds the research-method skill.",
+      "description": "Research your Otlet family archive with Claude: connects to your server's MCP endpoint and adds skills for the research method, documents and photos, reviewing people, the tree's quality list, and branches and review.",
       "version": "3.0.0",
       "category": "productivity",
       "tags": ["genealogy", "family-history", "archive", "mcp"]

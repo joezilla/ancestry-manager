@@ -62,6 +62,7 @@ skills, which follow the server's instructions for them.
 | Approve or reject proposals | `approve_staged_write`, `reject_staged_write`, `bulk_approve_staged_writes`, `bulk_reject_staged_writes` |
 | Merge or undo a merge | `merge_branch` (dry run first), `undo_merge` |
 
-Deleting records is not possible over MCP (the only delete is `delete_conclusion`, for one fact, with
-the researcher's OK). Photos, albums and collections the researcher deletes in the app; people,
-sources and places can't be deleted in Otlet today. See the `tree-maintenance` skill.
+Over MCP you can't delete a record. The one removal is `delete_conclusion`, which proposes removing a
+single fact from a person, and only with the researcher's OK. Photos, albums and collections the
+researcher deletes in the app; people, sources and places can't be deleted in Otlet today, in the app
+or over MCP. See the `tree-maintenance` skill.

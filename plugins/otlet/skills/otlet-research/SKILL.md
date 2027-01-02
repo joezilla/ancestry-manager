@@ -30,9 +30,10 @@ the researcher which tool is missing and don't improvise with other tools.
    proposal for the researcher's Review queue. For bulk or coherent work (an import, a family line,
    more than about 20 writes) open your own branch first: see
    [references/writing.md](references/writing.md#branches).
-   If a write on main answers 403 `workspace_only`, the researcher works in a workspace: do all your
-   writes, to-dos included, on their `work/<user>/…` branch (pass it as `branch`; `list_branches`
-   shows it), and tell them.
+   If the researcher works in a workspace (`list_branches` shows a `work/<user>/…` branch as yours,
+   or a to-do or approval on main answers 403 `workspace_only`; their record writes on main are still
+   staged), ask before the first write and do all your writes, to-dos included, on that branch (pass
+   it as `branch`). Don't repeat writes already staged on main; report them.
 2. Read before you write: `search`, `query`, `get_entity`. A write can only reference records that
    already exist; find the person, source or place and use its id.
 3. Not sure what to work on? `get_tree_quality` ranks what to fix first (pass `person_id` for one

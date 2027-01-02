@@ -122,6 +122,7 @@ Claude stops and asks you to update it instead of retrying.
 | 403 "Host not allowed" | Local mode without a server token only answers this machine's own names: generate a token in Settings (recommended) or add the name to `MCP_ALLOWED_HOSTS` ([MCP over HTTP](mcp-over-http.md)) |
 | Claude proposes but never approves | That is the rule: it approves only when you ask. In auth mode the token also needs the `approve` scope; a local-mode token can approve |
 | Approve refused (403) | In auth mode: the token lacks `approve`, or your account works in a workspace (`workspace_only`; Claude then writes on your `work/<user>/…` branch) |
+| Claude follows a different review routine | You may have your own skill with the same name (say a `person-review` skill of your own in your personal or project skills); Claude may pick either. Call the plugin's directly (`/otlet:person-review`), or rename or remove yours |
 | A tool is missing / Claude says the server is older | The server is older than the plugin; update Otlet to 3.0.0 or later |
 
 ## 6. Update and remove

@@ -98,6 +98,11 @@ You can also call a skill directly: `/otlet:otlet-research`, `/otlet:document-to
 `/otlet:photos-and-collections`, `/otlet:person-review`, `/otlet:tree-maintenance`,
 `/otlet:branches-and-review`.
 
+**If you have your own skill with the same name** (say a `person-review` skill of your own in your
+personal or project skills), Claude may pick either one when you ask to review a person, and yours
+may not follow these rules (staged writes, approving only when you ask). Call the plugin's skill
+directly (`/otlet:person-review`), or rename or remove your own once the plugin's does what you need.
+
 ## Tool names
 
 In Claude Code the plugin's tools are named `mcp__plugin_otlet_otlet__<tool>`, e.g.

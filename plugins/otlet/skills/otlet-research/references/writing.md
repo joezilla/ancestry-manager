@@ -116,10 +116,10 @@ The archive has a main branch (the research) and may have others.
   pass `from`). `discard_branch`, `merge_branch`, `update_branch_from_main` and
   `request_branch_review` name the branch they act on in `name`; leave `branch` out.
 - For bulk or coherent work (an import, a family line, more than about 20 writes): `create_snapshot`
-  first if the change is large or risky, then `open_branch` (it is named `ai/<you>/<title>`), pass
-  its name as `branch` on **every** call, and call `request_branch_review` with a summary when done.
-  On your branch writes apply at once (`applied`); main stays untouched until the researcher merges
-  it record by record.
+  first if the change is large or risky, then `open_branch` (it is named `ai/<name>/<slug>`: the
+  token's or account's name, then the title as a slug), pass its name as `branch` on **every** call,
+  and call `request_branch_review` with a summary when done. On your branch writes apply at once
+  (`applied`); main stays untouched until the researcher merges it record by record.
 - `list_branches` shows the branches; `get_branch_changes` what one changed; `diff_entity` compares a
   record between two points (main, a branch, `snap/<slug>`, a commit).
 - Merging (`merge_branch`) and `undo_merge` follow the same rule as approving: only when the
@@ -130,10 +130,12 @@ The archive has a main branch (the research) and may have others.
 
 ### Workspace users
 
-Some researchers work in a workspace: they can't change main directly, and approving, merging and
-to-dos on main answer 403 `workspace_only`. When you see that answer (or the researcher tells you),
-pass their workspace branch (`work/<user>/…`, from `list_branches`) as `branch` on every call,
-to-dos included. The owner reviews and merges the workspace; you never do.
+Some researchers work in a workspace: they can't change main directly. Their record writes on main
+are staged for review like anyone's, but approving, merging and to-dos on main answer 403
+`workspace_only`. Check before the first write (`list_branches` shows their `work/<user>/…` branch as
+yours, or the researcher tells you) and pass that branch as `branch` on every call, to-dos included.
+If the refusal comes after you staged writes on main, don't write them again on the branch: report
+them. The owner reviews and merges the workspace; you never do.
 
 ## Text
 

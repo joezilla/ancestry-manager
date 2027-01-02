@@ -1,6 +1,6 @@
 ---
 name: tree-maintenance
-description: Keep a whole Otlet family archive healthy, working from its quality worklist. Use when asked what to fix first or clean up across the tree, how good the tree is, to work through one kind of problem for many people (no birth record, unsourced facts, scans not on a fact, one-sided relations, likely duplicate people), or to deal with duplicates, placeholders and deletions. For one person's full review use person-review; for the research method itself, otlet-research.
+description: Keep a whole Otlet family archive healthy, working from its quality worklist. Use when asked what to fix first or clean up across the tree, how good the tree is, to work through one kind of problem for many people (no birth record, unsourced facts, scans not on a fact, one-sided relations, likely duplicate people), or to deal with duplicates, placeholders and deletions. For one person's full review use person-review; for branches and the review queue, branches-and-review; for the research method itself, otlet-research.
 ---
 
 # Tree maintenance
@@ -32,14 +32,20 @@ Check ids, what each means and its fix: [references/worklist.md](references/work
 ## 2. Pick the work
 
 - `get_tree_quality` with `check` lists the people it affects, ancestors first, each with the detail
-  and `refs`, and whether a to-do already covers it. Narrow with `lineage` (`ancestor`, `close`,
-  `other`) and page with `limit` and `offset`.
+  and `refs`, and whether an open to-do already covers it (`has_open_todo`; a to-do closed `done` or
+  `wontfix` doesn't count). Narrow with `lineage`, a list (`["ancestor"]`, or with `close`, `other`),
+  and page with `limit` and `offset` (the answer has `total`).
 - Start where the impact is highest and the fix is cheapest: documents already in the archive that
   aren't linked (`media-not-on-fact`, `uncited-evidence`) before records that must be found.
 - Agree the scope with the researcher ("the 12 ancestors without a birth record"). One person in
   depth is the `person-review` skill; many people with the same problem is this one.
-- `list_todos` (no subject) shows the open research questions across the archive; don't open what is
-  already there.
+- `list_todos` (no subject) shows the open research questions across the archive, a page at a time
+  (`total`, `limit`, `offset`); add `status: ["open", "done", "wontfix"]` to see closed ones too.
+  Don't open what is already there, and don't re-open a question closed `wontfix`.
+- Before the first write: know where it lands and whether the token belongs to a workspace user
+  ("Know where you are" in `branches-and-review`), and what already waits: `list_batches { status:
+  "open" }` and `list_staged_writes { status: "proposed", proposed_by_agent: "tree-maintenance" }`.
+  The write tools used here don't answer `already_proposed`; a repeated call stages a second copy.
 
 ## 3. Work a check
 
@@ -48,8 +54,15 @@ in the archive supports, and open a to-do (`add_todo`, with the `check` id) for 
 nobody has found yet. Passing `check` marks the problem as handled on the quality page.
 
 Batches keep the review readable: one batch per check and family ("Reppot line: births linked to their
-baptism entries"). More than about 20 writes, a whole family line or anything experimental: work on a
-branch and ask for its review (`branches-and-review` skill).
+baptism entries"). Before the next batch that builds on one, check what was approved
+(`list_staged_writes { batch_id }`). More than about 20 writes, a whole family line or anything
+experimental: suggest a branch, open it when the researcher agrees, and ask for its review
+(`branches-and-review` skill).
+
+A request to approve your batches as you go covers mechanical fixes only (citations, links, to-dos),
+never removing a fact, marking two people, a changed date or place, a relation change or a choice
+between conflicting statements. Possibly living people (person-review, core records): no details of
+theirs in notes or to-dos.
 
 ## 4. Duplicates, placeholders and deleting
 
@@ -60,8 +73,10 @@ Details: [references/duplicates-and-deletes.md](references/duplicates-and-delete
   `mark_disambiguation_relation` with `different` (clearly two people; the check then stops flagging
   the pair) or `candidate_same` (likely one person, with your reasoning), and open a `duplicate` to-do
   on both. Otlet has no tool, over MCP or in the app, that merges or deletes people.
-- **The same fact twice, or an empty placeholder fact:** move citations and media onto the better
-  statement, then, with the researcher's OK, propose `delete_conclusion` with a `reason`.
+- **The same fact twice** (same date and place, or the same value), **or an empty placeholder fact:**
+  move citations, media, photo links and to-do refs onto the better statement; once that move is
+  approved, and with the researcher's OK, propose `delete_conclusion` with a `reason`. Different
+  years are a conflict, not a duplicate: keep both.
 - **Deleting:** over MCP you can only propose removing a fact (`delete_conclusion`), and only with the
   researcher's OK. You cannot delete people, sources, places, photos, albums or collections. The
   researcher deletes photos, albums and collections in the app; say which ones and why, and leave it

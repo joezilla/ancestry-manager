@@ -4,7 +4,7 @@
 
 | Thing | Over MCP (you) | In the app (the researcher) |
 |---|---|---|
-| Remove a fact (a duplicate or empty statement) | Propose `delete_conclusion` with a `reason`, only with the researcher's OK; it waits in the Review queue like any write | Delete the fact on the person's edit page |
+| Remove a fact (a duplicate or empty statement) | Propose `delete_conclusion` with a `reason`, only with the researcher's OK and after what pointed at it has moved; it waits in the Review queue like any write | Delete the fact on the person's edit page |
 | Mark two people as different, or as likely the same | Propose `mark_disambiguation_relation` (`different` or `candidate_same`, with reasoning) | The name-disambiguation page |
 | Merge two people into one | Not possible | Not possible in Otlet today: keep both, marked `candidate_same`, with a `duplicate` to-do |
 | Delete a person, source or place | Not possible | Not possible in Otlet today |
@@ -36,33 +36,44 @@ two years (the issue's `other_id` is the other person).
    relations on the record to keep (`create_conclusion`, `update_conclusion`, `update_person_relations`
    with the evidence), in one batch or on a branch. The other record stays; there is no merge.
 
+Each `mark_disambiguation_relation` needs the researcher's yes, even when they asked you to approve
+your batches as you go. Check `list_staged_writes { target_entity, status: "proposed" }` for both
+people first: a mark already waiting isn't answered `already_proposed`, it is staged again.
+
 Relatives of a duplicate often point at only one copy (a child linked to one father record, a
 marriage to the other). List those links in the to-do so the researcher sees the whole picture.
 
 ## The same fact twice
 
-A person with two birth statements that say the same thing (often from two imports), or a date and a
-year-only version of the same event.
+A duplicate is two statements of the same fact with the same date and place, or the same value
+(often from two imports); a full date and a year-only version of the same year count too. If the two
+statements give **different years**, it is not a duplicate but a conflict: keep both, mark the
+better-supported one preferred with reasoning (with the researcher's OK), or open an `inconsistent`
+to-do. This is the same rule as in the `person-review` skill.
 
 1. Pick the better statement: the one with more and better evidence, the fuller date.
-2. Move what the weaker one has onto it: `update_conclusion` with the full `evidence_refs` and
-   `attachment_ids` (current list plus the other's), and `preferred: true` on single-valued facts.
+2. Move everything that points at the weaker one onto it:
+   - `update_conclusion` with the full `evidence_refs` and `attachment_ids` (current list plus the
+     other's), and `preferred: true` on single-valued facts, in one call;
+   - photos linked to the weaker statement: `find_photos { event: "P-…#CO-…" }`, then `update_photo`
+     with its `events` list pointing at the better one;
+   - to-dos whose `refs` name it: `update_todo` with the new ref.
 3. Ask. With the researcher's OK, propose `delete_conclusion` `{ entity_id, conclusion_id, reason:
-   "duplicate of CO-…" }` in a later round (after the move is approved), so no citation is lost on the
-   way.
-
-If the two statements disagree (different years), it is not a duplicate but a conflict: keep both,
-mark the better-supported one preferred with reasoning, or open an `inconsistent` to-do.
+   "duplicate of CO-…" }` only **after the move is approved** (a later round, or at once on a branch),
+   so no citation, photo link or to-do ref is left pointing at nothing.
 
 ## Placeholder facts
 
 Imports leave stubs: an occupation or residence whose value is only the tag (`OCCU`, `RESI`), or a
-fact with no value at all. If a record in the archive gives the content, fill it (`update_conclusion`
-`value_patch`, citing the record). Otherwise, with the researcher's OK, propose `delete_conclusion`
-with the reason "empty imported placeholder". Several across the tree: list them first and ask once.
+fact with no value at all. If a record in the archive gives the content, fill it, citing the record:
+`update_conclusion` `value_patch` works only when the value is an object (a residence with a place);
+a plain-text value such as `OCCU` can't be patched, so propose a new statement with
+`create_conclusion` and then, once it is approved, the stub's removal. Otherwise, with the
+researcher's OK, propose `delete_conclusion` with the reason "empty imported placeholder". Several
+across the tree: list them first and ask once.
 
 ## On a branch
 
-For a large clean-up (many duplicates after an import), open a branch (`branches-and-review` skill):
-your proposals there apply at once, you can check the quality on the branch (`get_tree_quality` with
+For a large clean-up (many duplicates after an import), suggest a branch and open it when the
+researcher agrees (`branches-and-review` skill): your writes there apply at once, you can check the quality on the branch (`get_tree_quality` with
 `branch`), and the researcher reviews the whole clean-up record by record before it reaches main.
