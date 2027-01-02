@@ -4300,7 +4300,7 @@
   },
   {
     "name": "get_branch_changes",
-    "description": "What a branch changed, compared with where it left main: counts per record type and all changed ids (first page), then the changes field by field, a page at a time. Pass the returned next_cursor to get the next page. The branch argument is not used here; pass the branch as `name`.",
+    "description": "What a branch changed, compared with where it left main: counts per record type, all changed ids and each record's kind (summary.status: added, modified or deleted; first page), then the changes field by field, a page at a time. Pass the returned next_cursor to get the next page. `kinds` keeps only added, modified or deleted records (e.g. kinds: [\"deleted\"] lists what the branch deleted, with each record's name). The branch argument is not used here; pass the branch as `name`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4330,6 +4330,19 @@
           },
           "maxItems": 12,
           "description": "Only these record types (person, source, place…)."
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "added",
+              "modified",
+              "deleted"
+            ]
+          },
+          "maxItems": 3,
+          "description": "Only these kinds of change: added, modified, deleted."
         },
         "cursor": {
           "type": "string",

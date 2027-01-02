@@ -24,6 +24,8 @@ import { allQueryClients, getQueryClient } from './api/query-client';
 import { installAuthHooks, onUserReset, useSession } from './auth/session-store';
 import { useViewedBranch } from './branch/branch-store';
 import { installWorkspaceDefault } from './branch/workspace-default';
+import { installPreferences } from './preferences/preferences-store';
+import { BranchStatusProvider } from './branch/branch-status';
 
 // Find out whether the server runs in auth mode (404 → local
 // mode: nothing changes). Doesn't block the first render.
@@ -32,6 +34,8 @@ installAuthHooks();
 installWorkspaceDefault();
 void useSession.getState().load();
 watchSystemColorScheme();
+// The person's preferences (dark mode, branch markers) from the server, once the session is known.
+installPreferences();
 // A new user starts with empty caches on every branch.
 onUserReset(() => allQueryClients().forEach((c) => c.clear()));
 
@@ -46,7 +50,10 @@ function BranchScopedApp() {
     <QueryClientProvider key={branch} client={getQueryClient(branch)}>
       {/* Live updates from the server (MCP / API writes). */}
       <LiveUpdatesProvider>
-        <App />
+        {/* What the viewed branch added, changed and deleted (the banner count, branch markers). */}
+        <BranchStatusProvider>
+          <App />
+        </BranchStatusProvider>
       </LiveUpdatesProvider>
     </QueryClientProvider>
   );

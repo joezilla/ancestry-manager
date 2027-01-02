@@ -100,9 +100,25 @@ describe('AuthStore', () => {
     store.createUser({ username, display_name: username, role, password_hash: 'h' });
 
   it('migrates to the current version and is idempotent', () => {
-    expect(store.schemaVersion()).toBe(3);
+    expect(store.schemaVersion()).toBe(4);
     const tables = store.db.prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'tokens', 'share_links', 'audit_log', 'login_failures', 'schema_meta']));
+    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'tokens', 'share_links', 'audit_log', 'login_failures', 'schema_meta', 'user_preferences']));
+  });
+
+  it('preferences: none at first, a change keeps the other keys, null clears one, they go with the user', () => {
+    const anna = mk('anna');
+    const emil = mk('emil');
+    expect(store.getPreferences(anna.id)).toEqual({});
+    expect(store.patchPreferences(anna.id, { color_mode: 'dark' })).toEqual({ color_mode: 'dark' });
+    expect(store.patchPreferences(anna.id, { show_branch_markers: false })).toEqual({ color_mode: 'dark', show_branch_markers: false });
+    expect(store.getPreferences(emil.id)).toEqual({});
+    expect(store.patchPreferences(anna.id, { color_mode: null })).toEqual({ show_branch_markers: false });
+    expect(() => store.patchPreferences('U-nobody', { color_mode: 'dark' })).toThrow(/no such user/);
+    // A stored value this code doesn't know is dropped, never trusted.
+    store.db.prepare('UPDATE user_preferences SET prefs = ? WHERE user_id = ?').run(JSON.stringify({ color_mode: 'purple', show_branch_markers: true, x: 1 }), anna.id);
+    expect(store.getPreferences(anna.id)).toEqual({ show_branch_markers: true });
+    store.deleteUser(anna.id);
+    expect(store.db.prepare('SELECT COUNT(*) AS n FROM user_preferences').get()).toEqual({ n: 0 });
   });
 
   it('Story 29.9: default_branch is off by default, takes work/<username>/main for editors only, and acts only for editors', () => {
@@ -278,7 +294,7 @@ describe('auth.db on disk', () => {
   it('refuses a newer schema version; two opens of a new file both succeed', async () => {
     const a = AuthStore.open(repo);
     const b = AuthStore.open(repo); // second process-style open: migrations already applied
-    expect(b.schemaVersion()).toBe(3);
+    expect(b.schemaVersion()).toBe(4);
     a.db.prepare("UPDATE schema_meta SET value = '99' WHERE key = 'version'").run();
     a.close();
     b.close();

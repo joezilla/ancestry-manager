@@ -104,6 +104,8 @@ describe('diffRefs summary and pages', () => {
       total: 5,
       counts: { person: { added: 1, deleted: 1, modified: 2, moved: 1 } },
       ids: [a, b, c, d, e],
+      // The moved-only record is left out of the status map.
+      status: { [a!]: 'added', [b!]: 'deleted', [c!]: 'modified', [e!]: 'modified' },
     });
     const byId = Object.fromEntries(page.changes.map((x) => [x.id, x]));
     expect(byId[a!]).toMatchObject({ change: 'added', name: 'Brandt, Karl' });
@@ -316,6 +318,46 @@ describe('diffBranch', () => {
     await expect(diffBranch(root, 'snap/start')).rejects.toMatchObject({ status: 400, code: 'invalid_ref' });
     await expect(diffBranch(root, first.to_sha)).rejects.toMatchObject({ status: 404 });
     await expect(diffBranch(root, 'main')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('the status map: each kind, moved left out, updated-only is modified, types narrows it, kinds filters', async () => {
+    const [a, b, c, d, e] = [1, 2, 3, 4, 5].map((n) => id('P', n));
+    const pl = id('PL', 1);
+    await put(`people/${b}.md`, person(b!, 'Brandt, Anna'));
+    await put(`people/${c}.md`, person(c!, 'Vogel, Emil'));
+    await put(`people/${d}.md`, person(d!, 'Keller, Rosa'));
+    await put(`people/${e}.md`, person(e!, 'Sommer, Paul'));
+    await commit();
+    await git(root, ['checkout', '-q', '-b', 'ai/x/markers']);
+    await put(`people/${a}.md`, person(a!, 'Brandt, Karl'));
+    await del(`people/${b}.md`);
+    await put(`people/${c}.md`, person(c!, 'Vogel, Emil').replace('updated: "2026-01-01T00:00:00Z"', 'updated: "2026-02-02T00:00:00Z"'));
+    await del(`people/${d}.md`);
+    await put(`people/4/${d}.md`, person(d!, 'Keller, Rosa'));
+    await put(`places/${pl}.md`, base(pl, 'place', 'title: Bremen\n'));
+    await commit('branch work');
+    await git(root, ['checkout', '-q', 'main']);
+
+    const first = await diffBranch(root, 'ai/x/markers', { limit: 1 });
+    expect(first.summary!.status).toEqual({ [a!]: 'added', [b!]: 'deleted', [c!]: 'modified', [pl]: 'added' });
+    // total, counts and ids still include the move.
+    expect(first.summary!.total).toBe(5);
+    expect(first.summary!.counts.person).toEqual({ added: 1, deleted: 1, modified: 1, moved: 1 });
+    expect(first.summary!.ids).toContain(d);
+    const later = await diffBranch(root, 'ai/x/markers', { limit: 1, cursor: first.next_cursor! });
+    expect(later.summary).toBeUndefined();
+
+    const places = await diffBranch(root, 'ai/x/markers', { types: ['place'] });
+    expect(places.summary!.status).toEqual({ [pl]: 'added' });
+
+    const deleted = await diffBranch(root, 'ai/x/markers', { kinds: ['deleted'] });
+    expect(deleted.changes.map((x) => x.id)).toEqual([b]);
+    expect(deleted.changes[0]!.name).toBe('Brandt, Anna');
+    const addedPeople = await diffBranch(root, 'ai/x/markers', { kinds: ['added', 'modified'], types: ['person'], limit: 1 });
+    expect(addedPeople.summary!.total).toBe(2);
+    // A cursor is tied to its kinds.
+    await expect(diffBranch(root, 'ai/x/markers', { cursor: addedPeople.next_cursor!, types: ['person'], limit: 1 })).rejects.toMatchObject({ code: 'invalid_cursor' });
+    expect((await diffBranch(root, 'ai/x/markers', { cursor: addedPeople.next_cursor!, kinds: ['modified', 'added'], types: ['person'], limit: 1 })).changes).toHaveLength(1);
   });
 
   it('no shared history is 409; other git failures are not hidden', async () => {

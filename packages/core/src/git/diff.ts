@@ -67,11 +67,22 @@ export interface DiffCounts {
   moved: number;
 }
 
+/** What a change did to a record, for people: a move with the same content is no change. */
+export type ChangeStatus = 'added' | 'modified' | 'deleted';
+
+/** The kinds a `kinds` filter accepts. */
+export const DIFF_STATUS_KINDS: readonly ChangeStatus[] = ['added', 'modified', 'deleted'];
+
 export interface DiffSummary {
   total: number;
   counts: Partial<Record<EntityType, DiffCounts>>;
   /** Every changed id, sorted by type, then id. */
   ids: string[];
+  /**
+   * Each changed record's kind, by id (the web's branch markers). From the same
+   * entries as `counts`, with `moved` left out.
+   */
+  status: Record<string, ChangeStatus>;
 }
 
 export interface DiffPage {
@@ -88,6 +99,8 @@ export interface DiffPage {
 export interface DiffRefsOptions {
   types?: readonly EntityType[];
   ids?: readonly string[];
+  /** Only changes of these kinds (applied like `types`). */
+  kinds?: readonly ChangeStatus[];
   cursor?: string;
   /** Page size, 1–200 (default 50). */
   limit?: number;
@@ -562,8 +575,11 @@ interface CursorData {
   q: string;
 }
 
-const filterKey = (scope: string, types?: readonly string[], ids?: readonly string[]) =>
-  createHash('sha256').update(JSON.stringify([scope, [...(types ?? [])].sort(), [...(ids ?? [])].sort()])).digest('hex').slice(0, 16);
+const filterKey = (scope: string, types?: readonly string[], ids?: readonly string[], kinds?: readonly string[]) =>
+  createHash('sha256')
+    .update(JSON.stringify([scope, [...(types ?? [])].sort(), [...(ids ?? [])].sort(), ...(kinds?.length ? [[...kinds].sort()] : [])]))
+    .digest('hex')
+    .slice(0, 16);
 
 function encodeCursor(c: CursorData): string {
   return Buffer.from(JSON.stringify(c)).toString('base64url');
@@ -610,7 +626,7 @@ async function pageOf(mainRoot: string, entries: RawEntry[]): Promise<{ changes:
 async function diffCommits(mainRoot: string, resolve: () => Promise<{ from: string; to: string }>, opts: DiffRefsOptions, scope: string): Promise<DiffPage> {
   const limit = opts.limit ?? DIFF_PAGE_DEFAULT;
   if (!Number.isInteger(limit) || limit < 1 || limit > DIFF_PAGE_MAX) throw new BranchError(`limit must be 1–${DIFF_PAGE_MAX}`, 400, 'invalid_limit');
-  const q = filterKey(scope, opts.types, opts.ids);
+  const q = filterKey(scope, opts.types, opts.ids, opts.kinds);
   let fromSha: string;
   let toSha: string;
   let offset = 0;
@@ -631,6 +647,10 @@ async function diffCommits(mainRoot: string, resolve: () => Promise<{ from: stri
     const s = new Set(opts.ids);
     entries = entries.filter((e) => s.has(e.id));
   }
+  if (opts.kinds?.length) {
+    const k = new Set<ChangeKind>(opts.kinds);
+    entries = entries.filter((e) => k.has(e.change));
+  }
   const slice = entries.slice(offset, offset + limit);
   const { changes, names } = await pageOf(mainRoot, slice);
   const next = offset + limit < entries.length ? encodeCursor({ f: fromSha, t: toSha, o: offset + limit, q }) : null;
@@ -641,7 +661,9 @@ async function diffCommits(mainRoot: string, resolve: () => Promise<{ from: stri
       const x = (c[e.type] ??= { added: 0, deleted: 0, modified: 0, moved: 0 });
       x[e.change]++;
     }
-    page.summary = { total: entries.length, counts: c, ids: entries.map((e) => e.id) };
+    const status: Record<string, ChangeStatus> = {};
+    for (const e of entries) if (e.change !== 'moved') status[e.id] = e.change;
+    page.summary = { total: entries.length, counts: c, ids: entries.map((e) => e.id), status };
   }
   return page;
 }

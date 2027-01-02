@@ -93,7 +93,7 @@ OTLET_APPDATA=/mnt/cache/appdata/otlet \
   /mnt/cache/appdata/otlet/app/docker/backup-appdata.sh /mnt/user/backups/otlet 14
 ```
 
-The script stops the container (it finishes queued writes first), archives `config/` and `state/` (the index is skipped and rebuilt on demand), starts it again and keeps 14 archives. The archives are mode 0600 because they contain secrets. Writing the **backup** to `/mnt/user/...` is fine; it isn't SQLite in use.
+The script stops the container (it finishes queued writes first), archives `config/` and `state/` (the index is skipped and rebuilt on demand), starts it again and keeps 14 archives. It finds the container named `otlet` (or the name it had before the rename to Otlet, with a warning); for another name set `OTLET_CONTAINER`. When it finds no container it stops without archiving, so it never copies a database in use. The archives are mode 0600 because they contain secrets. Writing the **backup** to `/mnt/user/...` is fine; it isn't SQLite in use.
 
 **Option B: the Appdata Backup plugin.** Include `otlet`. It stops containers while copying.
 

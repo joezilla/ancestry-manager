@@ -33,11 +33,12 @@ import {
   type SnapshotChanges,
   type SnapshotInfo,
 } from '../../api/snapshots';
-import { getBranchChanges, type BranchChanges, type EntityChange } from '../../api/diff';
+import { CHANGE_STATUSES, getBranchChanges, type BranchChanges, type ChangeStatus, type EntityChange } from '../../api/diff';
 import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
+import { invalidateBranchChanges } from '../../branch/branch-status';
 import { ConfirmDeleteDialog, ConfirmDialog, Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import { copyText } from '../../ui/copy-text';
@@ -145,6 +146,12 @@ export function HistoryPage() {
       : abandonedParam
         ? { kind: 'abandoned', tag: abandonedParam }
         : { kind: 'all' };
+  // `?kind=` filters a branch's changes (not main's): an unknown value, or one anywhere else, leaves the URL (ui-rules §2.4).
+  const kindParam = url.get('kind');
+  const kindValid = kindParam === null || (view.kind === 'branch' && view.name !== MAIN_BRANCH && CHANGE_STATUSES.some((k) => k === kindParam));
+  useEffect(() => {
+    if (!kindValid) url.set({ kind: null }, 'replace');
+  }, [kindValid, url]);
   const listedAbandoned = view.kind === 'abandoned' ? abandoned.find((x) => x.tag === view.tag) : undefined;
   // A deep link to a tag older than the list: read that one tag.
   const abandonedTagQ = useQuery({
@@ -164,7 +171,7 @@ export function HistoryPage() {
 
   const [making, setMaking] = useState<'snapshot' | 'branch' | 'hypothesis' | null>(null);
   const open = (patch: Record<string, string | null>) => {
-    url.set({ snapshot: null, branch_name: null, abandoned: null, ...patch }, 'push');
+    url.set({ snapshot: null, branch_name: null, abandoned: null, kind: null, ...patch }, 'push');
     closeSheetOnPhone();
   };
 
@@ -335,7 +342,7 @@ export function HistoryPage() {
           if (hypo) useToastStore.getState().push(`Hypothesis “${b.title || UNTITLED_HYPOTHESIS}” abandoned`);
           const target = hypo ? `/history?abandoned=${encodeURIComponent(tag)}` : '/history';
           // The History screen reads main's refs: refresh main's cache too (this tab may be leaving the branch's).
-          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
+          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey }), invalidateBranchChanges(b.name)]);
           if (viewed === b.name) goTo(MAIN_BRANCH, target);
           else open(hypo ? { abandoned: tag } : {});
           setTimeout(() => dropQueryClient(b.name), 0);
@@ -343,7 +350,8 @@ export function HistoryPage() {
         onMerged={async (res) => {
           useToastStore.getState().push(isHypothesis(b) ? `“${b.title || UNTITLED_HYPOTHESIS}” promoted into main` : `“${branchTitle(b)}” merged into main`);
           // main's records changed: every query of main's cache is out of date.
-          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey }), mainQueryClient.invalidateQueries()]);
+          // A branch kept after the merge has nothing of its own left: its count and markers go.
+          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey }), mainQueryClient.invalidateQueries(), invalidateBranchChanges(b.name)]);
           if (res.branch_deleted) {
             if (viewed === b.name) goTo(MAIN_BRANCH, '/history?branch_name=main');
             else open({ branch_name: MAIN_BRANCH });
@@ -657,6 +665,39 @@ function changeLine(c: EntityChange): string {
   return `${word}: ${c.fields.length} field${c.fields.length === 1 ? '' : 's'}${c.body ? ' and the text' : ''}`;
 }
 
+const KIND_FILTERS: readonly { value: ChangeStatus | null; label: string }[] = [
+  { value: null, label: 'All' },
+  { value: 'added', label: 'New' },
+  { value: 'modified', label: 'Changed' },
+  { value: 'deleted', label: 'Deleted' },
+];
+const KIND_EMPTY: Record<ChangeStatus, string> = { added: 'No new records.', modified: 'No changed records.', deleted: 'No deleted records.' };
+
+/** Which changes of a branch to list (URL `kind`, replace: a refinement of the same page). */
+function KindFilter({ value, onChange }: { value: ChangeStatus | null; onChange: (k: ChangeStatus | null) => void }) {
+  return (
+    <Box role="group" aria-label="Show changes" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }} data-testid="history-kind-filter">
+      {KIND_FILTERS.map((f) => {
+        const on = f.value === value;
+        return (
+          <Button
+            key={f.label}
+            size="small"
+            variant={on ? 'contained' : 'outlined'}
+            disableElevation
+            aria-pressed={on}
+            onClick={() => onChange(f.value)}
+            data-testid={`history-kind-${f.value ?? 'all'}`}
+            sx={{ minHeight: 40, minWidth: 0, px: 1.75, borderRadius: 'var(--radius-full)' }}
+          >
+            {f.label}
+          </Button>
+        );
+      })}
+    </Box>
+  );
+}
+
 /** A diff page's records, each opening the compare dialog; "Show more" loads the next page. */
 function ChangeList({
   heading,
@@ -893,6 +934,10 @@ function BranchDetail({
     };
   }, [holding]);
   const isMain = b.name === MAIN_BRANCH;
+  // `?kind=`: only what the branch added, changed or deleted (the banner's counts link here).
+  const url = useUrlParams();
+  const kindParam = url.get('kind');
+  const kind = CHANGE_STATUSES.find((k) => k === kindParam) ?? null;
   // Your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
   const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
@@ -996,12 +1041,13 @@ function BranchDetail({
         />
       )}
       {isMain && <MergesSection />}
+      {!isMain && <KindFilter value={kind} onChange={(k) => url.set({ kind: k }, 'replace')} />}
       {!isMain && (
         <ChangeList
           heading={hypo ? 'What this hypothesis changed' : 'What this branch changed'}
-          queryKey={['branch-changes', b.name, b.ahead]}
-          load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), limit: 50 }, { signal })).data}
-          empty="No changes of its own yet."
+          queryKey={['branch-changes', b.name, b.ahead, kind ?? 'all']}
+          load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), ...(kind ? { kinds: [kind] } : {}), limit: 50 }, { signal })).data}
+          empty={kind ? KIND_EMPTY[kind] : 'No changes of its own yet.'}
           onCompare={(c) => setComparing({ id: c.id })}
         />
       )}

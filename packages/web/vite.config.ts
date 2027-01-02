@@ -46,8 +46,9 @@ export default defineConfig({
     outDir: 'dist',
     // Story 35.14 — no source maps by default, so the production image ships
     // none (they were ~10 MB). `OTLET_SOURCEMAP=1 vite build` turns them on
-    // for debugging a build.
-    sourcemap: process.env.OTLET_SOURCEMAP === '1',
+    // for debugging a build (ROOTLINE_SOURCEMAP, its name before the rename to
+    // Otlet, is read for one more release).
+    sourcemap: process.env.OTLET_SOURCEMAP === '1' || process.env.ROOTLINE_SOURCEMAP === '1',
     // Story 35.14 — the JS is split per screen, the CSS is not: it is small
     // (~55 kB, ~11 kB gzipped) and one stylesheet in the entry rules out a
     // flash of unstyled content when a screen's code arrives. The order is

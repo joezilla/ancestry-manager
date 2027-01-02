@@ -2,7 +2,7 @@
  * git-refs-spec §6, §8: what changed, per record.
  *
  *   GET /api/diff?id=&from=&to=                        one record between two points (read)
- *   GET /api/branches/changes?name=&types=&cursor=&limit=
+ *   GET /api/branches/changes?name=&types=&kinds=&cursor=&limit=
  *                                                      what a branch changed since it left main (read)
  *
  * MCP: `diff_entity`, `get_branch_changes` (same results).
@@ -13,7 +13,7 @@
  * the path: branch names contain slashes (as 29.4's discard takes it in its body).
  */
 import type { FastifyInstance } from 'fastify';
-import { BranchError, diffBranch, diffDiscarded, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@otlet/core';
+import { BranchError, diffBranch, diffDiscarded, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, DIFF_STATUS_KINDS, SNAPSHOT_SLUG_PATTERN, type ChangeStatus, type DiffPage, type EntityType } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -21,6 +21,7 @@ import { idsIn, namesFor } from '../names.js';
 import { branchProblemDetails } from './branches.js';
 
 const ENTITY_TYPES: ReadonlySet<string> = new Set(DIFF_ENTITY_TYPES);
+const STATUS_KINDS: ReadonlySet<string> = new Set(DIFF_STATUS_KINDS);
 
 const mainRoot = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
 
@@ -67,12 +68,12 @@ export async function executeDiffEntity(ctx: ServerContext, requestId: string, a
   }
 }
 
-/** One page's arguments (`types`, `cursor`, `limit`), shared by branch and snapshot changes. */
+/** One page's arguments (`types`, `kinds`, `cursor`, `limit`), shared by branch and snapshot changes. */
 export function parsePageArgs(
   requestId: string,
   args: Record<string, unknown>,
   label: string,
-): { types?: EntityType[]; cursor?: string; limit?: number } | ProblemDetails {
+): { types?: EntityType[]; kinds?: ChangeStatus[]; cursor?: string; limit?: number } | ProblemDetails {
   let types: EntityType[] | undefined;
   if (args.types !== undefined) {
     const list = Array.isArray(args.types) ? args.types : typeof args.types === 'string' ? args.types.split(',') : null;
@@ -80,6 +81,14 @@ export function parsePageArgs(
       return validationProblem(requestId, `${label}: types must be record types (${[...ENTITY_TYPES].join(', ')})`);
     }
     types = list.map((t) => (t as string).trim()) as EntityType[];
+  }
+  let kinds: ChangeStatus[] | undefined;
+  if (args.kinds !== undefined) {
+    const list = Array.isArray(args.kinds) ? args.kinds : typeof args.kinds === 'string' ? args.kinds.split(',') : null;
+    if (!list || list.some((k) => typeof k !== 'string' || !STATUS_KINDS.has(k.trim()))) {
+      return validationProblem(requestId, `${label}: kinds must be ${DIFF_STATUS_KINDS.join(', ')}`);
+    }
+    kinds = list.map((k) => (k as string).trim()) as ChangeStatus[];
   }
   let limit: number | undefined;
   if (args.limit !== undefined) {
@@ -89,12 +98,12 @@ export function parsePageArgs(
   }
   const cursor = args.cursor === undefined ? undefined : str(args.cursor);
   if (args.cursor !== undefined && !cursor) return validationProblem(requestId, `${label}: cursor must be the next_cursor of an earlier page`);
-  return { ...(types ? { types } : {}), ...(cursor ? { cursor } : {}), ...(limit !== undefined ? { limit } : {}) };
+  return { ...(types ? { types } : {}), ...(kinds ? { kinds } : {}), ...(cursor ? { cursor } : {}), ...(limit !== undefined ? { limit } : {}) };
 }
 
 export async function executeGetBranchChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>, opts: { discarded?: boolean } = {}): Promise<unknown> {
-  const extra = Object.keys(args).find((k) => !['name', 'types', 'cursor', 'limit'].includes(k));
-  if (extra) return validationProblem(requestId, `branch changes: unexpected property '${extra}' (allowed: name, types, cursor, limit)`);
+  const extra = Object.keys(args).find((k) => !['name', 'types', 'kinds', 'cursor', 'limit'].includes(k));
+  if (extra) return validationProblem(requestId, `branch changes: unexpected property '${extra}' (allowed: name, types, kinds, cursor, limit)`);
   const name = str(args.name);
   if (!name) return validationProblem(requestId, 'branch changes: name must be a branch name');
   const pageArgs = parsePageArgs(requestId, args, 'branch changes');

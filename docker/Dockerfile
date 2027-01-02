@@ -42,12 +42,14 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app /app
+# The app's own defaults (OTLET_SERVER_MODE=on, OTLET_CONFIG_DIR=/config,
+# OTLET_STATE_DIR=/state, OTLET_DATA_REPO_ROOT=/data, OTLET_APP_VERSION from
+# IMAGE_APP_VERSION) are set by docker/entrypoint.mjs, not here: an OTLET_*
+# ENV baked into the image would beat an ANCESTRY_* override (the names before
+# the rename). Maintenance commands therefore go through the entrypoint too
+# (`entrypoint.mjs cli <script.ts>`).
 ENV NODE_ENV=production \
-    OTLET_APP_VERSION=${APP_VERSION} \
-    OTLET_SERVER_MODE=on \
-    OTLET_CONFIG_DIR=/config \
-    OTLET_STATE_DIR=/state \
-    OTLET_DATA_REPO_ROOT=/data \
+    IMAGE_APP_VERSION=${APP_VERSION} \
     HOST=0.0.0.0 \
     PORT=3000 \
     MCP_TRANSPORT=streamable-http \

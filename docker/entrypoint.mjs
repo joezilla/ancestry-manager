@@ -16,19 +16,31 @@ function fail(message) {
 }
 
 // Environment names before the rename to Otlet (ANCESTRY_*) still work for one
-// release: copy each to its OTLET_* name when that is unset. The server repeats
-// the copy and warns once per old name (names only).
-for (const key of Object.keys(process.env)) {
-  if (!key.startsWith('ANCESTRY_') || key === 'ANCESTRY_') continue;
-  const next = `OTLET_${key.slice('ANCESTRY_'.length)}`;
-  if (process.env[next] === undefined) process.env[next] = process.env[key];
+// release: the server's own copy (core env-names.ts: old name to new when the
+// new one is unset or empty, one warning per old name, names only) runs here
+// first, so the checks below see the same folders the server will use.
+const { applyPreOtletEnvNames } = await import('/app/packages/core/dist/config/env-names.js');
+applyPreOtletEnvNames(process.env);
+
+// The image's defaults. They are applied here, after the copy above, and not
+// baked into the image as ENV: a baked OTLET_* value would count as "set" and
+// silently beat an old ANCESTRY_* override. An empty value counts as unset.
+const IMAGE_DEFAULTS = {
+  OTLET_APP_VERSION: process.env.IMAGE_APP_VERSION || '',
+  OTLET_SERVER_MODE: 'on',
+  OTLET_CONFIG_DIR: '/config',
+  OTLET_STATE_DIR: '/state',
+  OTLET_DATA_REPO_ROOT: '/data',
+};
+for (const [key, value] of Object.entries(IMAGE_DEFAULTS)) {
+  if ((process.env[key] ?? '').trim() === '' && value !== '') process.env[key] = value;
 }
 
 if (uid === 0) {
   process.stderr.write('[entrypoint] warning: running as root; set `user: "99:100"` in the compose file (Unraid nobody:users)\n');
 }
 
-for (const dir of [process.env.OTLET_CONFIG_DIR || '/config', process.env.OTLET_STATE_DIR || '/state', process.env.OTLET_DATA_REPO_ROOT || '/data']) {
+for (const dir of [process.env.OTLET_CONFIG_DIR, process.env.OTLET_STATE_DIR, process.env.OTLET_DATA_REPO_ROOT]) {
   let st;
   try {
     st = statSync(dir);

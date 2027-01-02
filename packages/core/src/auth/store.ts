@@ -5,6 +5,7 @@ import Database, { type Database as DatabaseType } from 'better-sqlite3';
 import { ulid } from 'ulid';
 import { STATE_DIR_GITIGNORE } from '../index-db/database.js';
 import { stateDir } from '../config/paths.js';
+import { applyPreferencesPatch, cleanPreferences, type Preferences, type PreferencesPatch } from './preferences.js';
 
 /**
  * The identity store `auth.db` (ADR-P4 decision 2, spec §2).
@@ -198,6 +199,14 @@ const MIGRATIONS: string[] = [
   /* 3 — a per-user workspace: that user's web writes go to
      work/<username>/main. Nullable, no default: off for everyone. */ `
   ALTER TABLE users ADD COLUMN default_branch TEXT;
+  `,
+  /* 4 — display preferences per person (dark mode, branch markers), so they
+     follow the person to every device: a JSON object of known keys. */ `
+  CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    prefs      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
   `,
 ];
 
@@ -451,6 +460,31 @@ export class AuthStore {
       const ownersBefore = this.activeOwnerCount();
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
       if (ownersBefore > 0 && this.activeOwnerCount() === 0) throw new AuthStoreError('there must always be at least one active owner', 'last_owner');
+    }).immediate();
+  }
+
+  /* ---------------- preferences ---------------- */
+
+  /** A user's stored preferences (only what they set; no row is none). */
+  getPreferences(userId: string): Preferences {
+    const row = this.db.prepare<[string], { prefs: string }>('SELECT prefs FROM user_preferences WHERE user_id = ?').get(userId);
+    if (!row) return {};
+    try {
+      return cleanPreferences(JSON.parse(row.prefs));
+    } catch {
+      return {};
+    }
+  }
+
+  /** Apply a validated change (null clears a key) and return the result. */
+  patchPreferences(userId: string, patch: PreferencesPatch): Preferences {
+    return this.db.transaction((): Preferences => {
+      if (!this.getUser(userId)) throw new AuthStoreError('no such user', 'not_found');
+      const next = applyPreferencesPatch(this.getPreferences(userId), patch);
+      this.db
+        .prepare('INSERT INTO user_preferences (user_id, prefs, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = excluded.updated_at')
+        .run(userId, JSON.stringify(next), this.iso());
+      return next;
     }).immediate();
   }
 

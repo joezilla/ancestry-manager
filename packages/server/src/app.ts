@@ -31,7 +31,7 @@ import { assertWritePolicyListed, decideRefWrite, isReadCapability, refWriteRefu
  * (accounts, settings, sync with GitHub, blob maintenance, the live stream,
  * the branch list itself).
  */
-const MAIN_ONLY = /^\/api\/(auth|users|tokens|settings|server|sync|blobs|blob_queue|branches|diff|snapshots|health|events|audit|perf_stats|perf_reset|staged-writes\/stream)(\/|$)/;
+const MAIN_ONLY = /^\/api\/(auth|me|users|tokens|settings|server|sync|blobs|blob_queue|branches|diff|snapshots|health|events|audit|perf_stats|perf_reset|staged-writes\/stream)(\/|$)/;
 export function isMainOnlyRoute(url: string): boolean {
   return MAIN_ONLY.test(url);
 }
@@ -44,6 +44,7 @@ import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { registerServerSyncRoutes } from './routes/server-sync.js';
 import { registerDataSyncRoutes } from './routes/data-sync.js';
 import { registerServerSetupRoutes } from './routes/server-setup.js';
+import { registerPreferencesRoutes } from './routes/preferences.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
 import { sendProblem } from './plugins/error-handler.js';
 
@@ -279,6 +280,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await registerAllRoutes(app, ctx, registry);
+  // Display preferences per person (auth.db), or one shared record in local mode.
+  registerPreferencesRoutes(app, ctx, auth?.store);
 
   // Perf mode (OTLET_PERF=1): aggregate core's timing events,
   // monitor the event loop, and serve /api/perf_stats (404 when off).

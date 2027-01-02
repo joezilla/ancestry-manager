@@ -3,12 +3,15 @@
  * they are `OTLET_*` now. For one release the old names still work: at start,
  * every `ANCESTRY_<X>` is copied to `OTLET_<X>` when that is not set, and each
  * old name gets one warning (the name only, never the value). When both are
- * set, the new name wins and the old one is reported as ignored.
+ * set, the new name wins and the old one is reported as ignored. An empty or
+ * blank value counts as unset on either side, as everywhere else in the app:
+ * an empty new name does not block the old one, and an empty old name is
+ * neither copied nor warned about.
  *
  * Runs once per process, first thing when `@otlet/core` loads (see
  * `index.ts`), so every reader below sees only the new names. The container
- * entrypoint does the same copy for the folders it checks before the server
- * starts.
+ * entrypoint calls this same function before it applies the image's defaults,
+ * so an old name still overrides them.
  */
 
 export const PRE_OTLET_ENV_PREFIX = 'ANCESTRY_';
@@ -39,10 +42,10 @@ export function applyPreOtletEnvNames(env: Env = process.env, warn: (message: st
   for (const from of Object.keys(env).sort()) {
     if (!from.startsWith(PRE_OTLET_ENV_PREFIX) || from.length === PRE_OTLET_ENV_PREFIX.length) continue;
     const value = env[from];
-    if (value === undefined) continue;
+    if (isUnset(value)) continue;
     const to = otletEnvName(from);
     // Equal values: an earlier copy (the container entrypoint) already took it over.
-    if (env[to] === undefined || env[to] === value) {
+    if (isUnset(env[to]) || env[to] === value) {
       env[to] = value;
       report.copied.push({ from, to });
       if (!warned.has(from)) warn(`warning: ${from} is an old name; rename it to ${to} (the old name is read for one more release)`);
@@ -53,6 +56,10 @@ export function applyPreOtletEnvNames(env: Env = process.env, warn: (message: st
     warned.add(from);
   }
   return report;
+}
+
+function isUnset(v: string | undefined): boolean {
+  return v === undefined || v.trim() === '';
 }
 
 function defaultWarn(message: string): void {

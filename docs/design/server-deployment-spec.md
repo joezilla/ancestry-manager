@@ -11,10 +11,10 @@ Terms:
 
 | | Local mode | Server mode, configured | Server mode, not configured |
 |---|---|---|---|
-| Turned on by | default | `OTLET_SERVER_MODE=on` (image) | same, with no data repo resolved |
+| Turned on by | default | `OTLET_SERVER_MODE=on` (image entrypoint) | same, with no data repo resolved |
 | Auth | as configured (default off) | **on** (implied; an explicit `OTLET_AUTH=off` refuses to start) | on |
 | Data repo | required (throws at start, as today) | required | none yet |
-| State folder | `OTLET_STATE_DIR`, else `<repo>/.otlet-state` | `OTLET_STATE_DIR` (**required**, the image sets `/state`) | same |
+| State folder | `OTLET_STATE_DIR`, else `<repo>/.otlet-state` | `OTLET_STATE_DIR` (**required**, the image entrypoint sets `/state`) | same |
 | Logs | JSON on stderr (as today) | JSON on stderr | JSON on stderr |
 | Push | manual (FR56) | scheduler (§6) | none |
 | Wizard / Settings → Server | never | Settings → Server | wizard |
@@ -256,7 +256,7 @@ Rules:
 - **Stage `build`:** corepack pnpm (the version from `package.json`), `pnpm install --frozen-lockfile`, `pnpm -r build` (with `APP_VERSION`, `APP_REVISION`, `APP_BUILD_TIME` build arguments for the build info), then `pnpm install --frozen-lockfile --prod` in place to drop dev dependencies (`tsx` stays, for the CLIs). *(The plan had a separate `prod-deps` stage; as built it is this step.)*
 - **Final stage:** the same base plus `git`, `openssh-client`, `tini`, `ca-certificates`, `libnss-wrapper` and `ffmpeg` (Debian has no ffprobe-only package; ffprobe gives audio/video uploads their duration, codec and dimensions, and `docker/smoke.sh` checks it). The health check is a Node script (`docker/healthcheck.mjs`, no curl). The entrypoint gives the compose uid a user entry through nss_wrapper when it has none, because OpenSSH refuses to run without one (found in 28.4).
   - Copy the whole `/app` tree from the build stage (`COPY --from=build /app /app`), after the in-place production install; only `packages/web/src` and the web `node_modules` are removed there. *(The plan copied `dist/` folders and production `node_modules` selectively.)*
-  - `ENV NODE_ENV=production OTLET_APP_VERSION=${APP_VERSION} OTLET_SERVER_MODE=on OTLET_CONFIG_DIR=/config OTLET_STATE_DIR=/state OTLET_DATA_REPO_ROOT=/data HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`.
+  - `ENV NODE_ENV=production IMAGE_APP_VERSION=${APP_VERSION} HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`. The entrypoint then sets `OTLET_SERVER_MODE=on OTLET_CONFIG_DIR=/config OTLET_STATE_DIR=/state OTLET_DATA_REPO_ROOT=/data` and `OTLET_APP_VERSION` (from `IMAGE_APP_VERSION`) where they are unset or empty, after reading the pre-rename `ANCESTRY_*` names, so an old name still overrides them.
   - `ENTRYPOINT ["tini","--","node","/app/docker/entrypoint.mjs"]`. The entrypoint creates `HOME` and `TMPDIR`, checks the volumes are writable (with a clear message naming the uid), then starts the server.
   - `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 CMD ["node", "/app/docker/healthcheck.mjs"]`.
   - No `USER` line (compose sets it); world-readable app files; no writable path outside the volumes.

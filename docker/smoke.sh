@@ -120,9 +120,23 @@ docker rm -f "$NAME" >/dev/null
 mv "$TMP/data/.otlet-state" "$TMP/data/.ancestry-manager-state"
 run -e ANCESTRY_SESSION_IDLE_DAYS=7
 wait_healthy | grep -q '"status":"ready"' || fail "with the old names the server should be ready, not back in setup"
-[[ -f "$TMP/data/.otlet-state/server.lock" && ! -e "$TMP/data/.ancestry-manager-state" ]] || fail "the old state folder was not renamed to .otlet-state"
-docker logs "$NAME" 2>&1 | grep -q "ANCESTRY_SESSION_IDLE_DAYS is an old name" || fail "no warning for the old env name"
-say "old names: folder renamed, env name read with a warning"
+[[ -f "$TMP/data/.otlet-state/server.lock" && ! -d "$TMP/data/.ancestry-manager-state" ]] || fail "the old state folder was not renamed to .otlet-state"
+[[ -f "$TMP/data/.ancestry-manager-state" ]] || fail "no note file left at the old state folder's path (an older version could start there)"
+# Read the log first: `docker logs | grep -q` fails under pipefail when grep stops early (SIGPIPE).
+logs=$(docker logs "$NAME" 2>&1)
+grep -q "ANCESTRY_SESSION_IDLE_DAYS is an old name" <<<"$logs" || fail "no warning for the old env name"
+say "old names: folder renamed (note file left behind), env name read with a warning"
+
+say "an old-name override beats the image's default, and an empty new name does not block it"
+docker rm -f "$NAME" >/dev/null
+mkdir -p "$TMP/state/old-name-probe"
+[ "$(id -u)" = 0 ] && chown -R "$RUN_AS" "$TMP/state/old-name-probe"
+run -e OTLET_STATE_DIR= -e ANCESTRY_STATE_DIR=/state/old-name-probe
+wait_healthy >/dev/null
+[[ -f "$TMP/state/old-name-probe/auth.db" ]] || fail "ANCESTRY_STATE_DIR was ignored: the image default (or the empty OTLET_STATE_DIR) won"
+logs=$(docker logs "$NAME" 2>&1)
+grep -q "ANCESTRY_STATE_DIR is an old name; rename it" <<<"$logs" || fail "no warning for ANCESTRY_STATE_DIR"
+say "old-name override: state written to /state/old-name-probe"
 
 say "recreate the container: state survives"
 docker rm -f "$NAME" >/dev/null

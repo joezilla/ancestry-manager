@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router';
 import type { BranchList } from '../../api/branches';
 import type { BranchChanges } from '../../api/diff';
 
@@ -35,6 +35,11 @@ const withDev: BranchList = { branches: [{ name: 'main', ahead: 0, behind: 0, op
 const page = (over: Partial<BranchChanges>): BranchChanges => ({ branch: 'dev', from_sha: 'a', to_sha: 'b', changes: [], names: {}, next_cursor: null, ...over });
 const change = (id: string, name: string | null) => ({ id, type: 'person', name, change: 'modified' as const, fields: [{ path: '/display_name', from: 'a', to: 'b' }] as never });
 
+function Where() {
+  const l = useLocation();
+  return <div data-testid="where">{`${l.pathname}${l.search} ${useNavigationType()}`}</div>;
+}
+
 let lastQc: QueryClient;
 function renderAt(url: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -43,6 +48,7 @@ function renderAt(url: string) {
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[url]}>
         <HistoryPage />
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -130,5 +136,25 @@ describe('CompareDialog title (Story 35.9)', () => {
     const title = await screen.findByText('Unknown person');
     expect(title.closest('#snap-compare-title')).not.toBeNull();
     expect(screen.queryByText(P2)).toBeNull();
+  });
+});
+
+describe('History ?kind= cleanup', () => {
+  it('an unknown kind, or one where it does not apply (main, the snapshot list), leaves the URL with replace; a valid one stays', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(withDev));
+    mock(diff.getBranchChanges).mockResolvedValue(ok(page({})));
+    for (const [from, to] of [
+      ['/history?branch_name=dev&kind=junk', '/history?branch_name=dev'],
+      ['/history?branch_name=dev&kind=moved', '/history?branch_name=dev'],
+      ['/history?branch_name=main&kind=added', '/history?branch_name=main'],
+      ['/history?kind=added', '/history'],
+    ] as const) {
+      const v = renderAt(from);
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(`${to} REPLACE`));
+      v.unmount();
+    }
+    renderAt('/history?branch_name=dev&kind=deleted');
+    await screen.findByTestId('history-kind-filter');
+    expect(screen.getByTestId('where')).toHaveTextContent('/history?branch_name=dev&kind=deleted POP');
   });
 });

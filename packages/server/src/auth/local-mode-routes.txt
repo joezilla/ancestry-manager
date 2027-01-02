@@ -113,4 +113,5 @@
 ├── /api/update_attachment_translation (POST)
 ├── /api/update_evidence_attachments (POST)
 ├── /api/mark_disambiguation_relation (POST)
+├── /api/me/preferences (GET, HEAD, PATCH)
 └── * (HEAD, GET)

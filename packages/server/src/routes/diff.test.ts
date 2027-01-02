@@ -83,7 +83,7 @@ describe('diff routes and tools', () => {
     const r = await get('/api/branches/changes?name=try/bremen&limit=1');
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.branch).toBe('try/bremen');
-    expect(r.body.summary).toEqual({ total: 2, counts: { person: { added: 1, deleted: 0, modified: 1, moved: 0 } }, ids: [P1, P2] });
+    expect(r.body.summary).toEqual({ total: 2, counts: { person: { added: 1, deleted: 0, modified: 1, moved: 0 } }, ids: [P1, P2], status: { [P1]: 'added', [P2]: 'modified' } });
     expect((r.body.changes as Body[]).map((c) => c.id)).toEqual([P1]);
     expect(r.body.names).toMatchObject({ [P2]: 'Brandt, Anna' });
     const next = await get(`/api/branches/changes?name=try/bremen&limit=1&cursor=${r.body.next_cursor as string}`);
@@ -92,6 +92,34 @@ describe('diff routes and tools', () => {
     expect(next.body.next_cursor).toBeNull();
     const places = await get('/api/branches/changes?name=try/bremen&types=place');
     expect((places.body.summary as Body).total).toBe(0);
+    expect((places.body.summary as Body).status).toEqual({});
+  });
+
+  it('kinds filters the changes like types; a bad kind names the allowed values; a discarded tag carries the status map', async () => {
+    const added = await get('/api/branches/changes?name=try/bremen&kinds=added');
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    expect((added.body.changes as Body[]).map((c) => c.id)).toEqual([P1]);
+    expect(added.body.summary).toMatchObject({ total: 1, status: { [P1]: 'added' } });
+    const both = await get('/api/branches/changes?name=try/bremen&kinds=added,modified&limit=1');
+    expect((both.body.summary as Body).total).toBe(2);
+    const bad = await get('/api/branches/changes?name=try/bremen&kinds=moved');
+    expect(bad.status).toBe(400);
+    expect(String(bad.body.detail)).toMatch(/added, modified, deleted/);
+    // MCP takes an array and answers the same.
+    const mcp = await h.call('get_branch_changes', { name: 'try/bremen', kinds: ['added'] });
+    expect(mcp.body).toEqual(added.body);
+    expect((await h.call('get_branch_changes', { name: 'try/bremen', kinds: ['nope'] })).ok).toBe(false);
+    // Snapshot changes take no kinds: a real snapshot answers, and the same request with kinds is refused for kinds.
+    await git(root, ['tag', 'snap/vorher', 'main']);
+    expect((await get('/api/snapshots/changes?slug=vorher')).status).toBe(200);
+    const snapKinds = await get('/api/snapshots/changes?slug=vorher&kinds=added');
+    expect(snapKinds.status).toBe(400);
+    expect(String(snapKinds.body.detail)).toMatch(/unexpected property 'kinds'/);
+    // An abandoned hypothesis' kept tip (HTTP only).
+    await git(root, ['tag', 'discarded/try/bremen/20270101T000000Z', 'try/bremen']);
+    const gone = await get(`/api/branches/changes?name=${encodeURIComponent('discarded/try/bremen/20270101T000000Z')}&limit=1`);
+    expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+    expect((gone.body.summary as Body).status).toEqual({ [P1]: 'added', [P2]: 'modified' });
   });
 
   it('refuses main, unknown branches, bad limits, types and ids', async () => {

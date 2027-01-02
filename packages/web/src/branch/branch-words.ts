@@ -62,3 +62,16 @@ export function reviewItemTitle(b: Pick<BranchInfo, 'title' | 'kind' | 'opened_b
   }
   return title;
 }
+
+/**
+ * Where a branch's changes are, in the words the banner uses, for branch
+ * markers ("New on this hypothesis"): "on this branch" (plain and `ai/`),
+ * "on this hypothesis", "in your workspace" / "in this workspace".
+ */
+export type ChangePlace = 'on this branch' | 'on this hypothesis' | 'in your workspace' | 'in this workspace';
+
+export function changePlaceOf(b: Pick<BranchInfo, 'kind' | 'name'>, yourWorkspace: boolean): ChangePlace {
+  if (isHypothesis(b)) return 'on this hypothesis';
+  if (isWorkspace(b)) return yourWorkspace ? 'in your workspace' : 'in this workspace';
+  return 'on this branch';
+}
