@@ -3260,3 +3260,35 @@ captions without me writing the prompt.
 ### Story 38.5 (later): Import from SD cards and USB sticks
 A Lightroom-style import window in the companion: detects a card or stick, shows only what Otlet doesn't have, grid
 with stars and reject, album picker, front/back pairing for scans, then the same upload and hand-off as 38.3/38.4.
+
+## Epic 39: Otlet in Unraid's app store (planned 2027-01-02, owner request; after 3.0.0 and Epic 33)
+
+List Otlet in Unraid **Community Applications (CA)** so it installs from the Apps tab. CA reads template XML from a
+public, active GitHub repository submitted at https://ca.unraid.net/submit (sign-in with the owner's Unraid account);
+moderators review it, and approved templates appear within a couple of hours. References:
+https://ca.unraid.net/submit/help/repository-xml and https://ca.unraid.net/submit/help/xml-field-reference.
+
+**Order (owner, 2027-01-02):** after the 3.0.0 release (template, icon and image links point at `main` and
+`:latest`, which must be Otlet first) and after the Claude plugin (Epic 33) is done and published, so the listing
+and its forum thread can point at both.
+
+**Owner actions (need the owner's accounts):** post the forum support thread, sign in to ca.unraid.net and submit,
+answer moderator requests.
+
+### Story 39.1: Template ready for Community Applications
+As a person browsing Unraid's Apps tab, I want a clean Otlet template, so that installing it just works.
+- One Otlet template only: CA scans every XML in the repo, so retire `docker/unraid/ancestry-manager.xml` (or keep
+  store templates in a separate repo such as `joezilla/unraid-templates`; decide in the story).
+- Template fields checked against the CA field reference: `Support` = the forum thread, `Project` = getotlet.com,
+  `Icon` = the PNG on `main`, `Category`, `Overview` (plain, short), `TemplateURL`, `Requires` if any, no secrets or
+  personal defaults; variables `OTLET_*` with blank values as optional overrides.
+- Passes the CA validator and scanner at /submit/new; the Unraid install guide on getotlet.com says "install from
+  Apps" first, the manual template second.
+
+### Story 39.2: Forum thread and submission
+As the owner, I want the support thread text and a submission checklist, so that I can publish the listing in one
+sitting.
+- Draft of the "[Support] Otlet" forum post: what it is, links (getotlet.com, repo, changelog), first-run notes,
+  backups, where to report problems.
+- Submission checklist; after approval, the README and docs site mention the Apps tab, and the listing is tested
+  with a fresh install from the Apps tab on the owner's box.
