@@ -60,6 +60,16 @@ describe('BranchPool', () => {
     expect(indexedName(repo.index, testPlaceId(1))).toBe('Renamed on main');
   });
 
+  it('a hand commit on main not yet indexed is caught up before the copy (Review 35.17)', async () => {
+    await commitTestPlace(repo.root, testPlaceId(3), 'Handdorf'); // by hand: main's index and index-head lag
+    expect(indexedName(repo.index, testPlaceId(3))).toBeNull();
+    await createBranch(repo.root, 'fresh');
+    const ctx = await pool.open('fresh');
+    expect(indexedName(ctx.index, testPlaceId(3))).toBe('Handdorf');
+    expect(indexedName(repo.index, testPlaceId(3))).toBe('Handdorf');
+    expect(await readIndexHead(repo.root)).toBe(await repo.head());
+  });
+
   it('drops main’s batches, replays and open-batch proposals from the copy', async () => {
     repo.index.db.prepare("INSERT INTO batches (batch_id, started_by_agent, started_at) VALUES ('B-open', 'a', 'x')").run();
     repo.index.db.prepare("INSERT INTO processed_requests (request_id, processed_at, result_json) VALUES ('R-1', 'x', '{}')").run();

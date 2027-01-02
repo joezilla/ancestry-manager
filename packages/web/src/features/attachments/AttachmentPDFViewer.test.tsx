@@ -83,5 +83,7 @@ describe('AttachmentPDFViewer — entity-fetch error path (Story 14.1 review P6)
     // PDFViewer's Document NEVER mounts when the entity fetch fails — there
     // is no bytes URL to render.
     expect(screen.queryByTestId('pdf-document')).toBeNull();
+    // Nor the lazy viewer (Story 35.14): not even its loading placeholder.
+    expect(screen.queryByTestId('pdf-viewer-loading')).toBeNull();
   });
 });

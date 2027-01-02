@@ -4,40 +4,49 @@ import { Navigate } from './ui/Link';
 import { AuthGate } from './auth/AuthGate';
 import { AuthOnly, RequireCap } from './auth/RequireCap';
 import { LoginPage, PasswordPage, SetupPage } from './auth/AuthScreens';
-import { TokensPage } from './features/account/TokensPage';
-import { UsersPage } from './features/account/UsersPage';
-import { LaterPage } from './shell/LaterPage';
-import PeopleList from './routes/people-list';
-import PeopleDetail from './routes/people-detail';
-import PeopleDetailEdit from './routes/people-detail-edit';
-import PeopleDetailEditRelationships from './routes/people-detail-edit-relationships';
-import SourcesList from './routes/sources-list';
-import SourcesDetail from './routes/sources-detail';
-import PlacesDetail from './routes/places-detail';
-import ArtifactsList from './routes/artifacts-list';
-import ArtifactsDetail from './routes/artifacts-detail';
-import ReviewQueue from './routes/review-queue';
-import { TodosPage } from './features/todos/TodosPage';
-import { QualityPage } from './features/quality/QualityPage';
-import { AlbumsPage } from './features/albums/AlbumsPage';
-import { CollectionsPage } from './features/collections/CollectionsPage';
-import { HistoryPage } from './features/history/HistoryPage';
-import { PhotoViewerPage } from './features/photos/PhotoViewerPage';
-import ReviewQueueDetail from './routes/review-queue-detail';
-import ReviewQueueBranch from './routes/review-queue-branch';
-import Inbox from './routes/inbox';
-import Disambiguation from './routes/disambiguation';
-import Export from './routes/export';
-import Search from './routes/search';
-import SmartGroupsRoute from './routes/smart-groups';
-import SmartGroupsDetailRoute from './routes/smart-groups-detail';
-import CategoriesRoute from './routes/categories';
-import CategoriesBrowseRoute from './routes/categories-browse';
-import NotFound from './routes/not-found';
-import Settings from './routes/settings';
-import Maintenance from './routes/maintenance';
 import { ServerSetupPage } from './features/server/ServerSetupPage';
-import { ServerSettingsPage } from './features/server/ServerSettingsPage';
+import { lazyScreen } from './lazy-screen';
+
+// Story 35.14 — every screen inside the shell loads on demand, so the first
+// download carries the shell and the tree (the landing page) only. The shell
+// wraps its <Outlet> in <Suspense> (ui/RouteFallback); navigations are
+// transitions, so the old screen stays until the new one's code has arrived.
+// The auth screens above stay eager: they are small and the first paint in
+// auth mode. A screen whose code fails to load (an old tab after a rebuild)
+// reloads the page once (lazy-screen.ts).
+const TokensPage = lazyScreen(() => import('./features/account/TokensPage').then((m) => ({ default: m.TokensPage })));
+const UsersPage = lazyScreen(() => import('./features/account/UsersPage').then((m) => ({ default: m.UsersPage })));
+const LaterPage = lazyScreen(() => import('./shell/LaterPage').then((m) => ({ default: m.LaterPage })));
+const PeopleList = lazyScreen(() => import('./routes/people-list'));
+const PeopleDetail = lazyScreen(() => import('./routes/people-detail'));
+const PeopleDetailEdit = lazyScreen(() => import('./routes/people-detail-edit'));
+const PeopleDetailEditRelationships = lazyScreen(() => import('./routes/people-detail-edit-relationships'));
+const SourcesList = lazyScreen(() => import('./routes/sources-list'));
+const SourcesDetail = lazyScreen(() => import('./routes/sources-detail'));
+const PlacesDetail = lazyScreen(() => import('./routes/places-detail'));
+const ArtifactsList = lazyScreen(() => import('./routes/artifacts-list'));
+const ArtifactsDetail = lazyScreen(() => import('./routes/artifacts-detail'));
+const ReviewQueue = lazyScreen(() => import('./routes/review-queue'));
+const TodosPage = lazyScreen(() => import('./features/todos/TodosPage').then((m) => ({ default: m.TodosPage })));
+const QualityPage = lazyScreen(() => import('./features/quality/QualityPage').then((m) => ({ default: m.QualityPage })));
+const AlbumsPage = lazyScreen(() => import('./features/albums/AlbumsPage').then((m) => ({ default: m.AlbumsPage })));
+const CollectionsPage = lazyScreen(() => import('./features/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })));
+const HistoryPage = lazyScreen(() => import('./features/history/HistoryPage').then((m) => ({ default: m.HistoryPage })));
+const PhotoViewerPage = lazyScreen(() => import('./features/photos/PhotoViewerPage').then((m) => ({ default: m.PhotoViewerPage })));
+const ReviewQueueDetail = lazyScreen(() => import('./routes/review-queue-detail'));
+const ReviewQueueBranch = lazyScreen(() => import('./routes/review-queue-branch'));
+const Inbox = lazyScreen(() => import('./routes/inbox'));
+const Disambiguation = lazyScreen(() => import('./routes/disambiguation'));
+const Export = lazyScreen(() => import('./routes/export'));
+const Search = lazyScreen(() => import('./routes/search'));
+const SmartGroupsRoute = lazyScreen(() => import('./routes/smart-groups'));
+const SmartGroupsDetailRoute = lazyScreen(() => import('./routes/smart-groups-detail'));
+const CategoriesRoute = lazyScreen(() => import('./routes/categories'));
+const CategoriesBrowseRoute = lazyScreen(() => import('./routes/categories-browse'));
+const NotFound = lazyScreen(() => import('./routes/not-found'));
+const Settings = lazyScreen(() => import('./routes/settings'));
+const Maintenance = lazyScreen(() => import('./routes/maintenance'));
+const ServerSettingsPage = lazyScreen(() => import('./features/server/ServerSettingsPage').then((m) => ({ default: m.ServerSettingsPage })));
 
 /**
  * Single source of truth for the SPA's route tree.

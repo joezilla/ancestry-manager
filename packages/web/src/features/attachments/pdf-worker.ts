@@ -21,7 +21,8 @@
  * Both come from the same `node_modules/pdfjs-dist` install here, so the
  * version is the same by construction. (Story 14.1 pitfall #2.)
  *
- * Imported from `main.tsx` for its side effect.
+ * Imported for its side effect by `PDFViewer.tsx` (Story 35.14: it used to run
+ * at boot from `main.tsx`; now it loads with the lazy viewer chunk).
  */
 import { pdfjs } from 'react-pdf';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';

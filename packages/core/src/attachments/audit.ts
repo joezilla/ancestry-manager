@@ -191,48 +191,115 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
  * find its files, so GC treats them as referenced. Snapshots
  * (`snap/*`) too, so viewing one never finds its files gone. Also
  * (spec §10): the tip of every local branch as well, and staging files at
- * those tips (a branch's open `create_attachment` proposal from 31.2). One
- * `ls-tree` per ref, one `cat-file --batch` for the distinct blobs.
+ * those tips (a branch's open `create_attachment` proposal from 31.2).
+ * The blob ids come from {@link refBlobIds}; one `cat-file --batch` reads the distinct blobs.
  */
 async function refReferences(dataRepoRoot: string, extraTips: readonly string[] = []): Promise<Set<string>> {
   const out = new Set<string>();
   if (!(await isGitRepo(dataRepoRoot))) return out; // not a git repo: nothing tagged
+  const blobs = await refBlobIds(dataRepoRoot, extraTips);
+  if (blobs.size === 0) return out;
+  const text = await git(dataRepoRoot, ['cat-file', '--batch'], { input: [...blobs].join('\n') + '\n' });
+  for (const m of text.matchAll(/^\s*sha256:\s*['"]?([0-9a-fA-F]{64})/gm)) out.add(m[1]!.toLowerCase());
+  return out;
+}
+
+const ZERO_OID = /^0+$/;
+/** Modes of entries that are not blobs: a gitlink (submodule) and "no file". Every other mode (legacy 100664 included) is a blob. */
+const NOT_BLOB_MODES = new Set(['160000', '000000', '040000']);
+/** Trees diffed against the base per `diff-tree --stdin` call, so one call's output stays bounded. */
+const DIFF_TREES_PER_CALL = 16;
+
+/**
+ * Tests only (exported for them): the ids of every blob under the attachment
+ * records and `staging/` folders at the tip of every local branch, remote-tracking
+ * ref, `discarded/`, `merged/` and `snap/` tag, and of each remote tip in
+ * `extraTips`: the union of one `ls-tree -r` per ref, read with a bounded
+ * amount of work (I-14). One tree (main's when it has one) is listed in full;
+ * every other distinct tree only for what differs from it (`diff-tree --stdin`,
+ * a bounded number of trees per call). A file equal to the listed tree's is
+ * in that listing, so the union is the same. A ref that names no commit or
+ * tree (made by hand) is skipped; a ref or remote tip whose object, commit or
+ * tree is missing fails the audit (skipping it would make its files look unused).
+ */
+export async function refBlobIds(dataRepoRoot: string, extraTips: readonly string[] = []): Promise<Set<string>> {
+  const blobs = new Set<string>();
   // Remote-tracking refs too (another copy's branches, fetched by the upstream check).
   // Storage review (2027-01-01): main's tip too. The checkout on disk may be on
   // another branch, and then files used only on main would look unused. A git
   // error here fails the audit: skipping the refs would make their files look unused.
-  const refs = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
+  const listed = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
     .split('\n')
     .map((t) => t.trim())
     .filter(Boolean)
-    .map((t) => t.slice(t.lastIndexOf(' ') + 1));
-  const blobs = new Set<string>();
-  const list = async (ref: string): Promise<void> => {
-    const listing = await git(dataRepoRoot, ['ls-tree', '-r', `${ref}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/']);
-    for (const line of listing.split('\n')) {
-      const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
-      if (m) blobs.add(m[1]!);
+    .map((t) => ({ name: t.slice(0, t.lastIndexOf(' ')), oid: t.slice(t.lastIndexOf(' ') + 1) }));
+  const refs = [...new Set(listed.map((r) => r.oid))];
+  const tips = [...new Set(extraTips)];
+  if (refs.length === 0 && tips.length === 0) return blobs;
+  const objects = await resolveObjects(dataRepoRoot, [...new Set([...refs, ...tips])]);
+  const distinct = new Set<string>();
+  for (const ref of refs) {
+    const o = objects.get(ref)!;
+    // A missing object (corrupt ref, partial clone, gc race) is an error, never skipped.
+    if (o.type === 'missing' || o.peeled === 'missing') throw new Error('blob audit: cannot read a branch or tag tip (its object is missing)');
+    if (o.peeled === 'commit' || o.peeled === 'tree') {
+      // A commit whose tree can't be read is an error, never skipped.
+      if (!o.tree) throw new Error('blob audit: cannot read a branch or tag tip (its tree is missing)');
+      distinct.add(o.tree);
     }
-  };
-  for (const ref of new Set(refs)) {
-    try {
-      await list(ref);
-    } catch (err) {
-      // A ref that names no commit (made by hand) can't hold attachments; the audit goes on.
-      // Storage review: a commit that can't be listed is an error, never skipped.
-      const isCommit = await git(dataRepoRoot, ['cat-file', '-e', `${ref}^{commit}`]).then(() => true, () => false);
-      if (isCommit) throw new Error(`blob audit: cannot read a branch or tag tip (${(err as Error).message.split('\n')[0]})`, { cause: err });
-    }
+    // else: a ref that names a blob (made by hand) can't hold attachments; the audit goes on.
   }
   // The remote's tips (read by the caller): one that can't be read is fatal, never skipped.
-  for (const tip of new Set(extraTips)) {
-    await list(tip).catch((err: unknown) => {
-      throw new Error(`blob audit: cannot read a branch or tag tip from the remote (${(err as Error).message.split('\n')[0]})`, { cause: err });
-    });
+  for (const tip of tips) {
+    const tree = objects.get(tip)?.tree;
+    if (!tree) throw new Error('blob audit: cannot read a branch or tag tip from the remote (the commit is missing)');
+    distinct.add(tree);
   }
-  if (blobs.size === 0) return out;
-  const text = await git(dataRepoRoot, ['cat-file', '--batch'], { input: [...blobs].join('\n') + '\n' });
-  for (const m of text.matchAll(/^\s*sha256:\s*['"]?([0-9a-fA-F]{64})/gm)) out.add(m[1]!.toLowerCase());
+  if (distinct.size === 0) return blobs;
+  const folders = ['--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/'];
+  // Main's tree as the base: most refs differ from it least (branches open from it).
+  const mainOid = listed.find((r) => r.name === 'refs/heads/main')?.oid;
+  const mainTree = mainOid ? objects.get(mainOid)?.tree : undefined;
+  const base = mainTree && distinct.has(mainTree) ? mainTree : [...distinct][0]!;
+  const others = [...distinct].filter((t) => t !== base);
+  const listing = await git(dataRepoRoot, ['ls-tree', '-r', base, ...folders]);
+  for (const line of listing.split('\n')) {
+    const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
+    if (m) blobs.add(m[1]!);
+  }
+  for (let at = 0; at < others.length; at += DIFF_TREES_PER_CALL) {
+    const batch = others.slice(at, at + DIFF_TREES_PER_CALL);
+    // `<base> <tree>` per line; raw output, one `:<old mode> <new mode> <old> <new> <status>\t<path>` line per change.
+    const diff = await git(dataRepoRoot, ['diff-tree', '--stdin', '-r', '--no-renames', '--no-commit-id', ...folders], { input: batch.map((t) => `${base} ${t}`).join('\n') + '\n' });
+    for (const line of diff.split('\n')) {
+      const m = /^:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]{40,64}) [A-Z]/.exec(line);
+      if (m && !NOT_BLOB_MODES.has(m[1]!) && !ZERO_OID.test(m[2]!)) blobs.add(m[2]!);
+    }
+  }
+  return blobs;
+}
+
+/**
+ * For each object id, in one `cat-file --batch-check`: its own type, the type
+ * it peels to (`^{}`: a tag's target) and its tree (`^{tree}`). `missing` means
+ * git can't find that object; a tree is absent when the object peels to no
+ * commit or tree, or that tree is missing.
+ */
+async function resolveObjects(dataRepoRoot: string, oids: readonly string[]): Promise<Map<string, { type: string; peeled: string; tree: string | null }>> {
+  const out = new Map<string, { type: string; peeled: string; tree: string | null }>();
+  if (oids.length === 0) return out;
+  const input = oids.flatMap((o) => [o, `${o}^{}`, `${o}^{tree}`]).join('\n') + '\n';
+  const lines = (await git(dataRepoRoot, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input })).split('\n');
+  const typeOf = (line: string | undefined): { oid: string; type: string } => {
+    const m = /^([0-9a-f]{40,64}) (\w+)$/.exec((line ?? '').trim());
+    return m ? { oid: m[1]!, type: m[2]! } : { oid: '', type: 'missing' };
+  };
+  for (const [i, oid] of oids.entries()) {
+    const own = typeOf(lines[i * 3]);
+    const peeled = typeOf(lines[i * 3 + 1]);
+    const tree = typeOf(lines[i * 3 + 2]);
+    out.set(oid, { type: own.type, peeled: peeled.type, tree: tree.type === 'tree' ? tree.oid : null });
+  }
   return out;
 }
 
@@ -294,6 +361,11 @@ async function storedBlobs(store: BlobStore): Promise<Map<string, BlobListing>> 
 
 /** Read-only audit of records against the store. */
 export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean; extraTips?: readonly string[] } = {}): Promise<BlobAuditReport> {
+  return (await auditWithListing(ctx, opts)).report;
+}
+
+/** {@link auditBlobs}, also returning the store listing it made (so a caller need not list the store again). */
+async function auditWithListing(ctx: AuditContext, opts: { verify?: boolean; extraTips?: readonly string[] }): Promise<{ report: BlobAuditReport; stored: Map<string, BlobListing> }> {
   const [{ records, invalid, extraRefs }, staged, queued, stored, onRefs, inWorktrees] = await Promise.all([
     attachmentRecords(ctx.dataRepoRoot),
     stagedReferences(ctx.dataRepoRoot),
@@ -349,7 +421,7 @@ export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean; ex
       if (actual !== b.sha256) report.corrupt_blobs.push({ sha256: b.sha256, problem: 'hash_mismatch', actual_sha256: actual });
     }
   }
-  return report;
+  return { report, stored };
 }
 
 export interface UnreferencedBlob {
@@ -379,9 +451,9 @@ function checkGraceDays(graceDays: number): number {
 }
 
 /** Unreferenced blobs, split by the grace period: by stored age, and never deletable when used recently. */
-async function classifyUnreferenced(ctx: AuditContext, graceDays: number, nowMs: number, extraTips?: readonly string[]): Promise<UnreferencedReport> {
+async function classifyUnreferenced(ctx: AuditContext, graceDays: number, nowMs: number, extraTips?: readonly string[]): Promise<UnreferencedReport & { stored: Map<string, BlobListing> }> {
   const since = nowMs - graceDays * DAY_MS;
-  const [report, history, uploads] = await Promise.all([auditBlobs(ctx, extraTips ? { extraTips } : {}), recentlyReferenced(ctx.dataRepoRoot, since), recentBlobUploads(ctx.dataRepoRoot, since)]);
+  const [{ report, stored }, history, uploads] = await Promise.all([auditWithListing(ctx, extraTips ? { extraTips } : {}), recentlyReferenced(ctx.dataRepoRoot, since), recentBlobUploads(ctx.dataRepoRoot, since)]);
   const out: UnreferencedReport = { deletable: [], within_grace: [], age_unknown: [], grace_days: graceDays };
   for (const b of report.unreferenced_blobs) {
     const t = b.modified ? Date.parse(b.modified) : Number.NaN;
@@ -393,12 +465,13 @@ async function classifyUnreferenced(ctx: AuditContext, graceDays: number, nowMs:
     const recentlyUsed = history.has(b.sha256) || uploads.has(b.sha256);
     (!recentlyUsed && nowMs - t >= graceDays * DAY_MS ? out.deletable : out.within_grace).push({ ...b, age_days, ...(recentlyUsed ? { recently_used: true } : {}) });
   }
-  return out;
+  return { ...out, stored };
 }
 
 /** Read-only: unreferenced blobs, split by the grace period (default 7 days). */
 export async function findUnreferencedBlobs(ctx: AuditContext, opts: { graceDays?: number; now?: () => number; extraTips?: readonly string[] } = {}): Promise<UnreferencedReport> {
-  return classifyUnreferenced(ctx, checkGraceDays(opts.graceDays ?? 7), (opts.now ?? Date.now)(), opts.extraTips);
+  const { stored: _stored, ...report } = await classifyUnreferenced(ctx, checkGraceDays(opts.graceDays ?? 7), (opts.now ?? Date.now)(), opts.extraTips);
+  return report;
 }
 
 export interface DeleteUnreferencedResult {
@@ -438,7 +511,8 @@ export async function deleteUnreferencedBlobs(
     const deletable = new Map(fresh.deletable.map((b) => [b.sha256, b]));
     const young = new Set(fresh.within_grace.map((b) => b.sha256));
     const unknown = new Set(fresh.age_unknown.map((b) => b.sha256));
-    const stored = await storedBlobs(ctx.blobStore);
+    // The listing the re-check just made (one store listing, not two: a full R2 sweep each, I-14).
+    const stored = fresh.stored;
 
     for (const sha256 of [...new Set(opts.sha256s)]) {
       if (failure !== undefined) result.skipped.push({ sha256, reason: 'not_attempted' });

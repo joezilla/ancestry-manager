@@ -130,7 +130,7 @@ describe('Story 14.1 wiring smokes', () => {
     );
 
     // PDFViewer renders inside an AttachmentSlot (kind=doc dispatch).
-    expect(await screen.findByTestId('pdf-viewer')).toBeInTheDocument();
+    expect(await screen.findByTestId('pdf-viewer', undefined, { timeout: 10_000 })).toBeInTheDocument(); // lazy viewer (Story 35.14)
     // With no scan image, the PDF takes the main viewer (not "no image attached")
     // and is not repeated in the side column.
     expect(screen.getByTestId('source-main-document')).toContainElement(screen.getByTestId('pdf-viewer'));
@@ -197,7 +197,7 @@ describe('Story 14.1 wiring smokes', () => {
     );
 
     // PDFViewer renders inside an AttachmentSlot (kind=doc dispatch).
-    expect(await screen.findByTestId('pdf-viewer')).toBeInTheDocument();
+    expect(await screen.findByTestId('pdf-viewer', undefined, { timeout: 10_000 })).toBeInTheDocument(); // lazy viewer (Story 35.14)
     // With no scan image, the PDF takes the main viewer (not "no image attached")
     // and is not repeated in the side column.
     expect(screen.getByTestId('source-main-document')).toContainElement(screen.getByTestId('pdf-viewer'));
@@ -228,6 +228,6 @@ describe('Story 14.1 wiring smokes', () => {
     await waitFor(() => {
       expect(screen.getByTestId('source-upload-file-preview')).toBeInTheDocument();
       expect(screen.getByTestId('pdf-viewer')).toBeInTheDocument();
-    });
+    }, { timeout: 10_000 }); // lazy viewer (Story 35.14)
   });
 });

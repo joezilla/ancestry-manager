@@ -13,7 +13,9 @@
  * here; `AttachmentSlot` extends to route them.
  */
 
-export { PDFViewer } from './PDFViewer';
+// Story 35.14 — the barrel exports the lazy viewer under the old name: a static
+// re-export of './PDFViewer' would put react-pdf into every screen using it.
+export { LazyPDFViewer as PDFViewer } from './LazyPDFViewer';
 export type { PDFViewerProps } from './PDFViewer';
 export { AttachmentPDFViewer } from './AttachmentPDFViewer';
 export type { AttachmentPDFViewerProps } from './AttachmentPDFViewer';

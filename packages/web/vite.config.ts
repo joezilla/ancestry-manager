@@ -44,6 +44,19 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // Story 35.14 — no source maps by default, so the production image ships
+    // none (they were ~10 MB). `ROOTLINE_SOURCEMAP=1 vite build` turns them on
+    // for debugging a build.
+    sourcemap: process.env.ROOTLINE_SOURCEMAP === '1',
+    // Story 35.14 — the JS is split per screen, the CSS is not: it is small
+    // (~55 kB, ~11 kB gzipped) and one stylesheet in the entry rules out a
+    // flash of unstyled content when a screen's code arrives. The order is
+    // not quite as before: stylesheets reached only from lazy modules
+    // (ui/markdown.css, react-pdf's two) now come after the entry's own.
+    // Checked rule by rule at review: no rule of equal specificity that can
+    // match the same element changes winner, and dark.css (variables on
+    // html.dark) is unaffected. Re-check if a lazy module's CSS starts
+    // overriding shared classes.
+    cssCodeSplit: false,
   },
 });

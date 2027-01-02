@@ -169,7 +169,7 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
   // A proposal git has not recorded yet (an unflushed batched
   // write) is committed first, so its decided row can be rebuilt from history.
   try {
-    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
+    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity, opts.index);
   } catch (err) {
     return { ok: false, errors: [{ path: '/', message: `could not commit the proposal before its decision: ${(err as Error).message}` }] };
   }

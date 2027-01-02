@@ -3,7 +3,7 @@ import { Box, Skeleton } from '@mui/material';
 import { ProblemDetailsDisplay } from '../../ui';
 import { attachmentFileUrl } from '../../api/entities';
 import { useAttachmentDetail } from './use-attachment-detail';
-import { PDFViewer } from './PDFViewer';
+import { LazyPDFViewer as PDFViewer } from './LazyPDFViewer';
 
 export interface AttachmentPDFViewerProps {
   /** AT-<ULID> — fetched via `useAttachmentDetail`. */

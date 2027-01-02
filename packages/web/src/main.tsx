@@ -7,9 +7,8 @@ import '@rootline/css';
 // Dark mode: the palette mirrored under html.dark (after the tokens, so it wins).
 import './theme/dark.css';
 
-// Story 14.1 — bootstrap the pdfjs-dist worker before any <PDFViewer> mounts.
-// Side-effect-only import; see features/attachments/pdf-worker.ts.
-import './features/attachments/pdf-worker';
+// Story 35.14 — the pdfjs-dist worker bootstrap (features/attachments/pdf-worker.ts)
+// is imported by the PDF viewer itself, which loads on demand (LazyPDFViewer).
 
 import { StrictMode, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
