@@ -38,6 +38,6 @@
   },
   "devDependencies": {
     "form-data": "^4.0.7",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.18"
   }
 }
