@@ -11,7 +11,7 @@ import { redactingChildLoggerFactory, serverLoggerOptions } from './log-redactio
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
 import { registerRequestIdPlugin } from './plugins/request-id.js';
-import { registerStaticSpaPlugin } from './plugins/static-spa.js';
+import { isNeverSpaPath, registerStaticSpaPlugin } from './plugins/static-spa.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
@@ -218,6 +218,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerLoggingPlugin(app);
   await registerErrorHandlerPlugin(app);
 
+  // OAuth discovery and its fallback endpoints answer a JSON 404 before any
+  // other rule (sign-in, the network-bind "only /mcp" rule, the local-mode Host
+  // guard, server setup): an MCP client's Connect then learns that there is no
+  // OAuth, instead of meeting a 401 or 403 that reads as "sign in here".
+  // Nothing runs for these paths, so no other route becomes reachable.
+  // The body also carries OAuth's error fields, so a client that reads it as an
+  // OAuth error (after POST /register) shows the sentence, not a parse failure.
+  app.addHook('onRequest', async (request, reply) => {
+    const pattern = request.routeOptions?.url;
+    if (typeof pattern === 'string' && pattern !== '' && pattern !== '/*') return;
+    if (!isNeverSpaPath(request.url)) return;
+    const detail = NO_OAUTH_DETAIL;
+    sendProblem(
+      reply,
+      problem({ type: ERROR_TYPES.not_found, title: 'Not found', status: 404, detail, requestId: request.requestId, extras: { error: 'invalid_request', error_description: detail } }),
+    );
+    return reply;
+  });
+
   // Multipart parser for `/api/upload_attachment`.
   // Limit to one file per request; cap each file at UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES
   // (the maximum across all kinds). Per-kind hard caps are enforced inside
@@ -322,6 +341,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   return app;
 }
+
+/** What a client probing for OAuth is told (see the OAuth hook in buildApp). */
+export const NO_OAUTH_DETAIL = 'Otlet has no OAuth sign-in. Give the client your Otlet token instead: it sends it to /mcp as Authorization: Bearer <token>.';
 
 /** What answers while the server setup is unfinished. */
 export function setupAllowed(method: string, url: string): boolean {

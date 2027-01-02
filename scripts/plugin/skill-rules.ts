@@ -7,10 +7,11 @@
  *   characters, the same as the skill's folder name;
  * - `description`: a string of at most 1,024 characters;
  * - and, as the Claude API's skill rules add, no XML tags in the description
- *   and no reserved word ("anthropic", "claude") in the name.
+ *   (checked strictly: no `<` or `>` at all) and no reserved word
+ *   ("anthropic", "claude") in the name.
  *
- * Used by `plugin:skill-zips` (which refuses to package a skill that breaks
- * them) and by the plugin drift guard (so CI fails first).
+ * Used by `plugin:skill-zips`, which refuses to package a skill that breaks
+ * them; its test runs them over the real plugin, so CI fails first.
  */
 
 export const SKILL_NAME_MAX = 64;
@@ -22,18 +23,22 @@ const RESERVED = ['anthropic', 'claude'] as const;
 export function skillUploadProblems(folder: string, frontmatter: Record<string, unknown>): string[] {
   const problems: string[] = [];
   const { name, description } = frontmatter;
-  if (typeof name !== 'string' || name === '') {
+  if (name === undefined || name === null || name === '') {
     problems.push('name is missing');
+  } else if (typeof name !== 'string') {
+    problems.push(`name must be a string (it is ${typeof name})`);
   } else {
     if (name !== folder) problems.push(`name "${name}" differs from its folder "${folder}"`);
     if (name.length > SKILL_NAME_MAX) problems.push(`name is ${name.length} characters (at most ${SKILL_NAME_MAX})`);
     if (!NAME_PATTERN.test(name)) problems.push(`name "${name}" may only use lowercase letters, digits and single hyphens`);
   }
-  if (typeof description !== 'string' || description.trim() === '') {
+  if (description === undefined || description === null || (typeof description === 'string' && description.trim() === '')) {
     problems.push('description is missing');
+  } else if (typeof description !== 'string') {
+    problems.push(`description must be a string (it is ${typeof description}; quote it in the frontmatter)`);
   } else {
     if (description.length > SKILL_DESCRIPTION_MAX) problems.push(`description is ${description.length} characters (at most ${SKILL_DESCRIPTION_MAX})`);
-    if (/[<>]/.test(description)) problems.push('description contains < or > (no XML tags)');
+    if (/[<>]/.test(description)) problems.push('description contains < or > (the upload allows no XML tags, and this check refuses both signs to be safe); reword it');
   }
   if (typeof name === 'string') {
     for (const word of RESERVED) if (name.includes(word)) problems.push(`name contains the reserved word "${word}"`);

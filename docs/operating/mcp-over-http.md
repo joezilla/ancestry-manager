@@ -112,7 +112,7 @@ while your dev server is running.)
      "mcpServers": {
        "otlet": {
          "command": "/Users/<you>/.nvm/versions/node/v24.24.0/bin/npx",
-         "args": ["-y", "mcp-remote", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}", "--allow-http", "--no-oauth"],
+         "args": ["-y", "mcp-remote@latest", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}", "--allow-http", "--no-oauth"],
          "env": {
            "PATH": "/Users/<you>/.nvm/versions/node/v24.24.0/bin:/usr/bin:/bin",
            "AUTH_HEADER": "Bearer <MCP_HTTP_TOKEN>"
@@ -124,9 +124,12 @@ while your dev server is running.)
 
    Without a token on loopback, drop the `--header` pair and `AUTH_HEADER`. (`mcp-remote` substitutes
    `${AUTH_HEADER}` from `env`; this keeps the space in "Bearer <token>" out of the arguments.)
-   `--allow-http` permits a plain `http://` address (drop it for `https://`); `--no-oauth` makes a
-   refused token an error instead of a browser sign-in, which Otlet doesn't offer.
-   For a server on another machine, replace the URL (prefer an SSH tunnel or Tailscale, see above).
+   `--no-oauth` makes a refused token an error instead of a browser sign-in, which Otlet doesn't
+   offer (`@latest`: older `mcp-remote` versions lack it). `--allow-http` permits plain `http://` and
+   belongs only with a loopback address like this one (or an SSH tunnel to it). **Never combine it
+   with an `http://` address on your network**: the token would cross the network unencrypted. For a
+   server on another machine, use an SSH tunnel, Tailscale or an `https://` address without
+   `--allow-http` (see above).
 4. Quit Claude Desktop completely and reopen it. The Otlet tools appear under the tools (hammer /
    connector) menu; if not, check `~/Library/Logs/Claude/mcp-server-otlet.log`.
 

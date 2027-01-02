@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
  * Asset misses (paths with a non-html file extension like `.css`, `.png`,
  * `.js`) get a real 404 Problem-Details instead of the SPA HTML — so
  * browsers can detect broken `<link>`/`<img>`/`<script>` references. So do
- * `/.well-known/…` and `/mcp/…` (see `isNeverSpaPath`).
+ * the OAuth discovery paths (see `isNeverSpaPath`; app.ts answers them first).
  *
  * Environment knobs:
  *   STATIC_SPA_DISABLED   accepts '1'|'true'|'yes'|'on' (case-insensitive)
@@ -33,23 +33,34 @@ import { fileURLToPath } from 'node:url';
 
 const ASSET_EXT_PATTERN = /\.[a-z0-9]{1,8}$/i;
 
+/** OAuth endpoints an MCP client falls back to when it finds no metadata (MCP spec 2025-03-26). */
+const OAUTH_FALLBACK_PATHS = new Set(['/authorize', '/token', '/register']);
+
 /**
  * Paths no web-app route uses, which MCP clients probe while looking for
  * OAuth: `/.well-known/…` (protected-resource and authorization-server
- * metadata) and anything under `/mcp/` (the spec also tries
- * `<mcp path>/.well-known/…`). Otlet offers no OAuth (clients send a bearer
- * token), so these answer a JSON 404: served the web app's HTML instead, a
- * client such as Claude Desktop's Connect failed with a JSON parse error.
+ * metadata), anything under `/mcp/` (the spec also tries
+ * `<mcp path>/.well-known/…`) and the fallback endpoints `/authorize`,
+ * `/token` and `/register`. Otlet offers no OAuth (clients send a bearer
+ * token), so these answer a JSON 404 in every mode: served the web app's
+ * HTML, a 401 login problem or a 403 instead, a client such as Claude
+ * Desktop's Connect failed with a parse error or kept looking for a sign-in.
+ *
+ * Decided on the path the router sees: percent-decoded, dot segments and
+ * repeated slashes resolved, case ignored. A path that can't be decoded is
+ * tested as sent.
  */
 export function isNeverSpaPath(url: string): boolean {
-  let p = url.split('?', 1)[0]?.split('#', 1)[0] ?? url;
+  const raw = url.split('?', 1)[0]?.split('#', 1)[0] ?? url;
+  let p = raw;
   try {
-    p = decodeURIComponent(p);
+    p = decodeURIComponent(raw);
   } catch {
-    return true;
+    p = raw;
   }
-  p = p.toLowerCase();
-  return p === '/.well-known' || p.startsWith('/.well-known/') || p.startsWith('/mcp/');
+  p = path.posix.normalize(p).toLowerCase();
+  const bare = p.length > 1 ? p.replace(/\/+$/, '') : p;
+  return bare === '/.well-known' || p.startsWith('/.well-known/') || p.startsWith('/mcp/') || OAUTH_FALLBACK_PATHS.has(bare);
 }
 
 function envTruthy(value: string | undefined): boolean {

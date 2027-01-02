@@ -4,9 +4,12 @@
  *
  * - Names always use `/` (claude.ai refuses archives with backslash paths).
  * - Every entry gets the same timestamp (1980-01-01, the format's earliest),
- *   so the same files give the same bytes.
+ *   so the same files give the same bytes on the same Node version (its zlib
+ *   does the deflating).
  * - Files are deflated; directories are stored as empty `name/` entries.
- * - No ZIP64: archives and files stay far below 4 GiB here.
+ *   An executable file keeps its executable bit.
+ * - No ZIP64: more than 65,535 entries or 4 GiB is refused with an error
+ *   (the upload limits are far lower; skill-zips.ts checks those).
  */
 import { crc32, deflateRawSync } from 'node:zlib';
 
@@ -15,13 +18,21 @@ export interface ZipEntry {
   path: string;
   /** File contents; omitted for a directory. */
   data?: Buffer;
+  /** True for a file with an executable bit on disk; stored as 0755. */
+  executable?: boolean;
 }
+
+export class ZipLimitError extends Error {}
+
+const ZIP32_MAX_ENTRIES = 0xffff;
+const ZIP32_MAX_BYTES = 0xffffffff;
 
 const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1; // 1980-01-01
 const UTF8_NAMES = 0x0800;
 const MADE_BY_UNIX = (3 << 8) | 20;
 const FILE_MODE = 0o100644;
+const EXEC_MODE = 0o100755;
 const DIR_MODE = 0o040755;
 
 function checkPath(p: string, isDir: boolean): void {
@@ -33,6 +44,7 @@ function checkPath(p: string, isDir: boolean): void {
 
 /** Build a ZIP archive from the entries, in the order given. */
 export function createZip(entries: readonly ZipEntry[]): Buffer {
+  if (entries.length > ZIP32_MAX_ENTRIES) throw new ZipLimitError(`${entries.length} entries: more than ${ZIP32_MAX_ENTRIES} needs ZIP64, which this writer doesn't support`);
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   const seen = new Set<string>();
@@ -47,6 +59,9 @@ export function createZip(entries: readonly ZipEntry[]): Buffer {
     const method = isDir ? 0 : 8;
     const body = isDir ? raw : deflateRawSync(raw, { level: 9 });
     const crc = isDir ? 0 : crc32(raw);
+    if (raw.length > ZIP32_MAX_BYTES || offset + 30 + name.length + body.length > ZIP32_MAX_BYTES) {
+      throw new ZipLimitError(`${entry.path}: past 4 GiB needs ZIP64, which this writer doesn't support`);
+    }
 
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
@@ -78,7 +93,7 @@ export function createZip(entries: readonly ZipEntry[]): Buffer {
     central.writeUInt16LE(0, 32); // comment
     central.writeUInt16LE(0, 34); // disk
     central.writeUInt16LE(0, 36); // internal attributes
-    central.writeUInt32LE((((isDir ? DIR_MODE : FILE_MODE) << 16) | (isDir ? 0x10 : 0)) >>> 0, 38);
+    central.writeUInt32LE((((isDir ? DIR_MODE : entry.executable ? EXEC_MODE : FILE_MODE) << 16) | (isDir ? 0x10 : 0)) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
     centrals.push(central, name);
 

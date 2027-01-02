@@ -1,6 +1,6 @@
 # Story 33.4: Claude Desktop and claude.ai packaging
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-02 by bmad-create-story on lane-j (from dev at bb7ba00). Source: epics.md Epic 33 (owner decisions 2026-12-31, cross-cutting ACs, Story 33.4; Story 33.5 for what is left to the wrap-up), Stories 33.1-33.3 (files, Review Findings, Completion Notes), the owner's test of the plugin in Claude Desktop on 2027-01-02 (facts below), project-context.md, CLAUDE.md (Plugin rule), plugins/otlet/, docs/operating/claude-plugin.md, docs/operating/mcp-over-http.md (Claude Desktop bridge), packages/server/src/plugins/static-spa.ts, transport/streamable-http.ts, auth/plugin.ts, app.ts, mcp-tools/claude-plugin.test.ts; Anthropic's current docs on custom connectors, skills, plugin platform support (read 2027-01-02) and the mcp-remote README. -->
 
@@ -68,6 +68,48 @@ so that I can connect Claude to my archive from whichever Claude app I use, with
 - [x] T3 `otlet-research` prefix paragraph (AC 6)
 - [x] T4 Docs (AC 7): `claude-plugin.md`, `mcp-over-http.md` Desktop section, plugin README, CHANGELOG
 - [x] T5 Verify (AC 8)
+
+### Review Findings (2027-01-02)
+
+Code review (Blind Hunter 17, Edge Case Hunter + Acceptance Auditor 14; 31 raw findings, 24 after merging duplicates): **24 patches** (all applied, owner pre-approved), **2 deferred** (owner checks split off patched findings, in `deferred-work.md`), **1 dismissed** (part of a patched finding).
+
+**What a real MCP client sees now** (throwaway server on port 3996 from `packages/web/e2e/serve.mjs`, scratch repo, `/mcp` on with a Settings token; `@modelcontextprotocol/sdk` 1.32.3 `StreamableHTTPClientTransport`; stopped by its own pid, temp files removed):
+
+- Without a token and without an auth provider: `StreamableHTTPError: Streamable HTTP error: Error POSTing to endpoint: {"jsonrpc":"2.0","error":{"code":-32001,"message":"Unauthorized: send Authorization: Bearer <token> (generate one on the Settings screen)"},"id":null}` after one `POST /mcp -> 401`.
+- Without a token, with an OAuth auth provider (what *Connect* does): `POST /mcp -> 401`, `GET /.well-known/oauth-protected-resource/mcp -> 404`, `GET /.well-known/oauth-protected-resource -> 404`, `GET /.well-known/oauth-authorization-server -> 404`, `GET /.well-known/openid-configuration -> 404`, `POST /register -> 404`, then `InvalidRequestError: Otlet has no OAuth sign-in. Give the client your Otlet token instead: it sends it to /mcp as Authorization: Bearer <token>.` Before the last patch (plain Problem Details body) the same flow ended with `ServerError: HTTP 404: Invalid OAuth error response: … Raw body: {…}`; the 404 body now also carries `error: invalid_request` and `error_description`.
+- With the token: connected, 71 tools. Without any token configured (loopback, Host check): connected.
+- `curl` without a token: GET and POST `/mcp` both answer `401`, `WWW-Authenticate: Bearer realm="otlet-mcp"`, JSON-RPC error `-32001` (auth mode too: the token check runs before the method check; with a valid token a GET answers 405). Documented in the guide's 5.1 check, now a POST with a JSON-RPC body.
+
+**Patches (24, applied):**
+
+- [x] [Review][Patch] **Network bind answered 403 to OAuth probes; auth mode answered `POST /register` with a 401 login problem** (edge 1, 2) One `onRequest` hook in `app.ts`, registered before sign-in, the network-bind "only /mcp" rule, the local Host guard and server setup, answers a JSON 404 for `isNeverSpaPath` paths when no real route matched; nothing else runs, so nothing else becomes reachable (remote `/people`, `/api/health`, `/mcpx` still 403, tested) [app.ts]
+- [x] [Review][Patch] **OAuth fallback endpoints** (edge 2) `/authorize`, `/token`, `/register` join the never-SPA paths; no web client route uses them (router: `settings/tokens` only) [static-spa.ts]
+- [x] [Review][Patch] **Decode error returned true** (blind 8) An undecodable path is tested as sent (`/search/50%` keeps the web app) [static-spa.ts, static-spa.test.ts]
+- [x] [Review][Patch] **No normalisation** (blind 9, edge 11) Decoded, `path.posix.normalize`d (repeated slashes, dot segments), case-folded; trailing slash ignored for exact paths [static-spa.ts]
+- [x] [Review][Patch] **Full-app tests for `/mcp/` and `/mcp/.well-known/…`** (blind 3, edge 12) Local mode on a loopback bind and on a network bind (remote and loopback client), auth mode with and without a bad token: the six required paths plus `/.well-known/oauth-protected-resource/mcp`, `POST /mcp/`, `//.well-known/…`, `/authorize`, `POST /token`, `POST /register` [app-local-origin-guard.test.ts, auth/tokens.test.ts]
+- [x] [Review][Patch] **`process.env` set inside a test** (blind 14) `vi.stubEnv` / `vi.unstubAllEnvs` [auth/tokens.test.ts]
+- [x] [Review][Patch] **Zips packed the working tree** (blind 2, edge 3) Files from `git ls-files -z` in the plugin folder; outside a git checkout only `.claude-plugin/`, `.mcp.json`, `README.md`, `skills/`; OS junk never; tests with an untracked `.env`, `node_modules` and a swap file [skill-zips.ts]
+- [x] [Review][Patch] **Symlinks skipped silently** (blind 7, edge 4) Refused with `SkillZipError` naming the file [skill-zips.ts]
+- [x] [Review][Patch] **Output cleared before the zips were built** (blind 4) Every zip is built (paths checked, limits checked) before anything is removed or written [skill-zips.ts]
+- [x] [Review][Patch] **`--out` inside the plugin; stale zips in `--out`** (edge 5) Refused inside (or equal to) the plugin folder; in an `--out` folder that already holds `otlet-plugin.zip`, old `.zip` files are removed (after building), any other folder is left alone [skill-zips.ts]
+- [x] [Review][Patch] **No ZIP64, no upload limits** (blind 5, edge 6) `ZipLimitError` past 65,535 entries or 4 GiB; per zip at most 5,000 files, 200 MB unpacked and 200 MB packed (Anthropic: claude.com/docs/plugins/platform-support, Cowork plugin guide "200 MB uncompressed", support article "zip under 200 MB") [zip.ts, skill-zips.ts]
+- [x] [Review][Patch] **Executable bit lost; determinism claim** (blind 6, edge 7) Stored as 0755 when set on disk; "same bytes on the same Node version" [zip.ts]
+- [x] [Review][Patch] **Symlink test on Windows** (blind 13) `it.skipIf(win32)` [skill-zips.test.ts]
+- [x] [Review][Patch] **Server test imported `scripts/` across packages** (blind 12) The upload-rules check over the real plugin moved to `scripts/plugin/skill-zips.test.ts` (runs in CI's vitest like the drift guard; AC 5 is met there); the server guard no longer imports from `scripts/` [claude-plugin.test.ts, skill-zips.test.ts]
+- [x] [Review][Patch] **`<`/`>` message; non-string description** (blind 15, edge 14) "contains < or > (the upload allows no XML tags, and this check refuses both signs to be safe)"; "must be a string (it is number; quote it…)" for name and description [skill-rules.ts]
+- [x] [Review][Patch] **claude.ai exposure** (blind 1) Forward only `/mcp` (and the OAuth probe paths) through the proxy, Caddy example; rate limit suggested; a shared connector token never gets `approve`; rotation steps [claude-plugin.md 5.1, 5.2]
+- [x] [Review][Patch] **`--allow-http` with a LAN address** (blind 10) Only in the loopback (or SSH tunnel) example, with an explicit warning [claude-plugin.md 4 B, mcp-over-http.md]
+- [x] [Review][Patch] **`mcp-remote@latest`** (edge 13) [claude-plugin.md, mcp-over-http.md]
+- [x] [Review][Patch] **401 check as a GET** (blind 11) POST with a JSON-RPC body; GET answer documented as observed [claude-plugin.md 5.1]
+- [x] [Review][Patch] **"Root of its own host" read as a claude.ai rule** (edge 8) Said to be Otlet's rule [claude-plugin.md 1, 5.1]
+- [x] [Review][Patch] **CHANGELOG stated Desktop behaviour as fact** (blind 16) Says what the SDK client shows and that Desktop itself wasn't retried; same in the troubleshooting row [CHANGELOG.md, claude-plugin.md 8]
+- [x] [Review][Patch] **Duplicate README link** (blind 17, edge 9) Merged [plugins/otlet/README.md]
+- [x] [Review][Patch] **Guard's sensitive scan** (edge 10) Covers `docs/operating/mcp-over-http.md` [claude-plugin.test.ts]
+- [x] [Review][Patch] **OAuth error body** (found while verifying edge 2) The 404 also carries `error`/`error_description`, so the SDK's registration step reports the sentence instead of a schema failure [app.ts]
+
+**Deferred (2):** owner retry of Desktop's *Connect* with the new server; claude.ai end to end (connector, proxy rule, skills upload). See `deferred-work.md`.
+
+**Dismissed (1):** "refuse unknown dotfiles" (part of blind 2): only files git tracks are packed now, so a dotfile in a zip is one the repository ships on purpose.
 
 ## Dev Notes
 
@@ -148,7 +190,9 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-j (from dev at bb7b
 - `packages/server/src/plugins/static-spa.test.ts` (modified: discovery paths, look-alike routes)
 - `packages/server/src/auth/tokens.test.ts` (modified: auth-mode 401 header and discovery 404)
 - `packages/server/src/transport/streamable-http.test.ts` (modified: exact 401 header)
-- `packages/server/src/mcp-tools/claude-plugin.test.ts` (modified: upload-rules check)
+- `packages/server/src/mcp-tools/claude-plugin.test.ts` (modified: sensitive scan covers mcp-over-http.md; the upload-rules check moved to skill-zips.test.ts in review)
+- `packages/server/src/app.ts` (review: OAuth paths answer a JSON 404 before the other request rules)
+- `packages/server/src/app-local-origin-guard.test.ts` (review: OAuth probes in local mode, loopback and network bind)
 - `scripts/plugin/skill-rules.ts` (new)
 - `scripts/plugin/zip.ts` (new)
 - `scripts/plugin/skill-zips.ts` (new)
@@ -165,3 +209,4 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-j (from dev at bb7b
 
 - 2027-01-02: Story created (bmad-create-story) on lane-j; status ready-for-dev.
 - 2027-01-02: Implemented (bmad-dev-story): server fix, skill zips and upload rules, skill wording, docs; checked live on port 3996; status review.
+- 2027-01-02: Code review (bmad-code-review): 24 patches applied, 2 deferred, 1 dismissed; Connect checked with the MCP SDK client on port 3996; status done.

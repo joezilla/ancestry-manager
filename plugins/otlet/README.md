@@ -132,6 +132,5 @@ token.
   in Desktop only, a local bridge; then add the skills from your Claude account's plugins page or as
   zips (`pnpm plugin:skill-zips`).
 
-Step by step: [the plugin guide](../../docs/operating/claude-plugin.md).
-
-More, including moving over from an MCP server you added by hand: [the plugin guide](../../docs/operating/claude-plugin.md).
+Step by step for each of these, and moving over from an MCP server you added by hand:
+[the plugin guide](../../docs/operating/claude-plugin.md).

@@ -47,8 +47,9 @@ use the token from `MCP_HTTP_TOKEN` then.
 3. Copy it (shown once). Claude then acts as you, within your role; its commits name the token.
 
 **The address** is where you open Otlet, e.g. `http://127.0.0.1:3000`, without `/mcp` and without a
-trailing slash. Otlet must be at the root of its host name: behind a reverse proxy, give it its own
-host (`https://otlet.example.net`), not a sub-path (`https://example.net/otlet`). For a server on another machine, don't send the token over plain `http://` across a
+trailing slash. Otlet must be at the root of its host name (Otlet's own rule: it doesn't work under a
+sub-path): behind a reverse proxy, give it its own host (`https://otlet.example.net`), not a sub-path
+(`https://example.net/otlet`). For a server on another machine, don't send the token over plain `http://` across a
 network: use Tailscale, an SSH tunnel (`ssh -N -L 3000:127.0.0.1:3000 you@server`, then
 `http://127.0.0.1:3000`) or an HTTPS reverse proxy. Details in
 [MCP over HTTP](mcp-over-http.md#from-another-machine).
@@ -121,18 +122,23 @@ been in [MCP over HTTP](mcp-over-http.md#claude-desktop) for a while.
      "mcpServers": {
        "otlet": {
          "command": "npx",
-         "args": ["-y", "mcp-remote", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}", "--allow-http", "--no-oauth"],
+         "args": ["-y", "mcp-remote@latest", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}", "--allow-http", "--no-oauth"],
          "env": { "AUTH_HEADER": "Bearer <token>" }
        }
      }
    }
    ```
 
-   - Replace `http://127.0.0.1:3000` with your server's address and `<token>` with your token (keep
-     `Bearer ` in front). `mcp-remote` fills in `${AUTH_HEADER}` from `env`, which keeps the space out
-     of the arguments (Desktop on Windows doesn't quote them).
-   - `--allow-http` lets it use plain `http://`; drop it for an `https://` address. Across a network,
-     prefer an encrypted path ([MCP over HTTP](mcp-over-http.md#from-another-machine)).
+   - Replace `<token>` with your token (keep `Bearer ` in front). `mcp-remote` fills in
+     `${AUTH_HEADER}` from `env`, which keeps the space out of the arguments (Desktop on Windows doesn't
+     quote them).
+   - The example is for Otlet on this computer (`127.0.0.1`), or on another machine reached through an
+     SSH tunnel to `127.0.0.1`. Only there may `--allow-http` stay: it lets the bridge use plain
+     `http://`. **Never use `--allow-http` with an `http://` address on your network**: the token
+     would cross it unencrypted, readable by anyone on the way. For a server elsewhere use its
+     `https://` address and drop `--allow-http`, or a tunnel
+     ([MCP over HTTP](mcp-over-http.md#from-another-machine)).
+   - `@latest` makes `npx` fetch a current `mcp-remote` (older ones lack `--no-oauth`).
    - `--no-oauth` makes a wrong token a plain error instead of a browser window asking you to sign in.
    - The token sits in this file in plain text, readable by anything that runs as you. Use a token with
      only the scopes you need, and rotate it in Otlet if the file leaks.
@@ -155,23 +161,54 @@ claude.ai connects to your server **from Anthropic's cloud**, not from your comp
 `/mcp` must be reachable from the internet:
 
 - over **HTTPS on port 443** (an address with another port, such as `:8443`, doesn't connect);
-- at the root of its own host name, e.g. `https://otlet.example.net/mcp`;
+- at the root of its own host name, e.g. `https://otlet.example.net/mcp` (Otlet's rule: it doesn't
+  work under a sub-path such as `https://example.net/otlet/mcp`);
 - with **sign-in on** (auth mode, as the Docker and Unraid home server runs) and a personal token.
   Don't put Otlet without sign-in on the internet.
 
 Ways to get there: a reverse proxy with a certificate in front of Otlet
 ([Behind a reverse proxy](auth-mode.md#behind-a-reverse-proxy-hosting)), or a tunnel service you run
-(for example Cloudflare Tunnel or Tailscale Funnel; not tested with Otlet). Remote access built into
+(for example Cloudflare Tunnel or Tailscale Funnel; not tested with Otlet).
+
+**Forward only what claude.ai needs.** claude.ai uses `/mcp` alone; the web app, its sign-in page and
+the API don't have to be on the internet. Let the public host pass on `/mcp` (and the OAuth lookups,
+which Otlet answers with a plain 404 saying it has no OAuth sign-in) and refuse everything else. With
+Caddy, for example:
+
+```text
+otlet.example.net {
+	@claude path /mcp /.well-known/* /authorize /token /register
+	handle @claude {
+		reverse_proxy 127.0.0.1:3000
+	}
+	respond 404
+}
+```
+
+You keep using the web app on your own network (or through Tailscale). Many proxies can also limit
+the request rate per address, a sensible extra for a public `/mcp`. Remote access built into
 Otlet is planned (Epic 30). Without a public address, use Claude Code, Desktop's Code tab or the local
 bridge ([4 B](#4-claude-desktop-chat)) instead.
 
-Check it from outside your network: `curl -i https://otlet.example.net/mcp` should answer
-`401` with a JSON body (not a web page and not a timeout).
+Check it from outside your network (a phone hotspot will do), without a token, with an MCP request:
+
+```bash
+curl -i -X POST https://otlet.example.net/mcp \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+It should answer `401 Unauthorized` with `WWW-Authenticate: Bearer realm="otlet-mcp"` and a JSON-RPC
+error body (`"code":-32001`, "Unauthorized: …"). A plain `curl -i https://otlet.example.net/mcp`
+(a GET) gets the same 401 without a token; with a valid token a GET answers `405` (Otlet takes MCP
+requests only as POST). A web page, a `404` or a timeout means the request doesn't reach Otlet's
+`/mcp`.
 
 ### 5.2 Add Otlet as a custom connector
 
-In Otlet, create a personal token (**Settings → Personal tokens**, scopes `read` + `write`, and
-`approve` only if Claude may approve when you ask). Then in Claude:
+In Otlet, create a personal token for the connector (**Settings → Personal tokens**, scopes `read` +
+`write`). Add `approve` only to a connector that you alone use, and only if Claude may approve when
+you ask; **never give a shared connector's token `approve`** (see Plans below). Then in Claude:
 
 1. Open the connectors page (**Settings → Connectors**), choose **Add** → **Add custom connector**.
 2. Enter `https://<your Otlet address>/mcp` and **Continue**; check the name (e.g. `Otlet`).
@@ -181,7 +218,13 @@ In Otlet, create a personal token (**Settings → Personal tokens**, scopes `rea
 
 Plans: Free accounts get one custom connector. On Team and Enterprise an Owner adds the connector
 once, and **everyone who uses it works with that one token**, so Otlet records their changes as that
-token's user; use an account and scopes that fit everyone, or give each person Claude Code instead.
+token's user; use an account and scopes that fit everyone (`read` + `write`, no `approve`, so every
+change waits for someone's review in the app), or give each person Claude Code instead.
+
+**Rotate the connector's token** now and then, and at once when someone who could use it leaves: create
+a new token in Otlet, put it in the connector (**Settings → Connectors**: edit the connector, or remove
+it and add it again), then revoke the old token in Otlet. **Settings → Personal tokens** shows when
+each token was last used.
 
 ### 5.3 The skills
 
@@ -257,7 +300,7 @@ Claude stops and asks you to update it instead of retrying.
 | Approve refused (403) | In auth mode: the token lacks `approve`, or your account works in a workspace (`workspace_only`; Claude then writes on your `work/<user>/…` branch) |
 | Claude follows a different review routine | You may have your own skill with the same name (say a `person-review` skill of your own in your personal or project skills); Claude may pick either. Call the plugin's directly (`/otlet:person-review`), or rename or remove yours |
 | Adding the marketplace again fails: "A marketplace with the same name as this repository already exists" | An earlier `otlet` marketplace is still registered (often one added from a local folder that has since been deleted). In a terminal: `claude plugin marketplace remove otlet`, then add it again (Desktop's `/plugin marketplace remove otlet` may not clear it). Last resort, with Claude Code and Desktop closed: remove the `otlet` entry from `~/.claude/plugins/known_marketplaces.json` |
-| Desktop shows **Connect**, or "SDK auth failed: JSON Parse error" after pressing it | The plugin has no address or token yet, and Connect tries an OAuth sign-in Otlet doesn't offer. Don't press Connect: set the two options and restart Desktop ([3](#3-claude-desktop-the-code-tab)). Older Otlet versions answered the OAuth lookup with the web page, hence the parse error; current ones answer 404 |
+| Desktop shows **Connect**, or "SDK auth failed: JSON Parse error" after pressing it | The plugin has no address or token yet, and Connect tries an OAuth sign-in Otlet doesn't offer. Don't press Connect: set the two options and restart Desktop ([3](#3-claude-desktop-the-code-tab)). Older Otlet versions answered the OAuth lookups with the web page, hence the parse error. Current ones answer them with a JSON 404; with the MCP SDK's own client, Connect then ends with "Otlet has no OAuth sign-in. Give the client your Otlet token instead: …". Not yet retried in Desktop itself, which may word its error differently |
 | Installed in Desktop, never asked for the address and token | Set them in the plugin's options, then restart Desktop ([3](#3-claude-desktop-the-code-tab)) |
 | Desktop's Code tab can't reach the server by name | Try the server's IP address instead of a `.local` or network name (not tested yet) |
 | claude.ai: the connector doesn't connect | The address must be public `https://` on port 443 and end in `/mcp`; sign-in method **API key**, sent as **Authorization: Bearer**, with a personal token. Check with `curl -i https://<address>/mcp` from outside your network: it should answer 401 JSON ([5.1](#51-a-public-https-address)) |

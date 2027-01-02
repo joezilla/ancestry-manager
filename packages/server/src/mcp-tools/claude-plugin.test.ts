@@ -6,8 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { parseFrontmatter } from '@otlet/core';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { buildToolTable } from './tool-table.js';
-// The same rules `pnpm plugin:skill-zips` applies before packaging (one source).
-import { skillUploadProblems } from '../../../../scripts/plugin/skill-rules.js';
 
 /**
  * Story 33.1: the Claude plugin (plugins/otlet/) stays in step with the server.
@@ -338,13 +336,6 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
     }
   });
 
-  // Story 33.4: a skill that loads in Claude Code but can't be uploaded to claude.ai or Claude
-  // Desktop (name and description limits) fails here, before anyone tries the upload.
-  it('every skill meets the upload rules of claude.ai and Claude Desktop (name, description)', () => {
-    const problems = skillFolders(skillsDir).flatMap((s) => skillUploadProblems(s, skillFrontmatter(readText(join(skillsDir, s, 'SKILL.md')))).map((p) => `${s}: ${p}`));
-    expect(problems).toEqual([]);
-  });
-
   it('plugin, marketplace entry, skill provenance and app carry the same version and name', () => {
     const app = readJson(join(REPO, 'package.json'));
     const plugin = readJson(join(PLUGIN, '.claude-plugin/plugin.json'));
@@ -379,8 +370,8 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
     expect(used.filter((k) => !Object.hasOwn(config, k)), 'user_config keys used but not declared').toEqual([]);
   });
 
-  it('holds no token, personal path or private address (plugin, guide, README and CHANGELOG)', () => {
-    const files = [join(REPO, '.claude-plugin/marketplace.json'), ...pluginFiles, GUIDE, join(REPO, 'README.md'), join(REPO, 'CHANGELOG.md')].filter((p) => existsSync(p));
+  it('holds no token, personal path or private address (plugin, guides, README and CHANGELOG)', () => {
+    const files = [join(REPO, '.claude-plugin/marketplace.json'), ...pluginFiles, GUIDE, join(REPO, 'docs', 'operating', 'mcp-over-http.md'), join(REPO, 'README.md'), join(REPO, 'CHANGELOG.md')].filter((p) => existsSync(p));
     const bad = files.flatMap((f) => sensitiveFindings(readText(f)).map((b) => `${rel(f)}: ${b}`));
     expect(bad).toEqual([]);
   });

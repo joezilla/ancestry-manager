@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { registerStaticSpaPlugin } from './static-spa.js';
+import { isNeverSpaPath, registerStaticSpaPlugin } from './static-spa.js';
 import { registerRequestIdPlugin } from './request-id.js';
 
 /**
@@ -162,6 +162,15 @@ describe('static-spa plugin', () => {
         expect(response.statusCode, url).toBe(404);
         expect(response.headers['content-type'], url).toContain('application/problem+json');
         expect((response.json() as { type: string }).type).toBe('https://ancestry-manager.dev/errors/not-found');
+      }
+    });
+
+    it('isNeverSpaPath decides on the decoded, normalised path and tests an undecodable one as sent', () => {
+      for (const url of ['//.well-known/openid-configuration', '/mcp/./x', '/people/../.well-known/x', '/MCP/', '/authorize', '/token/', '/Register', '/.well-known/%E0%A4%A', '/%2Fmcp%2F']) {
+        expect(isNeverSpaPath(url), url).toBe(true);
+      }
+      for (const url of ['/search/50%', '/people/50%25', '/mcp', '/mcp/..', '/authorized', '/tokens', '/settings/tokens', '/registry', '/', '/.well-knownx']) {
+        expect(isNeverSpaPath(url), url).toBe(false);
       }
     });
 
