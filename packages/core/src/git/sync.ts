@@ -1,10 +1,9 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
 import { isEntityRelPath } from '../canonical-store/paths.js';
-import { stateDir } from '../config/paths.js';
-import { writeFileAtomic0600 } from '../config/app-settings.js';
-import { STATE_DIR_GITIGNORE, type IndexDatabase } from '../index-db/database.js';
+import type { IndexDatabase } from '../index-db/database.js';
+import { readIndexHead, trackIndexHead, writeIndexHead, type StateFolderOption } from './index-head.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { deleteEntity, upsertEntity } from '../index-db/upsert.js';
 import { rebuild as rebuildStaging, refreshStagedWritesForRange } from '../staging/rebuild.js';
@@ -186,40 +185,7 @@ export async function refreshIndexForPaths(
   return { upserted, deleted, full: false, staging, skipped, changes };
 }
 
-const INDEX_HEAD_FILE = 'index-head';
-
-/**
- * Where an index keeps its `index-head`. Main uses the repo's state
- * folder; a branch worktree passes its own folder (never `stateDir(worktreeRoot)`,
- * which points inside the worktree or throws under `ANCESTRY_STATE_DIR`).
- */
-export interface StateFolderOption {
-  stateFolder?: string;
-}
-
-function headFolder(dataRepoRoot: string, opts: StateFolderOption): string {
-  return opts.stateFolder ?? stateDir(dataRepoRoot);
-}
-
-/** The HEAD the index was last brought in line with (server mode), or null. */
-export async function readIndexHead(dataRepoRoot: string, opts: StateFolderOption = {}): Promise<string | null> {
-  try {
-    const v = (await readFile(path.join(headFolder(dataRepoRoot, opts), INDEX_HEAD_FILE), 'utf8')).trim();
-    return /^[0-9a-f]{40,64}$/.test(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function writeIndexHead(dataRepoRoot: string, sha: string, opts: StateFolderOption = {}): Promise<void> {
-  const dir = headFolder(dataRepoRoot, opts);
-  await mkdir(dir, { recursive: true });
-  // The folder ignores itself (it may be the repo's own state folder, created here first).
-  await writeFile(path.join(dir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
-    if (err.code !== 'EEXIST') throw err;
-  });
-  await writeFileAtomic0600(path.join(dir, INDEX_HEAD_FILE), `${sha}\n`);
-}
+export { readIndexHead, writeIndexHead, clearIndexHead, type StateFolderOption } from './index-head.js';
 
 /**
  * At server start, make the index match HEAD: a fresh clone
@@ -227,6 +193,8 @@ export async function writeIndexHead(dataRepoRoot: string, sha: string, opts: St
  * refreshes only the changed paths; no record with a filled index records HEAD.
  */
 export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string, opts: StateFolderOption = {}): Promise<{ action: 'none' | 'rebuilt' | 'refreshed'; paths?: number }> {
+  // From here on, the app's own commits in this checkout move its index-head.
+  trackIndexHead(dataRepoRoot, index, opts);
   const head = await revParse(dataRepoRoot, 'HEAD');
   if (!head) return { action: 'none' };
   const recorded = await readIndexHead(dataRepoRoot, opts);
@@ -288,7 +256,10 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
           if (onBranch !== `refs/heads/${branch}`) return { ...base, outcome: 'blocked' as const, error: `this copy is not on the ${branch} branch; switch back to ${branch}, then sync again` };
           const head = await revParse(repo, 'HEAD');
           if (!head) return { ...base, outcome: 'blocked' as const, error: 'this copy has no commits yet' };
-          // An earlier pull whose index refresh failed is finished first.
+          // An earlier pull whose index refresh failed, or a commit that did not move
+          // index-head (made by hand, a merge), is caught up first. The app's own
+          // commits move index-head, so after them there is nothing to do here.
+          trackIndexHead(repo, opts.index);
           if ((await readIndexHead(repo)) !== head) await catchUpIndex(opts.index, repo);
           const theirs = await revParse(repo, remoteRef);
           // A rewritten remote history must never be merged back in (that would undo the rewrite).
@@ -375,11 +346,6 @@ const MAIN_SYNCED = new Set<SyncOutcome>(['up-to-date', 'pushed', 'pulled', 'mer
 
 /** The `operation` of the commit notification a pull sends (the scheduler ignores its own). */
 export const SYNC_OPERATION = 'git-sync';
-
-/** Test helper: forget the recorded index HEAD. */
-export async function clearIndexHead(dataRepoRoot: string, opts: StateFolderOption = {}): Promise<void> {
-  await rm(path.join(headFolder(dataRepoRoot, opts), INDEX_HEAD_FILE), { force: true });
-}
 
 /** True when `dir` holds a git work tree at its top level. */
 export async function isGitWorkTree(dir: string): Promise<boolean> {

@@ -14,13 +14,11 @@ import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 import { withRepoWriteLock } from './repo-write-lock.js';
 import { mapLimit } from '../util/map-limit.js';
 import path from 'node:path';
-import { writeEntityFile } from '../canonical-store/write.js';
+import { parseFrontmatter, serializeFrontmatter } from '../canonical-store/parse-frontmatter.js';
 import { entityFilePath, entityPathCandidates, InvalidEntityIdError } from '../canonical-store/paths.js';
 import { refreshRepoLayout } from '../canonical-store/layout.js';
 import {
   gitAdd,
-  gitCommit,
-  gitCommitEmpty,
   committablePaths,
   restoreSnapshot,
   snapshotPaths,
@@ -39,6 +37,8 @@ import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { claimRequest, getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
 import type { CommitIdentity } from '../git/identity.js';
+import { advanceIndexHead } from '../git/index-head.js';
+import { gitCommitDetailed, gitCommitEmptyDetailed } from '../git/commit.js';
 
 /**
  * Context object passed to the user function inside withTransaction().
@@ -471,9 +471,29 @@ async function runTransaction<T>(
   const opKey = (abs: string): string => (foldCase ? abs.normalize('NFC').toLowerCase() : abs.normalize('NFC'));
   const ops = new Map<string, FsOp>();
   const lastOp = { set: (abs: string, op: FsOp): void => void ops.set(opKey(abs), op) };
+  // Each entity is serialized once: those bytes are written, and the index gets
+  // the file as it reads back from them, exactly what a re-index or a rebuild
+  // of the file gives (the in-memory file can differ: an empty body reads back
+  // as a newline). Sync no longer re-indexes the app's own commits (I-13), so
+  // the live index must already equal the re-indexed one.
+  const readBack = new Map<(typeof writes)[number], EntityFile>();
   for (const w of writes) {
     const abs = writePaths.get(w)!;
-    lastOp.set(abs, { abs, run: () => writeEntityFile(dataRepoRoot, w.type, w.file.frontmatter.id, w.file) });
+    let text: string;
+    try {
+      text = serializeFrontmatter(w.file);
+      readBack.set(w, parseFrontmatter(text));
+    } catch (err) {
+      failed('validate');
+      return { ok: false, errors: [{ path: String(w.file.frontmatter.id), message: `the entity does not read back: ${(err as Error).message}` }] };
+    }
+    lastOp.set(abs, {
+      abs,
+      run: async () => {
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, text, 'utf8');
+      },
+    });
   }
   for (const d of deletes) {
     const abs = deletePath(d);
@@ -522,7 +542,7 @@ async function runTransaction<T>(
     index.transaction(() => {
       for (const w of writes) {
         const relPath = path.relative(dataRepoRoot, writePaths.get(w)!);
-        upsertEntity(index, { type: w.type, filePath: relPath, file: w.file });
+        upsertEntity(index, { type: w.type, filePath: relPath, file: readBack.get(w)! });
       }
       for (const d of deletes) {
         deleteIndexEntity(index, d.id);
@@ -581,21 +601,27 @@ async function runTransaction<T>(
       // Only paths git can commit (a deleted-but-never-tracked path has
       // nothing to commit, and an empty list must not commit anything).
       const relPaths = await committablePaths(dataRepoRoot, writtenPaths.map(toRel));
+      let commit: { sha: string; parents: string[] } | undefined;
       if (relPaths.length > 0) {
-      await gitAdd(dataRepoRoot, relPaths);
-      commitSha = await gitCommit(
-        dataRepoRoot,
-        {
-          ...meta,
-          requestId: meta.requestId,
-          provenance: meta.provenance,
-        },
-        opts.identity,
-        // Commit exactly this transaction's paths.
-        relPaths,
-      );
+        await gitAdd(dataRepoRoot, relPaths);
+        commit = await gitCommitDetailed(
+          dataRepoRoot,
+          {
+            ...meta,
+            requestId: meta.requestId,
+            provenance: meta.provenance,
+          },
+          opts.identity,
+          // Commit exactly this transaction's paths.
+          relPaths,
+        );
       } else if (opts.allowEmptyCommit) {
-        commitSha = await gitCommitEmpty(dataRepoRoot, { ...meta, requestId: meta.requestId, provenance: meta.provenance }, opts.identity);
+        commit = await gitCommitEmptyDetailed(dataRepoRoot, { ...meta, requestId: meta.requestId, provenance: meta.provenance }, opts.identity);
+      }
+      if (commit) {
+        commitSha = commit.sha;
+        // The index already holds this commit's changes: move index-head with it (I-13).
+        await advanceIndexHead(dataRepoRoot, commit, index);
       }
     } catch (err) {
       // Best-effort rollback. Index is harder to roll back from here without a

@@ -122,7 +122,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
 
   // Commit an unrecorded proposal before its decision (see approve).
   try {
-    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
+    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity, opts.index);
   } catch (err) {
     return { ok: false, errors: [{ path: '/', message: `could not commit the proposal before its decision: ${(err as Error).message}` }] };
   }

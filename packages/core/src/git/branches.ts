@@ -5,7 +5,8 @@ import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
 import { existingDiscardedTagName, isNewBranchNameBasic, MAIN_BRANCH, RESERVED_BRANCH_PREFIX } from './ref-names.js';
-import { changedPaths, readIndexHead, refreshIndexForPaths, writeIndexHead } from './sync.js';
+import { changedPaths, refreshIndexForPaths } from './sync.js';
+import { readIndexHead, trackIndexHead, writeIndexHead } from './index-head.js';
 import { countWorkCommitsAhead, indentBlock, oneLine, readIndentedBlock, revParse, withScratchMessage } from './refs-util.js';
 import { kindOfName, readBranchMeta, type BranchKind } from './branch-open.js';
 
@@ -114,6 +115,8 @@ export async function workingTreeProblem(repo: string): Promise<string | null> {
  * current HEAD is recorded as is (no surprise full rebuild).
  */
 export async function catchUpLocalIndex(repo: string, index: IndexDatabase): Promise<{ action: 'none' | 'recorded' | 'refreshed'; paths?: number }> {
+  // From here on, the app's own commits move index-head (I-13).
+  trackIndexHead(repo, index);
   const head = await revParse(repo, 'HEAD');
   if (!head) return { action: 'none' };
   const recorded = await readIndexHead(repo);

@@ -25,7 +25,6 @@ import {
   agentBranchPrefix,
   BranchError,
   branchKey,
-  branchStatus,
   countBranchProposals,
   discardBranch,
   forgetBranchRequests,
@@ -34,7 +33,7 @@ import {
   LOCAL_PRINCIPAL,
   MAIN_BRANCH,
   openBranch,
-  readBranchMeta,
+  listBranchesWithMeta,
   requestBranchReview,
   type BranchInfo,
   type BranchMeta,
@@ -72,22 +71,18 @@ export interface BranchListEntry extends BranchInfo {
 
 const mainRootOf = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
 
-/** Review 29.5 — how many branches are read from git at once for the list. */
-const META_READS_AT_ONCE = 4;
-
 /** Branches, main first, for the route and the MCP tool. */
 export async function listBranches(ctx: ServerContext, opts: { reviewRequested?: boolean } = {}): Promise<{ branches: BranchListEntry[] }> {
   const root = mainRootOf(ctx);
-  const s = await branchStatus(root);
-  const entryOf = async (b: BranchInfo): Promise<BranchListEntry> => {
+  // One batched read in core (I-14): counts and meta of every branch.
+  const s = await listBranchesWithMeta(root);
+  const branches: BranchListEntry[] = s.branches.map(({ meta: read, ...b }) => {
     const open = ctx.branches?.isOpen(b.name) ?? b.name === MAIN_BRANCH;
     if (b.name === MAIN_BRANCH) {
       return { ...b, open, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0, yours: false };
     }
-    let meta: BranchMeta | null = null;
-    try {
-      meta = await readBranchMeta(root, b.name);
-    } catch {
+    const meta: BranchMeta | null = read;
+    if (meta === null) {
       // Review 29.5 — a failed read is logged (by key only: git's message names the branch, NFR21),
       // and the kind comes from the name; it is not shown as "no review, nothing waiting" for a fact.
       ctx.logger.warn({ branch_key: branchKey(`refs/heads/${b.name}`) }, 'list_branches: could not read a branch’s open commit');
@@ -103,18 +98,7 @@ export async function listBranches(ctx: ServerContext, opts: { reviewRequested?:
       pending_proposals: meta?.pending_proposals ?? 0,
       yours: meta !== null && ownsBranch(actingPrincipal(), b.name, meta),
     };
-  };
-  // Review 29.5 — a few at a time, not one after another.
-  const branches: BranchListEntry[] = new Array(s.branches.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(META_READS_AT_ONCE, s.branches.length) }, async () => {
-      while (next < s.branches.length) {
-        const at = next++;
-        branches[at] = await entryOf(s.branches[at]!);
-      }
-    }),
-  );
+  });
   // Story 29.7 — the review queue's branch items: the latest review request is newer than the latest write.
   // Review 29.7 — main is never a review item, so a filtered answer leaves it out (true or false).
   if (opts.reviewRequested !== undefined) return { branches: branches.filter((b) => b.name !== MAIN_BRANCH && (b.review?.requested === true) === opts.reviewRequested) };

@@ -10,6 +10,7 @@ import { holdsRepoWriteLock, withRepoWriteLock } from '../transaction/repo-write
 import { BranchError, MAIN_BRANCH, currentBranch } from './branches.js';
 import { git } from './exec.js';
 import { catchUpIndex, writeIndexHead } from './sync.js';
+import { untrackIndexHead } from './index-head.js';
 import { revParse } from './refs-util.js';
 import { assertSnapshotName, isSnapshotName } from './snapshots.js';
 
@@ -272,6 +273,7 @@ export class BranchPool {
       });
     } catch (err) {
       this.reserved--;
+      untrackIndexHead(tree);
       forgetLedger(index);
       index.close();
       throw err;
@@ -295,10 +297,11 @@ export class BranchPool {
    * open-batch proposals. Built in a temp file and renamed into place last, so
    * a crash or a failed check never leaves a half-seeded index to reuse.
    *
-   * HEAD, not main's `index-head`: the app updates main's index on every write
-   * without moving `index-head` (that file records where start-up catch-up
-   * left off), so under main's lock the index matches HEAD. Recording the older
-   * `index-head` would keep main's newer rows for paths the branch never touched.
+   * HEAD, not main's `index-head`: the app updates main's index on every write,
+   * and its own commits move `index-head`, but a commit that does not (a merge,
+   * one made by hand) leaves it behind until the next catch-up, while under
+   * main's lock the index matches HEAD. Recording an older `index-head` would
+   * keep main's newer rows for paths the branch never touched.
    */
   private async seedIndex(dbPath: string, folder: string): Promise<void> {
     const mainHead = await revParse(this.opts.mainRoot, 'HEAD');
@@ -369,6 +372,7 @@ export class BranchPool {
         // Checked again with no await before the close: a request may have leased it meanwhile.
         if (e.leases > 0 || e.pins.size > 0) return 'busy' as const;
         unregisterBranchRoot(tree);
+        untrackIndexHead(tree);
         forgetLedger(e.ctx.index);
         e.ctx.index.close();
         this.open_.delete(name);
@@ -432,6 +436,7 @@ export class BranchPool {
   closeAll(): void {
     for (const e of this.open_.values()) {
       unregisterBranchRoot(e.ctx.root);
+      untrackIndexHead(e.ctx.root);
       forgetLedger(e.ctx.index);
       e.ctx.index.close();
     }
