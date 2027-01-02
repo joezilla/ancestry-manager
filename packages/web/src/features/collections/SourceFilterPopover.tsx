@@ -1,6 +1,7 @@
 import { Box, Button, ButtonBase, Drawer, Popover, Typography, useMediaQuery, useTheme } from '@mui/material';
 import type { LibrarySource } from '../../api/collections';
-import { ChipGroup, GroupTitle, SheetHandle, YearInput } from '../albums/FilterPopover';
+import { ChipGroup, GroupTitle, YearInput } from '../albums/FilterPopover';
+import { SheetHandle } from '../../ui/PanelRow';
 import { decades, facets, matches, NO_FILTER, pickDecade, sourceCount, type FileKey, type NeedKey, type SourceFilter } from './source-library';
 
 /**

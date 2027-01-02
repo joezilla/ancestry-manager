@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -9,6 +8,7 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ulid } from 'ulid';
 import { DateInput } from '../../ui';
 import type {
@@ -173,7 +173,7 @@ export function CustodyChainEditor({
   }
 
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={onCancel}
       maxWidth="sm"
@@ -293,7 +293,7 @@ export function CustodyChainEditor({
           {initialEntry ? 'Save changes' : 'Add to chain'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }
 

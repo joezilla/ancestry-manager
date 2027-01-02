@@ -6,7 +6,7 @@ import { isMe, reviewItemTitle } from '../../branch/branch-words';
 import { useSession } from '../../auth/session-store';
 import { Icon, IdCopy } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
-import { relativeTime } from './ReviewQueueTable';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 import { typePlural } from './branch-review';
 
 /**
@@ -85,7 +85,7 @@ export function BranchReviewList() {
               <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25, mt: 0.5, fontSize: 'var(--text-label)', color: 'var(--fg-3)' }}>
                 <span>
                   Review requested{b.review?.by ? ` by ${isMe(b.review.by, me) ? 'you' : b.review.by}` : ''}
-                  {b.review?.at ? ` · ${relativeTime(b.review.at)}` : ''}
+                  {b.review?.at ? ` · ${formatRelativeTimeShort(b.review.at)}` : ''}
                 </span>
                 <span aria-hidden>·</span>
                 <ChangeCounts name={b.name} />

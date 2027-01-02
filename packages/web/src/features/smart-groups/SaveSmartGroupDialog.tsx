@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Stack,
   TextField,
 } from '@mui/material';
+import { AppDialog, DIALOG_FORM_STYLE } from '../../ui/AppDialog';
 import { useNavigate } from '../../ui/useAppNavigate';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useCreateSmartGroup } from './use-smart-group-mutations';
@@ -57,8 +57,8 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <form onSubmit={handleSubmit}>
+    <AppDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+      <form style={DIALOG_FORM_STYLE} onSubmit={handleSubmit}>
         <DialogTitle>Save as Smart Group</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -104,6 +104,6 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
           </Button>
         </DialogActions>
       </form>
-    </Dialog>
+    </AppDialog>
   );
 }

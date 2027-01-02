@@ -5,7 +5,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   IconButton,
   InputAdornment,
@@ -16,8 +15,8 @@ import {
   Stack,
   TextField,
   Typography,
-  useMediaQuery,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import { EntityLink, Icon, ProblemDetailsDisplay } from '../../ui';
 import { searchEntities, type SearchHit } from '../../api/search';
@@ -78,7 +77,6 @@ function useFileType(row: UnusedRow | null): { mime: string | null; kind: Create
 }
 
 export function UnusedFileDialog({ row, mode, onClose, onAttached }: { row: UnusedRow | null; mode: 'view' | 'reattach'; onClose: () => void; onAttached: (where: { id: string; name: string | null }) => void }) {
-  const phone = useMediaQuery('(max-width: 599.98px)');
   const open = row !== null;
   const { name } = row ? unusedName(row) : { name: '' };
   const type = useFileType(row);
@@ -153,7 +151,7 @@ export function UnusedFileDialog({ row, mode, onClose, onAttached }: { row: Unus
   const attachLabel = target ? `Attach to ${target.displayName ?? 'this record'}` : 'Attach';
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} fullScreen={phone} maxWidth="lg" fullWidth aria-labelledby="unused-file-title" data-testid="unused-file-dialog">
+    <AppDialog open={open} onClose={busy ? undefined : onClose} maxWidth="lg" fullWidth aria-labelledby="unused-file-title" data-testid="unused-file-dialog">
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, minHeight: { md: 560 }, height: { xs: '100%', md: 'auto' } }}>
         <Box sx={{ flex: { md: '1 1 58%' }, minWidth: 0, minHeight: { xs: 240, md: 'auto' }, bgcolor: 'var(--surface-variant)', display: 'flex', alignItems: 'center', justifyContent: 'center', p: { xs: 2, md: 3 } }}>
           <Box sx={{ width: '100%', height: { xs: 240, md: 500 }, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{preview}</Box>
@@ -287,6 +285,6 @@ export function UnusedFileDialog({ row, mode, onClose, onAttached }: { row: Unus
           {busy ? 'Attaching…' : attachLabel}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

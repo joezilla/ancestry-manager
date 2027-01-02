@@ -1,4 +1,5 @@
-import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItemButton, ListItemIcon, ListItemText, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Checkbox, DialogActions, DialogContent, DialogTitle, List, ListItemButton, ListItemIcon, ListItemText, Stack, TextField, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { searchEntities } from '../../api/search';
@@ -27,7 +28,7 @@ export function AddSourcesDialog({ existing, onClose, onAdd }: { existing: Set<s
       return n;
     });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <AppDialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>Add sources</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -77,6 +78,6 @@ export function AddSourcesDialog({ existing, onClose, onAdd }: { existing: Set<s
           {picked.size ? `Add ${picked.size} source${picked.size === 1 ? '' : 's'}` : 'Add'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

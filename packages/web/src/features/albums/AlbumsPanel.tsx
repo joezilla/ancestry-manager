@@ -1,6 +1,6 @@
-import { Box, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material';
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
-import { Link } from '../../ui/Link';
+import { Box, IconButton, Tooltip, Typography } from '@mui/material';
+import { useEffect, useState, type DragEvent } from 'react';
+import { LibIcon, PanelRow } from '../../ui/PanelRow';
 import { Icon } from '../../ui';
 import type { AlbumNode, LibraryPhoto } from '../../api/photos';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';
@@ -200,81 +200,6 @@ export function AlbumsPanel({
           Drop on an album to move it inside, or on the heading to move it up.
         </Typography>
       )}
-    </Box>
-  );
-}
-
-export function PanelRow({
-  to,
-  selected,
-  dim,
-  thumb,
-  title,
-  sub,
-  chevron,
-  onClick,
-  testId,
-  drag,
-  dropping,
-  dropProps,
-}: {
-  to: string;
-  selected: boolean;
-  dim?: boolean | undefined;
-  thumb: ReactNode;
-  title: string;
-  sub: string;
-  chevron?: boolean | undefined;
-  onClick?: (() => void) | undefined;
-  testId?: string | undefined;
-  drag?: { onDragStart: (e: DragEvent) => void; onDragEnd: () => void } | undefined;
-  dropping?: boolean | undefined;
-  dropProps?: object | undefined;
-}) {
-  return (
-    <ButtonBase
-      component={Link}
-      to={to}
-      onClick={onClick}
-      aria-current={selected ? 'page' : undefined}
-      data-testid={testId}
-      draggable={!!drag}
-      {...(drag ?? {})}
-      {...(dropProps ?? {})}
-      sx={{
-        width: '100%',
-        minHeight: 56,
-        px: 1.25,
-        py: 0.75,
-        gap: 1.5,
-        justifyContent: 'flex-start',
-        textAlign: 'left',
-        borderRadius: 'var(--radius-md)',
-        color: 'var(--fg-1)',
-        backgroundColor: selected ? 'var(--accent-bg)' : dropping ? 'var(--secondary-95)' : 'transparent',
-        outline: dropping ? '2px dashed var(--secondary-50)' : 'none',
-        '&:hover': { backgroundColor: selected ? 'var(--accent-bg)' : 'var(--neutral-96)' },
-        '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' },
-      }}
-    >
-      <Box sx={{ width: 40, height: 40, flexShrink: 0, borderRadius: 'var(--radius-sm)', overflow: 'hidden', opacity: dim ? 0.35 : 1 }}>{thumb}</Box>
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <Typography noWrap sx={{ fontSize: 14, fontWeight: selected ? 600 : 500, lineHeight: 1.4, color: selected ? 'var(--accent)' : 'var(--fg-1)' }}>
-          {title}
-        </Typography>
-        <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.4, color: 'var(--fg-3)' }}>
-          {sub}
-        </Typography>
-      </Box>
-      {chevron && <Icon name="chevron_right" style={{ color: 'var(--fg-3)' }} />}
-    </ButtonBase>
-  );
-}
-
-export function LibIcon({ name, on }: { name: string; on: boolean }) {
-  return (
-    <Box sx={{ width: '100%', height: '100%', backgroundColor: 'var(--surface-variant)', display: 'grid', placeItems: 'center' }}>
-      <Icon name={name} style={{ color: on ? 'var(--accent)' : 'var(--fg-2)' }} />
     </Box>
   );
 }

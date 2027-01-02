@@ -8,7 +8,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -26,6 +25,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { Link as RouterLink } from '../../ui/Link';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createUser, deleteUser, listAudit, listTokens, listUsers, resetPassword, unlockUser, updateUser, type AuditRow, type PublicUser, type Role } from '../../api/auth';
@@ -234,7 +234,7 @@ export function UsersTable() {
         }}
       />
 
-      <Dialog open={pending !== null} onClose={() => setPending(null)} aria-labelledby="confirm-user-title">
+      <AppDialog open={pending !== null} onClose={() => setPending(null)} aria-labelledby="confirm-user-title">
         <DialogTitle id="confirm-user-title">{shown?.kind === 'delete' ? `Delete ${shown.user.username}?` : `Reset ${shown?.user.username ?? ''}’s password?`}</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -261,15 +261,15 @@ export function UsersTable() {
             {shown?.kind === 'delete' ? 'Delete' : 'Reset password'}
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={secret !== null} onClose={secretDialogClose(() => setSecret(null))} aria-labelledby="secret-title" fullWidth maxWidth="sm">
+      <AppDialog open={secret !== null} onClose={secretDialogClose(() => setSecret(null))} aria-labelledby="secret-title" fullWidth maxWidth="sm">
         <DialogTitle id="secret-title">{secret?.title}</DialogTitle>
         <DialogContent>{secret ? <OneTimeSecret label="Temporary password" value={secret.value} warning={secret.note} /> : null}</DialogContent>
         <DialogActions>
           <Button variant="contained" onClick={() => setSecret(null)}>Done</Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Stack>
   );
 }
@@ -316,7 +316,7 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
     }
   };
   return (
-    <Dialog open={open} onClose={close} aria-labelledby="add-user-title" fullWidth maxWidth="xs">
+    <AppDialog open={open} onClose={close} aria-labelledby="add-user-title" fullWidth maxWidth="xs">
       <DialogTitle id="add-user-title">Add user</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -338,7 +338,7 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
           Add
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }
 

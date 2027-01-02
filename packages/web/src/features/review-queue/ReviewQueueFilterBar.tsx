@@ -10,19 +10,19 @@ import {
   TextField,
   type SelectChangeEvent,
 } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_FILTER,
-  useReviewQueueFilterStore,
   type ReviewQueueEntityType,
+  type ReviewQueueFilter,
   type ReviewQueueStatus,
   type ReviewQueueSurety,
-} from './use-review-queue-filter-store';
+} from './review-queue-filter';
 
 /**
  * Story 7.3 — filter bar for the review queue page (AC2). Renders the
- * 5 filter controls; each subscribes to a slice of the store and
- * dispatches its own setter. The "Clear all" button resets to defaults.
+ * 5 filter controls. Story 35.13 — controlled: the page owns the filter
+ * (in the URL) and gets each change as a patch. "Clear all" resets.
  *
  * Status is a chip-group (multi-select). batch_id and proposed_by_agent
  * are free-text. entity_type and surety are dropdowns with an 'any' value
@@ -39,13 +39,15 @@ import {
 function useDebouncedFilterInput(
   value: string,
   onChange: (v: string) => void,
+  resetKey: number,
   delay = 300,
 ): [string, (v: string) => void] {
   const [local, setLocal] = useState(value);
-  // Resync if the external value changes (Clear all / URL hydrate).
+  // Resync if the external value changes (URL hydrate), and on Clear all even when the URL
+  // never got the typed text (review 35.13: the pending flush is dropped, not replayed).
   useEffect(() => {
     setLocal(value);
-  }, [value]);
+  }, [value, resetKey]);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -75,14 +77,25 @@ const SURETY_CHOICES: readonly ReviewQueueSurety[] = [
   'high',
 ];
 
-export function ReviewQueueFilterBar() {
-  const filter = useReviewQueueFilterStore((s) => s.filter);
-  const setStatus = useReviewQueueFilterStore((s) => s.setStatus);
-  const setBatchId = useReviewQueueFilterStore((s) => s.setBatchId);
-  const setProposedByAgent = useReviewQueueFilterStore((s) => s.setProposedByAgent);
-  const setEntityType = useReviewQueueFilterStore((s) => s.setEntityType);
-  const setSurety = useReviewQueueFilterStore((s) => s.setSurety);
-  const reset = useReviewQueueFilterStore((s) => s.reset);
+export function ReviewQueueFilterBar({
+  filter,
+  onChange,
+  onReset,
+}: {
+  filter: ReviewQueueFilter;
+  onChange: (patch: Partial<ReviewQueueFilter>) => void;
+  onReset: () => void;
+}) {
+  const setStatus = (status: ReviewQueueStatus[]) => onChange({ status });
+  const setBatchId = useCallback((batchId: string) => onChange({ batchId }), [onChange]);
+  const setProposedByAgent = useCallback((proposedByAgent: string) => onChange({ proposedByAgent }), [onChange]);
+  const setEntityType = (entityType: ReviewQueueEntityType) => onChange({ entityType });
+  const setSurety = (surety: ReviewQueueSurety) => onChange({ surety });
+  const [resetKey, setResetKey] = useState(0);
+  const reset = () => {
+    setResetKey((k) => k + 1);
+    onReset();
+  };
 
   function toggleStatus(value: ReviewQueueStatus): void {
     const current = filter.status;
@@ -103,10 +116,12 @@ export function ReviewQueueFilterBar() {
   const [batchIdLocal, setBatchIdLocal] = useDebouncedFilterInput(
     filter.batchId,
     setBatchId,
+    resetKey,
   );
   const [agentLocal, setAgentLocal] = useDebouncedFilterInput(
     filter.proposedByAgent,
     setProposedByAgent,
+    resetKey,
   );
 
   return (

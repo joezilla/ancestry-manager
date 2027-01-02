@@ -418,8 +418,8 @@ describe('History screen (Story 29.2)', () => {
     expect(await screen.findByTestId('branch-detail')).toHaveTextContent('3 changes of its own · viewing now');
     fireEvent.click(screen.getByTestId('history-more'));
     fireEvent.click(screen.getByTestId('branch-discard'));
-    fireEvent.click(screen.getByTestId('confirm-delete'));
-    expect(await screen.findByText('Say why the branch is discarded.')).toBeInTheDocument();
+    // Story 35.13 — the shared confirm dialog: Discard stays disabled until a reason is typed.
+    expect(screen.getByTestId('confirm-delete')).toBeDisabled();
     expect(api.discardBranch).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('branch-discard-reason'), { target: { value: 'Test run' } });
     fireEvent.click(screen.getByTestId('confirm-delete'));

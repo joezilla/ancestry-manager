@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -12,6 +11,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useState } from 'react';
 import { Icon } from '../../ui';
 import {
@@ -115,7 +115,7 @@ export function GalleryUploadModal({
   };
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
+    <AppDialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Add to gallery</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Box
@@ -180,6 +180,6 @@ export function GalleryUploadModal({
           {busy ? 'Uploading…' : 'Upload'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Link as MuiLink, Skeleton, Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '../../api';
-import { branchesKey, getBranches, mergeBranch, mergesKey, planBranchMerge, type MergePlan, type MergePlanEntry, type MergeProblem, type MergeResolution } from '../../api/branches';
+import { branchesKey, getBranches, mergeBranch, mergesKey, planBranchMerge, type MergePlan, type MergePlanEntry, type MergeResolution } from '../../api/branches';
 import { getEntityDiff } from '../../api/diff';
 import { queryClient as mainQueryClient } from '../../api/query-client';
 import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { isHypothesis, isMe, reviewItemTitle, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, whoseLine } from '../../branch/branch-words';
-import { Icon, IdCopy, isListKeyInert, ProblemDetailsDisplay, unknownLabel, useListKeyboard, useNavigationGuard } from '../../ui';
+import { ConfirmDialog, Icon, IdCopy, isListKeyInert, ProblemDetailsDisplay, unknownLabel, useListKeyboard, useNavigationGuard } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
 import { useNavigate } from '../../ui/useAppNavigate';
 import { useUrlParams } from '../../ui/useUrlState';
-import { EntityDiff } from './EntityDiff';
-import { MergeConflictField } from './MergeConflictField';
-import { ReasoningDialog } from './ReasoningDialog';
-import { relativeTime } from './ReviewQueueTable';
-import { buildMergeRequest, changeWord, conflictLabel, openConflicts, orderEntries, summaryByType, type Decisions, type Resolutions } from './branch-review';
+import { EntityDiff } from '../../ui/EntityDiff';
+import { andMore, KeepBranchField, LIST_MAX, MOVED_REFUSALS, ProblemLineList, problemLines, refusalCode } from '../../ui/merge-parts';
+import { MergeConflictField } from '../../ui/MergeConflictField';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
+import { buildMergeRequest, changeWord, openConflicts, orderEntries, summaryByType, type Decisions, type Resolutions } from './branch-review';
 
 /**
  * Story 29.7 (AC2–AC9; git-refs-spec §11; UX §11.10 `BranchReviewItem`) — a
@@ -32,11 +31,6 @@ import { buildMergeRequest, changeWord, conflictLabel, openConflicts, orderEntri
  * this view by `name`, so another branch starts with no decisions.
  */
 
-const problemOf = (e: unknown) => (e instanceof ApiError ? (e.problem as { code?: string; detail?: string; problems?: MergeProblem[]; conflicts?: { id: string; paths: string[] }[]; ids?: string[] }) : null);
-const STALE = new Set(['branch_moved', 'main_moved']);
-/** Review 29.7 — how many names a list in a dialog shows before "and N more". */
-const LIST_MAX = 20;
-const andMore = (total: number) => (total > LIST_MAX ? `and ${total - LIST_MAX} more` : null);
 
 function RecordDiff({ entry, plan }: { entry: MergePlanEntry; plan: MergePlan }) {
   const q = useQuery({
@@ -247,9 +241,8 @@ export function BranchReviewView() {
       });
     } catch (err) {
       setBusy(false);
-      const p = problemOf(err);
-      const code = p?.code;
-      if (code && STALE.has(code)) {
+      const code = refusalCode(err);
+      if (code && MOVED_REFUSALS.has(code)) {
         // D6 — the branch or main changed under the plan: review it again (nothing reached main).
         setMergeOpen(false);
         setDecisions({});
@@ -267,17 +260,7 @@ export function BranchReviewView() {
         void qc.invalidateQueries({ queryKey: branchesKey });
         return;
       }
-      const nameOf = (id: string) => names[id] ?? unknownLabel(id);
-      const lines: string[] = [];
-      const push = (all: string[]) => {
-        lines.push(...all.slice(0, LIST_MAX));
-        const more = andMore(all.length);
-        if (more) lines.push(more);
-      };
-      if (Array.isArray(p?.problems)) push(p.problems.map((x) => `${nameOf(x.id)}: ${x.detail ?? x.code}`));
-      if (Array.isArray(p?.conflicts)) push(p.conflicts.map((c) => `${nameOf(c.id)}: ${c.paths.map((x) => conflictLabel(x, names)).join(', ')}`));
-      else if (Array.isArray(p?.ids)) push(p.ids.map(nameOf));
-      setMergeError({ error: err, lines });
+      setMergeError({ error: err, lines: problemLines(err, names) });
       return;
     }
     // Review 29.7 — the merge is done: nothing after this point may report it as failed.
@@ -331,7 +314,7 @@ export function BranchReviewView() {
       </Box>
       {branch && (
         <Box sx={{ fontSize: 'var(--text-body-sm)', color: 'var(--fg-3)', mb: 1 }} data-testid="branch-review-meta">
-          {[who, branch.review?.requested ? `Review requested${branch.review.by ? ` by ${isMe(branch.review.by, me) ? 'you' : branch.review.by}` : ''}${branch.review.at ? ` ${relativeTime(branch.review.at)}` : ''}` : 'No review requested'].filter(Boolean).join(' · ')}
+          {[who, branch.review?.requested ? `Review requested${branch.review.by ? ` by ${isMe(branch.review.by, me) ? 'you' : branch.review.by}` : ''}${branch.review.at ? ` ${formatRelativeTimeShort(branch.review.at)}` : ''}` : 'No review requested'].filter(Boolean).join(' · ')}
         </Box>
       )}
       {branch?.purpose && <Typography sx={{ mb: 1, overflowWrap: 'anywhere' }}>{branch.purpose}</Typography>}
@@ -542,51 +525,48 @@ export function BranchReviewView() {
       )}
 
       {dialog && (
-        <ReasoningDialog
-          open
+        <ConfirmDialog
           title={`${dialog.kind === 'approve' ? 'Approve' : 'Reject'} ${labelOf(ordered.find((e) => e.id === dialog.id) ?? ({ id: dialog.id, name: null } as MergePlanEntry))}`}
-          required={dialog.kind === 'reject'}
+          reason={{
+            required: dialog.kind === 'reject',
+            placeholder: dialog.kind === 'approve' ? 'Anything to note about this record? (optional)' : 'Why should this record not reach main? (required)',
+            initial: earlierNotes[dialog.id] ?? '',
+            // The old ReasoningDialog's limit for a record's decision note.
+            maxLength: 2000,
+          }}
           confirmLabel={dialog.kind === 'approve' ? 'Approve' : 'Reject'}
           confirmColor={dialog.kind === 'approve' ? 'primary' : 'error'}
-          placeholder={dialog.kind === 'approve' ? 'Anything to note about this record? (optional)' : 'Why should this record not reach main? (required)'}
           testId="record-reason"
-          initial={earlierNotes[dialog.id] ?? ''}
           onClose={() => setDialog(null)}
           onConfirm={(text) => decide(dialog.id, dialog.kind, text)}
         >
           <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
             Nothing is written yet: your decisions are merged into main together, with your reason for the merge.
           </Typography>
-        </ReasoningDialog>
+        </ConfirmDialog>
       )}
 
       {mergeOpen && plan && (
-        <ReasoningDialog
-          open
+        <ConfirmDialog
           title={hypo ? `Promote “${branch?.title || UNTITLED_HYPOTHESIS}” into main` : `Merge “${branch ? reviewItemTitle(branch) : UNTITLED_BRANCH}” into main`}
-          required
-          label={hypo ? 'Why does it hold? (required)' : 'Why merge? (required)'}
-          maxLength={4000}
+          reason={{ required: true, label: hypo ? 'Why does it hold? (required)' : 'Why merge? (required)', maxLength: 4000 }}
           confirmLabel={hypo ? 'Promote' : 'Merge'}
           busy={busy}
           confirmDisabled={req.blocking.length > 0 || req.unresolved.length > 0 || req.approved + req.implicit + req.rejected === 0 || (implicitDeletions.length > 0 && !deletionsOk)}
           testId="branch-merge-dialog"
           onClose={() => setMergeOpen(false)}
-          onConfirm={submitMerge}
-          error={
+          // submitMerge settles the dialog itself (refusals stay in it, stale plans close it).
+          onConfirm={(text) => {
+            void submitMerge(text);
+          }}
+          after={
             mergeError && (
               // AC7 — the problem itself (with its request id), then the records it names.
               <Box data-testid="branch-merge-error">
                 <ProblemDetailsDisplay error={mergeError.error} />
-                {mergeError.lines.length > 0 && (
-                  <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: 'var(--text-body-sm)' }}>
-                    {mergeError.lines.map((l, k) => (
-                      <li key={k} style={{ overflowWrap: 'anywhere' }}>
-                        {l}
-                      </li>
-                    ))}
-                  </Box>
-                )}
+                <Box sx={{ fontSize: 'var(--text-body-sm)' }}>
+                  <ProblemLineList lines={mergeError.lines} />
+                </Box>
               </Box>
             )
           }
@@ -627,12 +607,8 @@ export function BranchReviewView() {
               </Box>
             </Alert>
           )}
-          <FormControlLabel control={<Checkbox checked={keep} onChange={(ev) => setKeep(ev.target.checked)} slotProps={{ input: { 'data-testid': 'branch-merge-keep' } as never }} />} label={hypo ? 'Keep the hypothesis open' : 'Keep the branch open'} />
-          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-            Main gets one change with every decision and your reason.{' '}
-            {hypo ? (keep ? 'The hypothesis stays.' : 'The hypothesis is then closed; its last state is kept as a tag.') : keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
-          </Typography>
-        </ReasoningDialog>
+          <KeepBranchField keep={keep} onChange={setKeep} hypothesis={hypo} lead="Main gets one change with every decision and your reason." testId="branch-merge-keep" />
+        </ConfirmDialog>
       )}
     </Box>
   );

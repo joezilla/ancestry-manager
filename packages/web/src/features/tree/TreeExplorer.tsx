@@ -43,6 +43,7 @@ import { Handle, PersonAvatar, prefersReducedMotion, QuickView, TreeSearch, useA
 import { Button } from '../../ui-kit/primitives';
 import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
 import { useCan } from '../../auth/use-can';
+import { usePanelHidden } from '../../ui/side-panel';
 
 const ago = (iso: string) => {
   try {
@@ -96,22 +97,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0, Story 32.5). */
   const [sheetOpen, setSheetOpen] = useState(false);
   // The saved-views column on wide screens: hidden or shown, remembered on this device.
-  const [sideHidden, setSideHidden] = useState(() => {
-    try {
-      return window.localStorage.getItem(SIDE_HIDDEN_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const toggleSide = () =>
-    setSideHidden((h) => {
-      try {
-        window.localStorage.setItem(SIDE_HIDDEN_KEY, h ? '0' : '1');
-      } catch {
-        // private mode: just not remembered
-      }
-      return !h;
-    });
+  const [sideHidden, toggleSide] = usePanelHidden(SIDE_HIDDEN_KEY);
   const [naming, setNaming] = useState<string | null>(null); // string while naming a new view
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null);

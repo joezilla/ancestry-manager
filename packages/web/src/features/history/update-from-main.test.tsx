@@ -249,4 +249,131 @@ describe('UpdateFromMainDialog (Story 35.9)', () => {
     await waitFor(() => expect(onUpdated).toHaveBeenCalledWith({ status: 'up_to_date', branch: 'dev' }));
     expect(api.updateBranchFromMain).toHaveBeenCalledWith({ name: 'dev', resolutions: {}, ...TIPS }, expect.anything());
   });
+
+  it('story 35.13: Take main’s for all / Keep the branch’s for all set every conflict; a field can still be changed', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    mock(api.updateBranchFromMain).mockResolvedValue(ok({ status: 'updated', branch: 'dev', commit: 'e', updated: [P1, P2, P3] }));
+    renderDialog();
+    await screen.findByTestId('update-conflicts');
+    fireEvent.click(screen.getByTestId('update-all-main'));
+    expect(screen.queryByTestId('update-open')).toBeNull();
+    fireEvent.click(screen.getByTestId('update-all-branch'));
+    fireEvent.click(screen.getByTestId('u0-1-conflict-main'));
+    fireEvent.click(screen.getByTestId('update-save'));
+    await waitFor(() =>
+      expect(api.updateBranchFromMain).toHaveBeenCalledWith({ name: 'dev', resolutions: { [P2]: { '/display_name': 'branch', '/sex': 'main' }, [P3]: { '/occupation': 'branch' } }, ...TIPS }, { request_id: expect.any(String) }),
+    );
+  });
+
+  it('story 35.13: conflicted records show 20 at a time; choices on records not shown are kept and counted', async () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({
+      id: `P-01AAAAAAAAAAAAAAAAAAAAA${String(100 + i)}`,
+      type: 'person',
+      name: `Anna Reppot ${i + 1}`,
+      change: 'modified' as const,
+      main_changed: true,
+      branch_changed: true,
+      conflicts: [{ path: '/occupation', base: 'x', main: 'Smith', branch: 'Baker' }],
+    }));
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan({ entries: many, counts: { total: 45, with_conflicts: 45, added: 0, deleted: 0, modified: 45 } })));
+    renderDialog();
+    await screen.findByTestId('update-conflicts');
+    expect(screen.getByText('Anna Reppot 20')).toBeInTheDocument();
+    expect(screen.queryByText('Anna Reppot 21')).toBeNull();
+    expect(screen.getByTestId('update-conflicts-more')).toHaveTextContent('Show 20 more (25 left)');
+    fireEvent.click(screen.getByTestId('update-all-main'));
+    expect(screen.queryByTestId('update-open')).toBeNull();
+    fireEvent.click(screen.getByTestId('u0-0-conflict-branch'));
+    fireEvent.click(screen.getByTestId('update-conflicts-more'));
+    fireEvent.click(screen.getByTestId('update-conflicts-more'));
+    expect(screen.getByText('Anna Reppot 45')).toBeInTheDocument();
+    expect(screen.queryByTestId('update-conflicts-more')).toBeNull();
+    expect(screen.getByTestId('u0-0-conflict-branch')).toBeChecked();
+    expect(screen.getByTestId('u44-0-conflict-main')).toBeChecked();
+  });
+
+  it('story 35.13: the branch gone while the dialog is open: said, Update disabled', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan({ entries: [plan().entries[0]!], counts: { total: 1, with_conflicts: 0, added: 1, deleted: 0, modified: 0 } })));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UpdateFromMainDialog name="dev" title="Holm letters" gone onClose={vi.fn()} onUpdated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('update-counts');
+    expect(screen.getByTestId('branch-gone')).toHaveTextContent('This branch is gone: it was discarded or merged elsewhere. Nothing was changed here.');
+    expect(screen.getByTestId('update-save')).toBeDisabled();
+  });
+
+  it('review 35.13: "for all" keeps the fields the user chose or edited; a second "for all" switches only its own choices', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    mock(api.updateBranchFromMain).mockResolvedValue(ok({ status: 'updated', branch: 'dev', commit: 'e', updated: [P2, P3] }));
+    renderDialog();
+    await screen.findByTestId('update-conflicts');
+    expect(screen.getByTestId('update-all-scope')).toHaveTextContent('your own choices stay');
+    fireEvent.click(screen.getByTestId('u0-0-conflict-edit'));
+    fireEvent.change(screen.getByTestId('u0-0-conflict-text'), { target: { value: 'Karl Holm, typed' } });
+    fireEvent.click(screen.getByTestId('u0-1-conflict-branch'));
+    fireEvent.click(screen.getByTestId('update-all-main'));
+    fireEvent.click(screen.getByTestId('update-all-branch'));
+    expect((screen.getByTestId('u0-0-conflict-text') as HTMLInputElement).value).toBe('Karl Holm, typed');
+    fireEvent.click(screen.getByTestId('update-save'));
+    await waitFor(() =>
+      expect(api.updateBranchFromMain).toHaveBeenCalledWith(
+        { name: 'dev', resolutions: { [P2]: { '/display_name': { value: 'Karl Holm, typed' }, '/sex': 'branch' }, [P3]: { '/occupation': 'branch' } }, ...TIPS },
+        expect.anything(),
+      ),
+    );
+  });
+
+  it('review 35.13: "for all" says how many fields it decides on records not shown', async () => {
+    const many = Array.from({ length: 23 }, (_, i) => ({
+      id: `P-01AAAAAAAAAAAAAAAAAAAAA${String(100 + i)}`,
+      type: 'person',
+      name: `Anna Reppot ${i + 1}`,
+      change: 'modified' as const,
+      main_changed: true,
+      branch_changed: true,
+      conflicts: [{ path: '/occupation', base: 'x', main: 'Smith', branch: 'Baker' }],
+    }));
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan({ entries: many, counts: { total: 23, with_conflicts: 23, added: 0, deleted: 0, modified: 23 } })));
+    renderDialog();
+    expect(await screen.findByTestId('update-all-scope')).toHaveTextContent('3 fields are on records not shown yet.');
+  });
+
+  it('review 35.13: gone: the "for all" buttons are off, no retry that cannot work, a hypothesis in its words', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <UpdateFromMainDialog name="hypo/holm" title="Karl is Ida's father" gone hypothesis onClose={vi.fn()} onUpdated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('update-conflicts');
+    expect(screen.getByTestId('branch-gone')).toHaveTextContent('This hypothesis is gone');
+    expect(screen.getByTestId('update-all-main')).toBeDisabled();
+    expect(screen.getByTestId('update-all-branch')).toBeDisabled();
+    unmount();
+    mock(api.planBranchUpdate).mockRejectedValue(new ApiError({ problem: { type: 'x', title: 'Not found', status: 404, detail: 'no branch' } as never, request_id: 'x' as never }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <UpdateFromMainDialog name="dev" title="Holm letters" gone onClose={vi.fn()} onUpdated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('branch-gone');
+    await waitFor(() => expect(screen.queryByTestId('update-loading')).toBeNull());
+    expect(screen.queryByTestId('update-plan-retry')).toBeNull();
+  });
+
+  it('review 35.13: a backdrop click keeps the choices made; Escape still closes', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    const { onClose } = renderDialog();
+    await screen.findByTestId('update-conflicts');
+    fireEvent.click(screen.getByTestId('u0-0-conflict-main'));
+    fireEvent.click(document.querySelector('.MuiBackdrop-root')!);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
+

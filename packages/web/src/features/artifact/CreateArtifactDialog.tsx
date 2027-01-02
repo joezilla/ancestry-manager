@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -10,6 +9,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ulid } from 'ulid';
 import { ProblemDetailsDisplay } from '../../ui';
 import { newRequestId } from '../../api';
@@ -105,7 +105,7 @@ export function CreateArtifactDialog({ open, onClose, onCreated }: CreateArtifac
   }
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
+    <AppDialog open={open} onClose={handleClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
       <DialogTitle>Add a new artifact</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -169,6 +169,6 @@ export function CreateArtifactDialog({ open, onClose, onCreated }: CreateArtifac
           Save (⌘↵)
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

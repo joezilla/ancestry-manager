@@ -1,4 +1,5 @@
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { Box, Button, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../../api/health';
 
@@ -31,7 +32,7 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
   const web = __BUILD_INFO__;
   const server = health.data?.data;
   return (
-    <Dialog open={open} onClose={onClose} aria-labelledby="about-title" fullWidth maxWidth="xs">
+    <AppDialog open={open} onClose={onClose} aria-labelledby="about-title" fullWidth maxWidth="xs">
       <DialogTitle id="about-title">About Rootline</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ color: 'var(--fg-2)', mb: 2 }}>
@@ -66,6 +67,6 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
       <DialogActions>
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

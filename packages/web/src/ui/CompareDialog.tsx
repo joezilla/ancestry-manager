@@ -1,8 +1,12 @@
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Skeleton, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Button, DialogActions, DialogContent, DialogTitle, IconButton, Skeleton, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { AppDialog } from './AppDialog';
 import { useQuery } from '@tanstack/react-query';
-import { getEntityDiff } from '../../api/diff';
-import { Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
-import { EntityDiff } from '../review-queue/EntityDiff';
+import { getEntityDiff } from '../api/diff';
+import { Icon } from './Icon';
+import { IdCopy } from './IdCopy';
+import { ProblemDetailsDisplay } from './ProblemDetailsDisplay';
+import { unknownLabel } from './record-labels';
+import { EntityDiff } from './EntityDiff';
 
 /**
  * Story 29.2 (AC23) — one record at two points, side by side: a snapshot
@@ -45,7 +49,7 @@ export function CompareDialog({
   // Review 35.9 (ui-rules §3.3) — the name or a type label, never the bare ID.
   const name = d ? (d.names[id] ?? d.change.name ?? unknownLabel(id)) : null;
   return (
-    <Dialog open onClose={onClose} fullScreen={phone} fullWidth maxWidth="md" aria-labelledby="snap-compare-title" data-testid="snapshot-compare">
+    <AppDialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="snap-compare-title" data-testid="snapshot-compare">
       <DialogTitle id="snap-compare-title" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pr: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 26, lineHeight: 1.2, overflowWrap: 'anywhere' }}>
@@ -83,6 +87,6 @@ export function CompareDialog({
           <Button onClick={onClose}>Close</Button>
         </DialogActions>
       )}
-    </Dialog>
+    </AppDialog>
   );
 }

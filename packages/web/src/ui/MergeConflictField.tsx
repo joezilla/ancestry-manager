@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Box, FormControlLabel, Radio, RadioGroup, TextField, Typography } from '@mui/material';
-import type { MergeConflict, MergeResolution } from '../../api/branches';
+import type { MergeConflict, MergeResolution } from '../api/branches';
 import { DiffNames, ValueCell } from './EntityDiff';
-import { canEditConflict, conflictLabel, editedResolution, editSeed } from './branch-review';
+import { canEditConflict, conflictLabel, editedResolution, editSeed } from './merge-conflict';
 
 /**
  * Story 29.7 (AC4, UX §11.10 `MergeConflictField`) — one field that main and

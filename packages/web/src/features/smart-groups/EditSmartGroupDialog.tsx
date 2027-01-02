@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Stack,
   TextField,
 } from '@mui/material';
+import { AppDialog, DIALOG_FORM_STYLE } from '../../ui/AppDialog';
 import type { SmartGroupDetail, UpdateSmartGroupArgs } from '../../api/smart-groups';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useUpdateSmartGroup } from './use-smart-group-mutations';
@@ -51,8 +51,8 @@ export function EditSmartGroupDialog({ open, detail, onClose }: Props) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <form onSubmit={handleSubmit}>
+    <AppDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+      <form style={DIALOG_FORM_STYLE} onSubmit={handleSubmit}>
         <DialogTitle>Edit Smart Group</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -97,6 +97,6 @@ export function EditSmartGroupDialog({ open, detail, onClose }: Props) {
           </Button>
         </DialogActions>
       </form>
-    </Dialog>
+    </AppDialog>
   );
 }

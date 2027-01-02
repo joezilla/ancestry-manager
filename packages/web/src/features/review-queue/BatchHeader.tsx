@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '../../api/client';
 import { listStagedWrites } from '../../api/entities';
 import { IdCopy } from '../../ui';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
  * Story 7.5 — `<BatchHeader>` (AC15).
@@ -43,15 +44,6 @@ interface ListBatchesResult {
   total: number;
 }
 
-function relativeTime(isoString: string): string {
-  const t = new Date(isoString).getTime();
-  if (Number.isNaN(t)) return isoString;
-  const diff = Math.floor((Date.now() - t) / 1000);
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86_400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86_400)}d ago`;
-}
 
 export function BatchHeader({ batchId }: BatchHeaderProps) {
   // Fetch the batch row via list_batches({status:'all'}); v0.5 has no
@@ -140,7 +132,7 @@ export function BatchHeader({ batchId }: BatchHeaderProps) {
                     aria-label={`started at ${batch.started_at}`}
                     sx={{ fontSize: 11, color: 'text.secondary' }}
                   >
-                    {relativeTime(batch.started_at)}
+                    {formatRelativeTimeShort(batch.started_at)}
                   </Box>
                 </Tooltip>
               </Stack>

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { useState } from 'react';
-import type { MergeConflict, MergeResolution } from '../../api/branches';
+import type { MergeConflict, MergeResolution } from '../api/branches';
 import { MergeConflictField } from './MergeConflictField';
 
 /** Story 29.7 — one conflict: keep main's, take the branch's, or edit (invented names). */

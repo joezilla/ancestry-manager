@@ -47,3 +47,5 @@ export { IdCopy } from './IdCopy';
 export { operationLabel, recordType, unknownLabel } from './record-labels';
 export { useUrlParams, useUrlState, patchParams, type HistoryMode, type UrlParams, type UrlValue } from './useUrlState';
 export { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
+export { ConfirmDialog, problemText, type ConfirmDialogProps, type ConfirmReasonField } from './ConfirmDialog';
+export { AppDialog, useFullScreenDialog } from './AppDialog';

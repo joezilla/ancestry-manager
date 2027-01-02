@@ -1,15 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  LinearProgress,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { useEffect, useRef } from 'react';
+import { Box, Button, LinearProgress, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
 import type { ApiError } from '../../api';
@@ -18,10 +8,9 @@ import {
   type BulkRejectStagedWritesResponse,
   type StagedWriteRowDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDialog, ProblemDetailsDisplay } from '../../ui';
 import { invalidatePersonQueries } from '../person/person-query-keys';
-import { isPersonId } from './is-person-id';
-import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
+import { isPersonId } from '../../ui/record-ids';
 
 /**
  * Story 7.5 — bulk-reject dialog (AC5, AC11, AC12, AC14).
@@ -48,16 +37,13 @@ export function BulkRejectDialog({
   rowsById,
   onSuccess,
 }: BulkRejectDialogProps) {
-  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
-  const [humanReasoning, setHumanReasoning] = useState('');
 
   const bulkRequestIdRef = useRef<string | null>(null);
   const wasOpenRef = useRef(false);
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       bulkRequestIdRef.current = ulid();
-      setHumanReasoning('');
     }
     wasOpenRef.current = open;
   }, [open]);
@@ -71,13 +57,13 @@ export function BulkRejectDialog({
   }, []);
 
   const count = selectedIds.size;
-  const reasoningValid = humanReasoning.trim().length > 0;
 
   const mutation = useMutation<
     Awaited<ReturnType<typeof bulkRejectStagedWrites>>,
-    ApiError
+    ApiError,
+    string
   >({
-    mutationFn: async () => {
+    mutationFn: async (humanReasoning) => {
       if (bulkRequestIdRef.current === null) {
         throw new Error('bulk_request_id not minted');
       }
@@ -118,70 +104,43 @@ export function BulkRejectDialog({
     },
   });
 
-  const handleSubmit = () => {
-    mutation.mutate();
-  };
-
-  const handleClose = () => {
-    if (mutation.isPending) return;
-    onClose();
-  };
 
   return (
-    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
-      <DialogTitle>Reject {count} staged write{count === 1 ? '' : 's'}</DialogTitle>
-      <DialogContent>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Rejecting will mark these writes as <em>rejected</em> in their staging
-          files. The canonical store is not changed.
-        </Typography>
-        <TextField
-          label="Reasoning (required)"
-          placeholder="Why are you rejecting these proposals? (required)"
-          value={humanReasoning}
-          onChange={(e) => setHumanReasoning(e.target.value)}
-          fullWidth
-          multiline
-          required
-          minRows={2}
-          disabled={mutation.isPending}
-        />
-        {mutation.isPending && (
-          <Box sx={{ mt: 2 }}>
-            <LinearProgress aria-label="bulk reject in progress" />
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-              Rejecting {count} writes…
-            </Typography>
-          </Box>
-        )}
-        {mutation.isError && (
-          <Box sx={{ mt: 2 }}>
-            <ProblemDetailsDisplay error={mutation.error} />
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={handleClose} disabled={mutation.isPending}>
-          Cancel
-        </Button>
-        {mutation.isError && !mutation.isPending && (
-          <Button
-            onClick={handleSubmit}
-            variant="outlined"
-            disabled={count === 0 || !reasoningValid}
-          >
+    <ConfirmDialog
+      open={open}
+      title={`Reject ${count} staged write${count === 1 ? '' : 's'}`}
+      reason={{ required: true, placeholder: 'Why are you rejecting these proposals? (required)', minRows: 2, autoFocus: false, maxLength: 4000 }}
+      confirmLabel={`Reject ${count}`}
+      confirmColor="error"
+      confirmDisabled={count === 0}
+      busy={mutation.isPending}
+      onClose={onClose}
+      onConfirm={(text) => mutation.mutate(text)}
+      extraActions={(text) =>
+        mutation.isError && !mutation.isPending ? (
+          <Button onClick={() => mutation.mutate(text)} variant="outlined" disabled={count === 0 || !text} sx={{ minHeight: 40 }}>
             Try again
           </Button>
-        )}
-        <Button
-          onClick={handleSubmit}
-          variant="contained"
-          color="error"
-          disabled={mutation.isPending || count === 0 || !reasoningValid}
-        >
-          Reject {count}
-        </Button>
-      </DialogActions>
-    </Dialog>
+        ) : null
+      }
+      after={
+        <>
+          {mutation.isPending && (
+            <Box>
+              <LinearProgress aria-label="bulk reject in progress" />
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                Rejecting {count} writes…
+              </Typography>
+            </Box>
+          )}
+          {mutation.isError && <ProblemDetailsDisplay error={mutation.error} />}
+        </>
+      }
+    >
+      <Typography variant="body2" color="text.secondary">
+        Rejecting will mark these writes as <em>rejected</em> in their staging
+        files. The canonical store is not changed.
+      </Typography>
+    </ConfirmDialog>
   );
 }

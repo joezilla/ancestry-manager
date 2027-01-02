@@ -10,7 +10,6 @@ import {
   Button,
   Checkbox,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -31,6 +30,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createToken, listTokens, revokeToken, type Role, type Scope, type TokenRecord } from '../../api/auth';
 import { ApiError } from '../../api/types';
@@ -169,7 +169,7 @@ export function TokensPage() {
         }}
       />
 
-      <Dialog open={created !== null} onClose={secretDialogClose(() => setCreated(null))} aria-labelledby="token-created-title" fullWidth maxWidth="sm">
+      <AppDialog open={created !== null} onClose={secretDialogClose(() => setCreated(null))} aria-labelledby="token-created-title" fullWidth maxWidth="sm">
         <DialogTitle id="token-created-title">Your new token</DialogTitle>
         <DialogContent>
           {created ? (
@@ -184,9 +184,9 @@ export function TokensPage() {
         <DialogActions>
           <Button variant="contained" onClick={() => setCreated(null)}>Done</Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={revoking !== null} onClose={() => setRevoking(null)} aria-labelledby="revoke-title">
+      <AppDialog open={revoking !== null} onClose={() => setRevoking(null)} aria-labelledby="revoke-title">
         <DialogTitle id="revoke-title">Revoke “{revokeShown?.name ?? ''}”?</DialogTitle>
         <DialogContent>
           <DialogContentText>Anything using it stops working at once. This can’t be undone.</DialogContentText>
@@ -210,7 +210,7 @@ export function TokensPage() {
             Revoke
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Stack>
   );
 }
@@ -245,7 +245,7 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
     }
   };
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={() => {
         // Review patch 18: once sent, the token exists; it is shown, not lost.
@@ -297,6 +297,6 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
           {busy ? 'Creating…' : 'Create'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

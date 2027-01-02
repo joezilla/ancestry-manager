@@ -22,7 +22,7 @@ import * as api from '../../api/branches';
 import * as diff from '../../api/diff';
 import { ApiError } from '../../api';
 import { HistoryPage } from './HistoryPage';
-import { CompareDialog } from './CompareDialog';
+import { CompareDialog } from '../../ui/CompareDialog';
 import { useBranchStore } from '../../branch/branch-store';
 
 /** Story 35.9 — the History screen's small fixes (invented names). */

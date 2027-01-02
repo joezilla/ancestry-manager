@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { useCallback, useEffect } from 'react';
 import { useBlocker } from 'react-router';
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
+import { Button, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
+import { AppDialog } from './AppDialog';
 
 /**
  * Story 12.5 AC10 — `useNavigationGuard(isDirty)`: blocks navigation
@@ -56,7 +57,7 @@ export function useNavigationGuard(isDirty: boolean): ReactElement | null {
   if (blocker.state !== 'blocked') return null;
 
   return (
-    <Dialog
+    <AppDialog
       open
       onClose={() => blocker.reset()}
       data-testid="navigation-guard-dialog"
@@ -84,6 +85,6 @@ export function useNavigationGuard(isDirty: boolean): ReactElement | null {
           Discard &amp; Leave
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

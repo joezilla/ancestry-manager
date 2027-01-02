@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { ulid } from 'ulid';
 import { BulkApproveDialog } from './BulkApproveDialog';
-import { DEFAULT_FILTER } from './use-review-queue-filter-store';
+import { DEFAULT_FILTER } from './review-queue-filter';
 import { newRequestId } from '../../api/types';
 
 /**
