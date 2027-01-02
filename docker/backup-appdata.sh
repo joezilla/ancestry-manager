@@ -5,6 +5,8 @@
 #
 #   OTLET_APPDATA=/mnt/cache/appdata/otlet docker/backup-appdata.sh [backup-dir] [keep]
 #
+# OTLET_CONTAINER names the container (default: otlet, else ancestry-manager).
+#
 # Stops the container for a quiet copy (SQLite and the upload queue), archives
 # config/ and state/ (the index is skipped: it is rebuilt), starts it again,
 # and keeps the newest <keep> archives (default 14). Run it from cron or the
@@ -18,7 +20,27 @@ APPDATA="${OTLET_APPDATA:-${ANCESTRY_APPDATA:-}}"
 DEST="${1:-$APPDATA/backups}"
 KEEP="${2:-14}"
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "[backup] keep must be a number of at least 1" >&2; exit 2; }
-NAME="${OTLET_CONTAINER:-${ANCESTRY_CONTAINER:-otlet}}"
+# The container: OTLET_CONTAINER, else `otlet`, else `ancestry-manager` (its
+# name before the rename). It must exist: copying SQLite while an unfound
+# container still writes it would give a broken backup, so a missing one stops
+# the script instead of archiving a live database.
+NAME="${OTLET_CONTAINER:-${ANCESTRY_CONTAINER:-}}"
+exists() { docker inspect -f '{{.State.Running}}' "$1" >/dev/null 2>&1; }
+if [[ -z "$NAME" ]]; then
+  if exists otlet; then
+    NAME=otlet
+    exists ancestry-manager && echo "[backup] warning: containers otlet and ancestry-manager both exist; backing up with otlet stopped (set OTLET_CONTAINER to choose)" >&2
+  elif exists ancestry-manager; then
+    NAME=ancestry-manager
+    echo "[backup] warning: no container named otlet; using ancestry-manager, its name before the rename (set OTLET_CONTAINER=ancestry-manager to silence this)" >&2
+  else
+    echo "[backup] no container named otlet (or ancestry-manager) found; set OTLET_CONTAINER to the app's container name" >&2
+    exit 2
+  fi
+elif ! exists "$NAME"; then
+  echo "[backup] no container named $NAME found; set OTLET_CONTAINER to the app's container name" >&2
+  exit 2
+fi
 STAMP="$(date +%Y-%m-%dT%H-%M-%S)"
 mkdir -p "$DEST"
 
@@ -45,8 +67,14 @@ mv "$archive.partial" "$archive"
 chmod 600 "$archive"   # it holds secrets.json and the deploy key
 echo "[backup] wrote $archive ($(du -h "$archive" | cut -f1))"
 
-# Keep the newest $KEEP archives.
-ls -1t "$DEST"/otlet-appdata-*.tar.gz "$DEST"/ancestry-manager-appdata-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do
-  rm -f -- "$old"
-  echo "[backup] removed old $old"
-done
+# Keep the newest $KEEP archives (under either name; a pattern that matches
+# nothing expands to nothing, so ls never sees it).
+shopt -s nullglob
+archives=("$DEST"/otlet-appdata-*.tar.gz "$DEST"/ancestry-manager-appdata-*.tar.gz)
+shopt -u nullglob
+if (( ${#archives[@]} > KEEP )); then
+  ls -1t -- "${archives[@]}" | tail -n +$((KEEP + 1)) | while read -r old; do
+    rm -f -- "$old"
+    echo "[backup] removed old $old"
+  done
+fi

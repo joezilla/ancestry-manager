@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest';
  * The app is called Otlet. Its earlier names (Rootline, ancestry-manager,
  * ancestry_manager, the `ANCESTRY_*` environment variables) may appear only
  * where they are history, a kept identifier, or the code that still reads
- * them for one release. Every tracked (or new, not ignored) text file is
- * checked, and so is every file name.
+ * them for one release. Every tracked text file is checked (what CI sees;
+ * a developer's untracked notes are not), and so is every file name,
+ * binary files included.
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -40,10 +41,12 @@ const ALLOWED_PATHS: Array<{ prefix: string; why: string }> = [
   { prefix: 'docker/docker-compose.yml', why: 'env file fallback to the old names' },
   { prefix: 'docker/backup-appdata.sh', why: 'old env names and archive names' },
   { prefix: 'docker/smoke.sh', why: 'checks the old names carry over' },
+  { prefix: 'scripts/docker/backup-appdata.test.ts', why: 'tests the old container and archive names' },
   { prefix: '.github/workflows/ci.yml', why: 'publishes the old image name too' },
   { prefix: '.gitignore', why: 'keeps ignoring the old settings file' },
   { prefix: '.dockerignore', why: 'keeps the old settings and state out of images' },
   { prefix: 'run.sh', why: 'old env-file variable name' },
+  { prefix: 'packages/web/vite.config.ts', why: 'old source-map variable name' },
   { prefix: 'scripts/repo/old-names.test.ts', why: 'this test' },
 ];
 
@@ -59,8 +62,9 @@ const KEPT = [
   /ANCESTRY_RECORD_ID_MAX/g, // an Ancestry.com record id, not the app
 ];
 
-function files(): string[] {
-  const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' });
+/** Tracked files; with `withNew`, also new files not yet added (and not ignored). */
+function files(withNew = false): string[] {
+  const out = execFileSync('git', ['ls-files', '-z', '--cached', ...(withNew ? ['--others', '--exclude-standard'] : [])], { cwd: ROOT, encoding: 'utf8' });
   return [...new Set(out.split('\0').filter(Boolean))];
 }
 
@@ -71,14 +75,14 @@ describe('old names', () => {
     const offenders: string[] = [];
     for (const rel of files()) {
       if (allowed(rel)) continue;
+      if (hasOldName(rel.replace(/design_handoff_rootline_person_profile/, ''))) offenders.push(`${rel} (file name)`);
       let text: string;
       try {
         text = readFileSync(path.join(ROOT, rel), 'utf8');
       } catch {
         continue; // deleted in the working tree
       }
-      if (text.includes('\0')) continue; // binary
-      if (hasOldName(rel.replace(/design_handoff_rootline_person_profile/, ''))) offenders.push(`${rel} (file name)`);
+      if (text.includes('\0')) continue; // binary: its name is checked above
       text.split('\n').forEach((line, i) => {
         let rest = line;
         for (const k of KEPT) rest = rest.replace(k, '');
@@ -89,7 +93,7 @@ describe('old names', () => {
   });
 
   it('the allowlist names only files that exist', () => {
-    const all = files();
+    const all = files(true);
     const missing = ALLOWED_PATHS.filter((a) => !all.some((f) => (a.prefix.endsWith('/') ? f.startsWith(a.prefix) : f === a.prefix)));
     expect(missing).toEqual([]);
   });

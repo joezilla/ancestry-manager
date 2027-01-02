@@ -872,3 +872,10 @@ These replace the 35.15 review's routing of per-spec seeding, more Playwright wo
 - Display preferences changed on another device appear only after the next load (sign-in or reload): no refetch on focus and no live event. Cross-device live sync needs a live `preferences` event or a focus refetch.
 - An empty `kinds` list (MCP `kinds: []`) means "everything", like `types` today. Whether an empty filter should mean "nothing" or be refused is an API decision for both.
 
+
+## Deferred from: code review of 33-0-rename-to-otlet (2027-01-02)
+
+- The Settings panel's MCP snippet uses the label `otlet`, so a client relabelled (or added again next to an existing `ancestry` entry) gets tools named `mcp__otlet__*`; saved permission allowlists and skills keyed on `mcp__ancestry__*` stop matching, and a second entry duplicates every tool. Explained on `docs/operating/moving-to-otlet.md` (MCP clients); a hint in the panel itself ("already added as `ancestry`? keep that label") would need a UI story.
+- The env fallback copies every `ANCESTRY_<X>` to `OTLET_<X>` with a warning, including variables the app never read (a shell's unrelated `ANCESTRY_*`). Noise only, and the fallback is removed with task 12 of 33.0; an allowlist built from the names in cee4ac1^ would risk dropping a real one.
+- The old-names guard (`scripts/repo/old-names.test.ts`) allowlists whole files (`ci.yml`, `docker-compose.yml`, `smoke.sh`, `run.sh`, `.gitignore`, `backup-appdata.sh`), so a new old-name line in them goes unnoticed. Line-level allowlists (or a per-file list of expected names) would close it; revisit when the fallbacks are removed (33.0 task 12), when most of these entries go anyway.
+- The state-folder rename's "older version still running" check uses the pid (and Linux start time) from the old `server.lock`, which only works in the same pid namespace: an old server in another container is not seen. Documented (stop the old container first). A fix would record the hostname or container id in the lock and treat a foreign holder as unknown (refuse unless the lock is old); it touches the server lock format, so it belongs with a lock change, not the rename.

@@ -9,7 +9,7 @@ Your archive does not change. Record ids, the files in your data repo, backups (
 | Before | Now | What happens with the old name |
 |---|---|---|
 | Rootline, ancestry-manager (in the app, tab title, About) | Otlet | — |
-| image `ghcr.io/joezilla/ancestry-manager` | `ghcr.io/joezilla/otlet` | Still published with every release, until the CHANGELOG says it stops |
+| image `ghcr.io/joezilla/ancestry-manager` | `ghcr.io/joezilla/otlet` | Still published with this release and the next one; it stops with the release after next (the CHANGELOG says so then) |
 | repo `joezilla/ancestry-manager` | `joezilla/otlet` | GitHub redirects old web and git addresses |
 | Unraid template `docker/unraid/ancestry-manager.xml` | `docker/unraid/otlet.xml` | The old file stays and points to the new image and template |
 | `ANCESTRY_*` environment variables | `OTLET_*` (table below) | Read for one release; one warning per old name at start (the name only, never the value). If both are set, `OTLET_*` wins and the old one is reported as ignored. |
@@ -48,7 +48,11 @@ Every `ANCESTRY_<NAME>` is now `OTLET_<NAME>`: only the prefix changes.
 | `ANCESTRY_MIGRATION_REPORTS` | `OTLET_MIGRATION_REPORTS` |
 | `ANCESTRY_PERF`, `ANCESTRY_PERF_INTERVAL_MS`, `ANCESTRY_PERF_SLOW_SQL_MS` | `OTLET_PERF`, `OTLET_PERF_INTERVAL_MS`, `OTLET_PERF_SLOW_SQL_MS` |
 | Compose and scripts: `ANCESTRY_APPDATA`, `ANCESTRY_IMAGE`, `ANCESTRY_PORT`, `ANCESTRY_CONTAINER`, `ANCESTRY_ENV_FILE` | `OTLET_APPDATA`, `OTLET_IMAGE`, `OTLET_PORT`, `OTLET_CONTAINER`, `OTLET_ENV_FILE` |
-| Development only: `ROOTLINE_SOURCEMAP`, `ANCESTRY_TEST_*` | `OTLET_SOURCEMAP`, `OTLET_TEST_*` (no fallback) |
+| Development only: `ROOTLINE_SOURCEMAP`, `ANCESTRY_TEST_*` | `OTLET_SOURCEMAP`, `OTLET_TEST_*` (both old names are still read, like the others) |
+
+An empty value counts as unset on both sides: an empty `OTLET_X` does not hide a set `ANCESTRY_X`, and an empty `ANCESTRY_X` is ignored without a warning. When both are set to different values, the new name wins and the log says the old one is ignored.
+
+The image no longer bakes `OTLET_SERVER_MODE`, `OTLET_CONFIG_DIR`, `OTLET_STATE_DIR`, `OTLET_DATA_REPO_ROOT` and `OTLET_APP_VERSION` into its environment: the container's entrypoint sets them after it has read the old names, so an `ANCESTRY_DATA_REPO_ROOT` or `ANCESTRY_STATE_DIR` you passed to the old container still counts. Run maintenance commands through the entrypoint (`docker exec <container> node /app/docker/entrypoint.mjs cli <script.ts>`), which applies the same defaults.
 
 To rename them in an env file: `sed -i 's/^ANCESTRY_/OTLET_/' <file>`. In Unraid, edit the container and change each variable's *Key* (the value stays).
 
@@ -56,12 +60,18 @@ To rename them in an env file: `sed -i 's/^ANCESTRY_/OTLET_/' <file>`. In Unraid
 
 On its first start the new version renames `<data repo>/.ancestry-manager-state/` to `<data repo>/.otlet-state/` in one step (users, tokens, settings, index and open branches move with it; nobody is signed out). It says so once in the log. In the container, users and the index live in `/state` (not renamed); only the small folder in `/data` that holds the server lock moves.
 
+In place of the old folder it leaves a small text **file** called `.ancestry-manager-state` (listed in the repo's `.git/info/exclude`, so git ignores it). An older version started on the same data repo then fails at once, because it cannot create its state folder there, instead of starting with no users and a second server lock next to the live one. The new version treats that file as "no old folder". A folder you renamed by hand gets no such file; to protect it the same way, create one: `echo "renamed to .otlet-state" > <data repo>/.ancestry-manager-state`.
+
+If `OTLET_STATE_DIR` (or the old `ANCESTRY_STATE_DIR`) points inside the old folder, the app uses the same place under `.otlet-state/` and warns; update the setting when convenient. Branch worktrees that git still places in the old folder (after a rename by hand, say) are repaired on the next start.
+
 The server refuses to start, and changes nothing, when:
 
 - **both folders exist.** It cannot tell which one holds the users and index in use. Keep that one, move the other out of the data repo, start again.
-- **an older version is still running on the same data repo** (its pid is in the old folder's `server.lock`). Stop it first.
+- **an older version is still running on the same data repo** (its pid is in the old folder's `server.lock`). Stop it first. If no older version runs and the pid belongs to some other process (a leftover lock), delete `<data repo>/.ancestry-manager-state/server.lock` and start again.
 
-**Going back to an older version** on your own computer: stop the server and rename `.otlet-state` back to `.ancestry-manager-state` first. Without that, the older version finds no state folder and starts with no users and a new index on the same data. In the container the users and index are in `/state`, which is not renamed, so going back to the old image needs nothing.
+The running-server check sees only processes in the same pid namespace. **A server in another container is not detected**: each container numbers its processes from 1, so an old container's lock looks stale (or like the new server's own) from inside the new one. Stop the old container before the new one starts on the same folders; with Compose, the project name changed, so `up -d` alone does not replace the old container (see below).
+
+**Going back to an older version** on your own computer: stop the server, delete the file `.ancestry-manager-state`, rename `.otlet-state` back to `.ancestry-manager-state`, then start the older version. If branches were open, run `git worktree repair .ancestry-manager-state/worktrees/*/tree` in the data repo afterwards. In the container the users and index are in `/state`, which is not renamed; only the lock folder in `/data` is. To go back to the old image: stop the container, then in the host folder mounted at `/data` delete the file `.ancestry-manager-state` and rename `.otlet-state` to `.ancestry-manager-state`.
 
 ## Updating a server
 
@@ -69,13 +79,13 @@ The server refuses to start, and changes nothing, when:
 
 **docker run.** Stop and remove the old container, then start the new image with the **same** three folders (see [running with Docker](running-with-docker.md)). The container name is yours to choose.
 
-**Docker Compose.** The compose file's project and container are now called `otlet`. Stop the old stack first, or both would claim the same folders and port: `docker compose -p ancestry-manager down` (or stop it in Compose Manager), then `up -d` with the new file. Your env file keeps working (each setting falls back to its `ANCESTRY_` name) except `ANCESTRY_APPDATA`, which compose itself needs: rename that line to `OTLET_APPDATA`. The appdata folder itself can keep its old path. For `docker/backup-appdata.sh` with the old container name, set `OTLET_CONTAINER=ancestry-manager`.
+**Docker Compose.** The compose file's project and container are now called `otlet`. Stop the old stack first, or both would claim the same folders and port: `docker compose -p ancestry-manager down` (or stop it in Compose Manager), then `up -d` with the new file. Your env file keeps working except `ANCESTRY_APPDATA`, which compose itself needs: rename that line to `OTLET_APPDATA` (compose checks a required value even inside a fallback, so this one cannot fall back). The compose file passes every app setting to the container under both names, and the server reads an old name when the new one is empty, with one warning per old name in the container log (`docker logs otlet`). `ANCESTRY_PORT` and `ANCESTRY_IMAGE` are read by compose itself, so they fall back without a warning. The appdata folder itself can keep its old path. `docker/backup-appdata.sh` looks for a container named `otlet`, then `ancestry-manager` (with a warning), and stops without archiving when it finds neither; set `OTLET_CONTAINER` for any other name.
 
 **On your own computer.** Pull, `pnpm install --frozen-lockfile`, `pnpm build`. Rename `.ancestry-manager.toml` to `.otlet.toml` and your `.env` names when convenient.
 
 ## MCP clients
 
-Nothing has to change: the tool names and the `/mcp` address stay, and a client keeps the label you gave it. New setups (Settings, MCP) use the label `otlet`. If you relabel an existing client from `ancestry` to `otlet`, its tools get a new prefix in Claude Code (`mcp__otlet__…` instead of `mcp__ancestry__…`): update saved permissions and any skill that names the tools.
+Nothing has to change: the tool names and the `/mcp` address stay, and a client keeps the label you gave it. New setups (Settings, MCP) use the label `otlet`. If you relabel an existing client from `ancestry` to `otlet`, its tools get a new prefix in Claude Code (`mcp__otlet__…` instead of `mcp__ancestry__…`): update saved permissions and any skill that names the tools. Running the Settings command again (`claude mcp add … otlet …`) next to an existing `ancestry` entry adds a second server with the same tools: keep one of the two.
 
 ## For the owner: renaming the repo
 

@@ -75,7 +75,8 @@ data/
 # The file's name before the rename to Otlet (still read as a fallback).
 .ancestry-manager.toml
 
-# Story 28.4 — container secrets (copy of docker/otlet.env.example)
+# Story 28.4 — container secrets under their earlier file names (the env file
+# is now docker/.env, from docker/stack.env.example)
 docker/otlet.env
 docker/ancestry-manager.env
 

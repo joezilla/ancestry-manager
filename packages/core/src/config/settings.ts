@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readAppSettings, readSecrets, type AppSecrets, type AppSettings, type SettingsWarn } from './app-settings.js';
-import { configDir, configFilePath } from './paths.js';
+import { CONFIG_FILE_NAME, configDir, configFilePath } from './paths.js';
 import { parseTomlTable } from './toml-table.js';
 
 /**
@@ -22,6 +22,8 @@ export interface SettingsSnapshot {
   configDir: string;
   /** The whole `.otlet.toml` text, or undefined when there is none. */
   tomlText: string | undefined;
+  /** The settings file's name as read (the old name while only that one exists); `.otlet.toml` when absent. */
+  tomlFileName?: string;
   app: AppSettings;
   secrets: AppSecrets;
 }
@@ -42,7 +44,7 @@ export async function readConfigToml(env: Env = process.env, fallback: string = 
     // Only a missing file counts as "no toml"; an unreadable one (EACCES on a
     // mounted /config) must not silently drop [auth] and [blob_store].
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw new SettingsError(`.otlet.toml cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}): check its owner and mode`);
+    throw new SettingsError(`${path.basename(file)} cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}): check its owner and mode`);
   }
 }
 
@@ -65,7 +67,11 @@ export function readTomlTopString(text: string | undefined, key: string): string
 export async function loadSettingsSnapshot(env: Env = process.env, fallback: string = process.cwd(), warn?: SettingsWarn): Promise<SettingsSnapshot> {
   const dir = configDir(env, fallback);
   const [tomlText, app, secrets] = await Promise.all([readConfigToml(env, fallback), readAppSettings(dir, warn), readSecrets(dir, warn)]);
-  return { configDir: dir, tomlText, app, secrets };
+  return { configDir: dir, tomlText, tomlFileName: path.basename(configFilePath(env, fallback)), app, secrets };
+}
+
+function tomlName(snap: SettingsSnapshot): string {
+  return snap.tomlFileName ?? CONFIG_FILE_NAME;
 }
 
 const envValue = (env: Env, key: string): string | undefined => {
@@ -113,7 +119,7 @@ function parseInterval(raw: string | undefined, where: string): number | undefin
 export function resolvePushIntervalMinutes(snap: SettingsSnapshot, env: Env = process.env): Resolved<number> {
   return pick(
     parseInterval(envValue(env, 'OTLET_PUSH_INTERVAL_MINUTES'), 'OTLET_PUSH_INTERVAL_MINUTES'),
-    parseInterval(tomlTopRaw(snap.tomlText, 'push_interval_minutes'), 'push_interval_minutes in .otlet.toml'),
+    parseInterval(tomlTopRaw(snap.tomlText, 'push_interval_minutes'), `push_interval_minutes in ${tomlName(snap)}`),
     snap.app.push_interval_minutes,
     DEFAULT_PUSH_INTERVAL_MINUTES,
   );
@@ -138,13 +144,13 @@ function parseWhole(raw: string | undefined, where: string, min: number, max: nu
 export function resolveBranchPoolSettings(snap: SettingsSnapshot, env: Env = process.env): { maxOpen: number; idleMinutes: number } {
   const maxOpen = pick(
     parseWhole(envValue(env, 'OTLET_MAX_OPEN_BRANCHES'), 'OTLET_MAX_OPEN_BRANCHES', 1, 32, ''),
-    parseWhole(tomlTopRaw(snap.tomlText, 'max_open_branches'), 'max_open_branches in .otlet.toml', 1, 32, ''),
+    parseWhole(tomlTopRaw(snap.tomlText, 'max_open_branches'), `max_open_branches in ${tomlName(snap)}`, 1, 32, ''),
     undefined,
     DEFAULT_MAX_OPEN_BRANCHES_SETTING,
   ).value as number;
   const idleMinutes = pick(
     parseWhole(envValue(env, 'OTLET_BRANCH_IDLE_MINUTES'), 'OTLET_BRANCH_IDLE_MINUTES', 1, 1440, ' of minutes'),
-    parseWhole(tomlTopRaw(snap.tomlText, 'branch_idle_minutes'), 'branch_idle_minutes in .otlet.toml', 1, 1440, ' of minutes'),
+    parseWhole(tomlTopRaw(snap.tomlText, 'branch_idle_minutes'), `branch_idle_minutes in ${tomlName(snap)}`, 1, 1440, ' of minutes'),
     undefined,
     DEFAULT_BRANCH_IDLE_MINUTES,
   ).value as number;
