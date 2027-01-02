@@ -1,5 +1,5 @@
 /**
- * Story 21.6 — `GET /api/person_gallery?id=P-…`: everything a person's
+ * `GET /api/person_gallery?id=P-…`: everything a person's
  * Gallery tab shows, in one response (Ancestry-style media view).
  *
  *   items         the person's own media (attachments[]) merged with media
@@ -14,7 +14,7 @@
  * so their metadata is cached by id.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getBacklinksWithDisplayNames, readEntity } from '@ancestry-manager/core';
+import { getBacklinksWithDisplayNames, readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -33,10 +33,10 @@ export interface GalleryItem {
   attachment_id: string;
   kind: string;
   mime?: string;
-  /** Story 26.4 — where the binary lives; blob items have no local_path and are served by id. */
+  /** Where the binary lives; blob items have no local_path and are served by id. */
   storage?: 'blob' | 'git';
   local_path?: string;
-  /** Story 26.4b — lets the web show "waiting to upload" while the blob is in the outbox. */
+  /** Lets the web show "waiting to upload" while the blob is in the outbox. */
   sha256?: string;
   original_filename?: string;
   size_bytes?: number;
@@ -153,7 +153,7 @@ export async function buildPersonGallery(ctx: ServerContext, personId: string): 
   }
 
   const legacyName = typeof fm.portrait_attachment_id === 'string' ? fm.portrait_attachment_id : undefined;
-  // Story 26.4b review: only the FIRST role-portrait entry is the profile photo
+  // Only the FIRST role-portrait entry is the profile photo
   // (the header and the tree use it), so only it is marked.
   const firstPortrait = Array.isArray(fm.attachments)
     ? (fm.attachments as Array<{ attachment_id?: unknown; role?: unknown }>).find((a) => a.role === 'portrait')?.attachment_id

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IndexDatabase, gitInit, type SyncResult } from '@ancestry-manager/core';
+import { IndexDatabase, gitInit, type SyncResult } from '@otlet/core';
 import { GitSyncScheduler } from './scheduler.js';
 import { ensureDeployKey, fingerprintOf, knownHostsPath, readDeployKey, sshCommandFor } from './deploy-key.js';
 
@@ -21,7 +21,9 @@ describe('GitSyncScheduler', () => {
   });
   afterEach(async () => {
     index.close();
-    await rm(repo, { recursive: true, force: true });
+    // A run that finished just before stop() may still be saving git-sync.json;
+    // rm retries on ENOTEMPTY instead of failing the test on that race.
+    await rm(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const make = (sync: () => Promise<SyncResult>, extra: Record<string, unknown> = {}) =>
     new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: vi.fn(sync) as never, debounceMs: 20, ...extra });
@@ -32,7 +34,7 @@ describe('GitSyncScheduler', () => {
     const st = await s.runNow();
     expect(st).toMatchObject({ state: 'ok', last_outcome: 'pushed', last_error: null });
     expect(st.next_run_at).toBeTruthy();
-    expect(JSON.parse(await readFile(path.join(repo, '.ancestry-manager-state', 'git-sync.json'), 'utf8')).state).toBe('ok');
+    expect(JSON.parse(await readFile(path.join(repo, '.otlet-state', 'git-sync.json'), 'utf8')).state).toBe('ok');
     s.stop();
   });
 
@@ -85,16 +87,107 @@ describe('GitSyncScheduler', () => {
   });
 
   it('a commit triggers a debounced run; a pull notification does not', async () => {
-    const { notifyCommitted } = await import('@ancestry-manager/core');
+    const { notifyCommitted } = await import('@otlet/core');
     const sync = vi.fn(async () => ok());
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.start();
     const info = (operation: string) => ({ changes: [], stagedWrites: [], operation, requestId: 'r', provenance: { kind: 'human' } as never });
-    notifyCommitted(repo, info('git-sync'));
-    await new Promise((r) => setTimeout(r, 40));
-    expect(sync).not.toHaveBeenCalled();
-    notifyCommitted(repo, info('approve'));
-    notifyCommitted(repo, info('approve'));
+    // Story 35.15 — fake timers: the 10 ms debounce either fires or it doesn't, however busy the machine.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      notifyCommitted(repo, info('git-sync'));
+      // Story 35.15 review — the fake clock is the one the scheduler uses: no debounce armed here…
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(sync).not.toHaveBeenCalled();
+      notifyCommitted(repo, info('approve'));
+      notifyCommitted(repo, info('approve'));
+      // …and exactly one (the two commits share it) after a real commit.
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(40);
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.useRealTimers();
+      s.stop();
+    }
+  });
+
+  it('Story 29.10: a commit on another branch triggers a run (branches are pushed too)', async () => {
+    const { notifyCommitted } = await import('@otlet/core');
+    const sync = vi.fn(async () => ok());
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
+    await s.start();
+    notifyCommitted(repo, { changes: [], stagedWrites: [], operation: 'approve', requestId: 'r', provenance: { kind: 'human' } as never, branch: 'dev' });
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    s.stop();
+  });
+
+  it('Story 29.10: refs failures are reported and back off on their own; main keeps its schedule', async () => {
+    let now = Date.parse('2027-01-01T10:00:00Z');
+    const refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 2, error: 'refused' };
+    const sync = vi.fn(async (o: { refs?: boolean }) => (o.refs === false ? ok() : ok({ outcome: 'pushed', pushed: true, refs })));
+    const s = make(sync as never, { now: () => new Date(now) });
+    let st = await s.runNow();
+    expect(st).toMatchObject({ state: 'ok', refs_failed: 2, refs_retry_at: '2027-01-01T10:01:00.000Z' });
+    expect(sync.mock.calls[0]![0].refs).toBeUndefined();
+    st = await s.runNow(); // within the back-off: refs skipped, main still synced
+    expect(sync.mock.calls[1]![0].refs).toBe(false);
+    expect(st).toMatchObject({ state: 'ok', refs_failed: 2 });
+    now += 61_000;
+    st = await s.runNow();
+    expect(sync.mock.calls[2]![0].refs).toBeUndefined();
+    expect(st.refs_retry_at).toBe('2027-01-01T10:03:01.000Z'); // 2 minutes after the second failure
+    refs.failed = 0;
+    now += 3 * 60_000;
+    st = await s.runNow();
+    expect(st).toMatchObject({ refs_failed: 0, refs_retry_at: null });
+    expect(JSON.parse(await readFile(path.join(repo, '.otlet-state', 'git-sync.json'), 'utf8')).refs_failed).toBe(0);
+    s.stop();
+  });
+
+  it('review 29.10: conflicts are reported but never back off; kept counts shown; a manual run ignores the back-off', async () => {
+    const now = Date.parse('2027-01-01T10:00:00Z');
+    const refs = { pushed: 1, deleted: 0, fetched: 0, kept: 2, failed: 0, conflicted: 1, error: 'same name' };
+    const sync = vi.fn(async (o: { refs?: boolean }) => (o.refs === false ? ok() : ok({ outcome: 'pushed', pushed: true, refs })));
+    const s = make(sync as never, { now: () => new Date(now) });
+    let st = await s.runNow();
+    expect(st).toMatchObject({ refs_failed: 0, refs_conflicted: 1, refs_kept: 2, refs_retry_at: null });
+    expect(logger.warn).toHaveBeenCalledWith({ refs_conflicted: 1 }, expect.any(String));
+    // A failure starts the back-off; "Sync now" still runs the refs step.
+    Object.assign(refs, { failed: 1, conflicted: 0 });
+    st = await s.runNow();
+    expect(st.refs_retry_at).not.toBeNull();
+    await s.runNow();
+    expect(sync.mock.calls[2]![0].refs).toBe(false);
+    await s.runNow({ manual: true });
+    expect(sync.mock.calls[3]![0].refs).toBeUndefined();
+    s.stop();
+  });
+
+  it('review 29.10: the refs back-off carries on after a restart', async () => {
+    const now = Date.parse('2027-01-01T10:00:00Z');
+    const refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 1, conflicted: 0 };
+    const sync = vi.fn(async () => ok({ outcome: 'pushed', pushed: true, refs }));
+    const s = make(sync as never, { now: () => new Date(now) });
+    await s.runNow(); // 1 minute
+    await s.runNow({ manual: true }); // 2 minutes
+    await s.runNow({ manual: true }); // 4 minutes
+    s.stop();
+    const s2 = make(sync as never, { now: () => new Date(now) });
+    await s2.start();
+    s2.stop();
+    const st = await s2.runNow({ manual: true });
+    expect(st.refs_retry_at).toBe('2027-01-01T10:08:00.000Z'); // the 4th failure: 8 minutes, not 1
+    expect('refs_failures' in st).toBe(false);
+  });
+
+  it('review 29.10: a branch or snapshot change without a transaction commit schedules a run', async () => {
+    const { notifyRefsChanged } = await import('@otlet/core');
+    const sync = vi.fn(async () => ok());
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
+    await s.start();
+    sync.mockClear();
+    notifyRefsChanged(repo);
     await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
     s.stop();
   });
@@ -139,15 +232,23 @@ describe('GitSyncScheduler', () => {
   it('a conflict clears pending timers, so nothing retries until resume', async () => {
     let outcome: SyncResult['outcome'] = 'up-to-date';
     const sync = vi.fn(async () => ok({ outcome }));
+    // Story 35.15 — fake timers: "nothing retries" is checked against the clock the scheduler uses.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 0.001, sshCommand: async () => null, logger, sync: sync as never });
-    await s.start();
-    await s.runNow(); // ok → schedules a run in 60 ms
-    outcome = 'conflict';
-    await s.runNow(); // conflict → timers cleared
-    const calls = sync.mock.calls.length;
-    await new Promise((r) => setTimeout(r, 150));
-    expect(sync.mock.calls.length).toBe(calls);
-    s.stop();
+    try {
+      await s.start();
+      await s.runNow(); // ok → schedules a run in 60 ms
+      expect(vi.getTimerCount()).toBeGreaterThan(0); // Story 35.15 review: scheduled on the fake clock
+      outcome = 'conflict';
+      await s.runNow(); // conflict → timers cleared
+      expect(vi.getTimerCount()).toBe(0);
+      const calls = sync.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sync.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+      s.stop();
+    }
   });
 });
 

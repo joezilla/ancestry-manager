@@ -19,10 +19,11 @@ import {
   initializeDataRepo,
   effectiveScopes,
   issueToken,
+  newRequestId,
   parseStagingFile,
   sha256Hex,
   viaTokenTrailerArgs,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
@@ -84,7 +85,7 @@ async function harness(opts: { withUsers?: boolean } = {}): Promise<H> {
       ids[u] = store.createUser({ username: u, display_name: dn, role, commit_email: `${u}@example.test`, password_hash: await hashPassword(PW) }).id;
     }
   }
-  const rt = createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger, setupCode: () => (store.countActiveOwners() === 0 ? 'ABCD-EF12' : null) });
+  const rt = createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger, setupCode: () => (store.countActiveOwners() === 0 ? 'ABCD-EF12' : null) });
   const exposure = resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http' });
   const settings = await McpHttpSettings.load({ dataRepoRoot: repo, exposure, port: 0 });
   const app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure, mcpSettings: settings, auth: rt });
@@ -331,13 +332,329 @@ describe('personal tokens', () => {
     expect(h.store.getToken(t.row.id)!.revoked_at).not.toBeNull();
   });
 
-  it('a token-authored direct write carries Via-Token; local-mode commits never do', async () => {
+  // Story 35.2 (owner's decision 2027-01-01) — a token's `approve` is the switch for direct writes.
+  // This case replaces the 27.4 pin that let a write-only token change main directly as the person.
+  it('35.2: a write-only token’s direct write is staged for review, attributed to the token', async () => {
     h = await harness();
     const t = issueToken(h.store, { userId: h.ids.eddie!, name: 'direct agent', scopes: ['read', 'write'], expiresDays: 30 });
     const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: bearer(t.plain), payload: { display_name: 'Direct Tok', direct_execute: true } });
     expect(r.statusCode, r.body).toBe(200);
+    const body = r.json() as { status: string; request_id: string; detail?: string; person_id?: string };
+    expect(body).toMatchObject({ status: 'staged', detail: expect.stringMatching(/staged for review/) });
+    expect(body.person_id).toBeUndefined();
     expect(await lastMessage(h.repo)).toContain(`Via-Token: direct agent (${t.row.id})`);
     expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
+    expect((await git(h.repo, ['ls-files', 'people'])).trim()).toBe(''); // main unchanged
+    const rel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes(body.request_id))!;
+    const fm = parseStagingFile(await readFile(path.join(h.repo, rel), 'utf8')).frontmatter as unknown as { proposed_by: Record<string, unknown> };
+    expect(fm.proposed_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
+    // an `allowDirect` route (registerWriteRoute) and the portrait route follow the same rule
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(t.plain), payload: { title: 'Picnic 1921', direct_execute: true } });
+    expect(al.json(), al.body).toMatchObject({ status: 'staged', detail: expect.stringMatching(/can't approve/) });
+    expect((await git(h.repo, ['ls-files', 'albums'])).trim()).toBe('');
+    const pt = await h.app.inject({ method: 'POST', url: '/api/attach_portrait_to_person', headers: bearer(t.plain), payload: { person_id: 'P-01JAAAAAAAAAAAAAAAAAAAAAAA', attachment_id: 'portrait.jpg', direct_execute: true } });
+    expect(pt.json(), pt.body).toMatchObject({ status: 'staged' });
+    // the same token without direct_execute answers the same way (one rule for HTTP and MCP)
+    const plain = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(t.plain), payload: { title: 'Harvest 1922' } });
+    expect(plain.json()).toMatchObject({ status: 'staged' });
+    // …and the web app's human-ui shim from a token is still the agent, never the person
+    const shim = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: { authorization: `Bearer ${t.plain}`, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' }, payload: { display_name: 'Shim Tok', direct_execute: true } });
+    expect(shim.json()).toMatchObject({ status: 'staged' });
+    const shimRel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes((shim.json() as { request_id: string }).request_id))!;
+    expect((parseStagingFile(await readFile(path.join(h.repo, shimRel), 'utf8')).frontmatter as unknown as { proposed_by: { kind: string } }).proposed_by.kind).toBe('agent');
+  });
+
+  it('35.2: a token with approve writes main directly, recorded as the token (agent + user, Via-Token), never as a person', async () => {
+    h = await harness();
+    const t = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted agent', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const agentProv = { kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' };
+    const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: bearer(t.plain), payload: { display_name: 'Direct Tok', direct_execute: true } });
+    expect(r.statusCode, r.body).toBe(200);
+    const { person_id, status } = r.json() as { person_id: string; status: string };
+    expect(status).toBe('created');
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${t.row.id})`);
+    expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
+    const person = await readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8');
+    expect(person).not.toMatch(/kind: human/);
+    expect(person).toMatch(/model: claude-test/);
+    // an `allowDirect` route
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(t.plain), payload: { title: 'Picnic 1921', direct_execute: true } });
+    expect(al.json(), al.body).toMatchObject({ status: 'applied', album_id: expect.stringMatching(/^AL-/) });
+    const album = await readFile(path.join(h.repo, 'albums', `${(al.json() as { album_id: string }).album_id}.md`), 'utf8');
+    expect(album).not.toMatch(/kind: human/);
+    // the portrait route: its apply stamps updated_by, which must be the token's too
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    await mkdir(path.join(h.repo, 'attachments', 'img'), { recursive: true });
+    await writeFile(path.join(h.repo, 'attachments', 'img', 'portrait.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const pt = await h.app.inject({ method: 'POST', url: '/api/attach_portrait_to_person', headers: bearer(t.plain), payload: { person_id, attachment_id: 'portrait.jpg', direct_execute: true } });
+    expect(pt.json(), pt.body).toMatchObject({ status: 'attached' });
+    const { parseFrontmatter } = await import('@otlet/core');
+    const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
+    expect(fm.created_by).toEqual(agentProv);
+    expect(fm.updated_by).toEqual(agentProv);
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${t.row.id})`);
+  });
+
+  // Story 35.7 — an edit of a staged payload is committed and attributed like any change: the person for a
+  // session, the token (agent + user, Via-Token) for a token; a request id is only replayed to its principal.
+  it('35.7: update_staged_payload commits the edit as the person or the token, and replays only to its principal', async () => {
+    h = await harness();
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const staged = await h.app.inject({ method: 'POST', url: '/api/create_source', headers: bearer(writer.plain), payload: { image_local_path: 'attachments/img/letter.jpg' } });
+    expect(staged.json(), staged.body).toMatchObject({ status: 'staged' });
+    const stagedId = (staged.json() as { request_id: string }).request_id;
+    const rel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes(stagedId))!;
+    const atHead = async () => parseStagingFile(await git(h.repo, ['show', `HEAD:${rel}`])).frontmatter as unknown as Record<string, unknown>;
+    const HUMAN_UI = { 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+
+    // a session: the person
+    const olive = await h.login('olive');
+    const os = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, ...HUMAN_UI };
+    const rid = newRequestId();
+    const edit = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: { ...os, 'x-request-id': rid }, payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters'] } } });
+    expect(edit.statusCode, edit.body).toBe(200);
+    expect(await git(h.repo, ['status', '--porcelain'])).toBe('');
+    expect(await lastAuthor(h.repo)).toBe('Olive Owner <olive@example.test>');
+    expect((await atHead()).updated_by).toEqual({ kind: 'human', user: 'olive' });
+    expect(await lastMessage(h.repo)).toMatch(/^provenance: human$/m);
+    expect((await atHead()).proposed_by).toMatchObject({ kind: 'agent', model: 'claude-test' });
+
+    // another principal retrying that request id: refused, nothing replayed
+    const theirs = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: { ...bearer(trusted.plain), 'x-request-id': rid }, payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters'] } } });
+    expect(theirs.statusCode).toBe(409);
+    expect(theirs.json()).toMatchObject({ code: 'request_id_reused' });
+
+    // a token: the agent provenance with its user, Via-Token
+    const byToken = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: bearer(trusted.plain), payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters', 'family'] } } });
+    expect(byToken.statusCode, byToken.body).toBe(200);
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted (${trusted.row.id})`);
+    expect(await lastMessage(h.repo)).toMatch(/^provenance: agent:claude-test@2026-12-25\/tok-v1$/m);
+    expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
+    expect((await atHead()).updated_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
+    expect(((await atHead()).payload as { tags: string[] }).tags).toEqual(['letters', 'family']);
+  });
+
+  // Story 35.4 — a `_request_id` retry answers what happened the first time; a retry whose write mode
+  // changed (the token's approve, here two tokens of one account with one request id) is 409.
+  it('35.4: a direct retry answers the first ids; a retry that flips between staged and direct is 409', async () => {
+    h = await harness();
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const rid = () => newRequestId();
+    const post = (token: string, requestId: string, payload: Record<string, unknown>, url = '/api/create_album') =>
+      h.app.inject({ method: 'POST', url, headers: { ...bearer(token), 'x-request-id': requestId }, payload });
+    const files = async (dir: string) => (await git(h.repo, ['ls-files', dir])).split('\n').filter(Boolean);
+
+    // direct → direct: the first call's album id, nothing applied twice
+    const r1 = rid();
+    const first = await post(trusted.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(first.json(), first.body).toMatchObject({ status: 'applied', album_id: expect.stringMatching(/^AL-/) });
+    const again = await post(trusted.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(again.headers['x-replayed']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+    expect(await files('albums')).toHaveLength(1);
+    // the same id with other arguments
+    const other = await post(trusted.plain, r1, { title: 'Harvest 1922', direct_execute: true });
+    expect(other.statusCode).toBe(409);
+    expect(other.json()).toMatchObject({ code: 'request_id_reused' });
+    // direct → staged (the retry comes from a token that can't approve): 409, nothing staged
+    const flipped = await post(writer.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(flipped.statusCode, flipped.body).toBe(409);
+    expect(flipped.json()).toMatchObject({ code: 'request_mode_changed', detail: expect.stringMatching(/applied directly the first time/) });
+    expect(await files('staging')).toHaveLength(0);
+
+    // staged → direct (the retry comes from a token that can approve): 409, nothing applied
+    const r2 = rid();
+    const staged = await post(writer.plain, r2, { title: 'Wedding 1930', direct_execute: true });
+    expect(staged.json(), staged.body).toMatchObject({ status: 'staged' });
+    const toDirect = await post(trusted.plain, r2, { title: 'Wedding 1930', direct_execute: true });
+    expect(toDirect.statusCode, toDirect.body).toBe(409);
+    expect(toDirect.json()).toMatchObject({ code: 'request_mode_changed', detail: expect.stringMatching(/staged for review the first time/) });
+    expect(await files('albums')).toHaveLength(1);
+    // …and the staged retry still answers staged
+    expect((await post(writer.plain, r2, { title: 'Wedding 1930', direct_execute: true })).json()).toMatchObject({ status: 'staged' });
+
+    // create_person's own direct route: the first person_id; staged → direct is 409 there too
+    const r3 = rid();
+    const p1 = await post(trusted.plain, r3, { display_name: 'Reppot, Ida', direct_execute: true }, '/api/create_person');
+    expect(p1.json(), p1.body).toMatchObject({ status: 'created', person_id: expect.stringMatching(/^P-/) });
+    const p2 = await post(trusted.plain, r3, { display_name: 'Reppot, Ida', direct_execute: true }, '/api/create_person');
+    expect(p2.json()).toEqual(p1.json());
+    expect(await files('people')).toHaveLength(1);
+    const r4 = rid();
+    expect((await post(writer.plain, r4, { display_name: 'Reppot, Emil', direct_execute: true }, '/api/create_person')).json()).toMatchObject({ status: 'staged' });
+    const p4 = await post(trusted.plain, r4, { display_name: 'Reppot, Emil', direct_execute: true }, '/api/create_person');
+    expect(p4.json(), p4.body).toMatchObject({ code: 'request_mode_changed' });
+    expect(await files('people')).toHaveLength(1);
+  });
+
+  it('review 35.4: replays go only to the principal that made the call; a staged call is known after review; a concurrent retry waits', async () => {
+    h = await harness();
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const olive = issueToken(h.store, { userId: h.ids.olive!, name: 'olive', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const oliveWriter = issueToken(h.store, { userId: h.ids.olive!, name: 'olive writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const post = (token: string, requestId: string, payload: Record<string, unknown>) =>
+      h.app.inject({ method: 'POST', url: '/api/create_album', headers: { ...bearer(token), 'x-request-id': requestId }, payload });
+    const albums = async () => (await git(h.repo, ['ls-files', 'albums'])).split('\n').filter(Boolean).length;
+
+    // Another account's request id: refused, without naming what it was used for, and nothing replayed or applied.
+    const r1 = newRequestId();
+    const first = await post(trusted.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(first.json(), first.body).toMatchObject({ status: 'applied' });
+    const other = await post(olive.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(other.statusCode, other.body).toBe(409);
+    expect(other.json()).toMatchObject({ code: 'request_id_reused' });
+    expect(other.body).not.toContain('create_album');
+    expect(other.body).not.toContain(String(first.json().album_id));
+    // …also when that account's call is staged now.
+    const otherStaged = await post(oliveWriter.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(otherStaged.statusCode, otherStaged.body).toBe(409);
+    expect(otherStaged.json()).toMatchObject({ code: 'request_id_reused' });
+    expect(otherStaged.body).not.toContain('create_album');
+    expect(await albums()).toBe(1);
+
+    // Staged, then reviewed (its staged-write row is gone), then retried directly: still "was staged".
+    const r2 = newRequestId();
+    expect((await post(writer.plain, r2, { title: 'Wedding 1930', direct_execute: true })).json()).toMatchObject({ status: 'staged' });
+    const ap = await h.app.inject({ method: 'POST', url: '/api/approve_staged_write', headers: bearer(trusted.plain), payload: { staged_request_id: r2, human_reasoning: 'ok' } });
+    expect(ap.statusCode, ap.body).toBe(200);
+    const afterReview = await post(trusted.plain, r2, { title: 'Wedding 1930', direct_execute: true });
+    expect(afterReview.statusCode, afterReview.body).toBe(409);
+    expect(afterReview.json()).toMatchObject({ code: 'request_mode_changed', detail: expect.stringMatching(/staged for review the first time/) });
+    expect(await albums()).toBe(2);
+
+    // Staged, then a direct call with other arguments under the same id: another call, not a mode change.
+    const r3 = newRequestId();
+    expect((await post(writer.plain, r3, { title: 'Harvest 1922', direct_execute: true })).json()).toMatchObject({ status: 'staged' });
+    const otherArgs = await post(trusted.plain, r3, { title: 'Christening 1923', direct_execute: true });
+    expect(otherArgs.statusCode, otherArgs.body).toBe(409);
+    expect(otherArgs.json()).toMatchObject({ code: 'request_id_reused' });
+    expect(await albums()).toBe(2);
+
+    // A retry sent while the first call still runs: the same answer, one album.
+    const r4 = newRequestId();
+    const [a, b] = await Promise.all([post(trusted.plain, r4, { title: 'Summer 1925', direct_execute: true }), post(trusted.plain, r4, { title: 'Summer 1925', direct_execute: true })]);
+    expect(a.json(), a.body).toMatchObject({ status: 'applied' });
+    expect(b.json()).toEqual(a.json());
+    expect(await albums()).toBe(3);
+  });
+
+  it('35.2: a person’s session still applies at once, recorded as the person', async () => {
+    h = await harness();
+    const olive = await h.login('olive');
+    const s = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+    const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Session Person', direct_execute: true } });
+    expect(r.json(), r.body).toMatchObject({ status: 'created' });
+    const { parseFrontmatter } = await import('@otlet/core');
+    const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${(r.json() as { person_id: string }).person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
+    expect(fm.created_by).toEqual({ kind: 'human', user: 'olive' });
+    expect(await lastMessage(h.repo)).not.toContain('Via-Token');
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: s, payload: { title: 'Session Album', direct_execute: true } });
+    expect(al.json(), al.body).toMatchObject({ status: 'applied' });
+  });
+
+  // Review 35.2 — the owner's rule on writes with no staged form, approvals and buildPayload provenance.
+  it('35.2 review: deleting records needs a token that can approve; the delete is recorded as the token', async () => {
+    h = await harness();
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted agent', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer agent', scopes: ['read', 'write'], expiresDays: 30 });
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(trusted.plain), payload: { title: 'Picnic 1921', direct_execute: true } });
+    const albumId = (al.json() as { album_id: string }).album_id;
+    const co = await h.app.inject({ method: 'POST', url: '/api/create_collection', headers: bearer(trusted.plain), payload: { title: 'Letters', direct_execute: true } });
+    const collectionId = (co.json() as { collection_id: string }).collection_id;
+    for (const url of [`/api/albums/${albumId}`, `/api/collections/${collectionId}`, '/api/photos/PH-01JAAAAAAAAAAAAAAAAAAAAAAA']) {
+      const r = await h.app.inject({ method: 'DELETE', url, headers: bearer(writer.plain) });
+      expect(r.statusCode, r.body).toBe(403);
+      expect((r.json() as { detail: string }).detail).toMatch(/can't approve, so it can't delete records/);
+    }
+    expect((await git(h.repo, ['ls-files', 'albums'])).trim()).not.toBe('');
+    // saved views are lists, not records: a write-only token still removes its own
+    const sv = await h.app.inject({ method: 'DELETE', url: '/api/saved_views/TV-01JAAAAAAAAAAAAAAAAAAAAAAA', headers: bearer(writer.plain) });
+    expect(sv.statusCode).not.toBe(403);
+    // a token that can approve deletes, attributed to the token
+    const del = await h.app.inject({ method: 'DELETE', url: `/api/albums/${albumId}`, headers: bearer(trusted.plain) });
+    expect(del.statusCode, del.body).toBeLessThan(300);
+    expect((await git(h.repo, ['ls-files', 'albums'])).trim()).toBe('');
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${trusted.row.id})`);
+    expect(await lastMessage(h.repo)).not.toMatch(/^Provenance: human/m);
+  });
+
+  it('35.2 review: to-dos and uploads stay direct for tokens, recorded as the token (the call’s agent, else the token)', async () => {
+    h = await harness();
+    const olive = await h.login('olive');
+    const s = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+    const person_id = ((await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Vogt, Ida', direct_execute: true } })).json() as { person_id: string }).person_id;
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer agent', scopes: ['read', 'write'], expiresDays: 30 });
+    const { parseFrontmatter } = await import('@otlet/core');
+    const todoBy = async (id: string) => (parseFrontmatter(await readFile(path.join(h.repo, 'todos', `${id}.md`), 'utf8')).frontmatter as Record<string, unknown>).created_by;
+    const a = await h.app.inject({ method: 'POST', url: '/api/todos', headers: bearer(writer.plain), payload: { subject: person_id, title: 'Find the birth record', kind: 'missing' } });
+    expect(a.statusCode, a.body).toBe(201);
+    expect(await todoBy((a.json() as { todo: { id: string } }).todo.id)).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
+    const b = await h.app.inject({ method: 'POST', url: '/api/todos', headers: { authorization: `Bearer ${writer.plain}` }, payload: { subject: person_id, title: 'Find the marriage record', kind: 'missing' } });
+    expect(b.statusCode, b.body).toBe(201);
+    expect(await todoBy((b.json() as { todo: { id: string } }).todo.id)).toEqual({ kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user: 'eddie' });
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: writer agent (${writer.row.id})`);
+    // the web app's own to-do stays the person
+    const c = await h.app.inject({ method: 'POST', url: '/api/todos', headers: s, payload: { subject: person_id, title: 'Check the census', kind: 'missing' } });
+    expect(await todoBy((c.json() as { todo: { id: string } }).todo.id)).toEqual({ kind: 'human', user: 'olive' });
+  });
+
+  it('35.2 review: a token’s approval stamps the records it changes as the token, over HTTP and MCP', async () => {
+    h = await harness();
+    const olive = await h.login('olive');
+    const s = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+    const person_id = ((await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Vogt, Ida', direct_execute: true } })).json() as { person_id: string }).person_id;
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer agent', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted agent', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const { parseFrontmatter } = await import('@otlet/core');
+    const personFile = async () => readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8');
+    const stage = async (tag: string) => ((await h.app.inject({ method: 'POST', url: '/api/update_person_metadata', headers: bearer(writer.plain), payload: { entity_id: person_id, frontmatter: { tags: [tag] } } })).json() as { request_id: string }).request_id;
+    // HTTP, no x-ai-* headers on the approval: the token's own provenance
+    const r1 = await stage('first');
+    const ok = await h.app.inject({ method: 'POST', url: '/api/approve_staged_write', headers: { authorization: `Bearer ${trusted.plain}` }, payload: { staged_request_id: r1, human_reasoning: 'ok' } });
+    expect(ok.statusCode, ok.body).toBe(200);
+    const f1 = await personFile();
+    expect(parseFrontmatter(f1).frontmatter.updated_by).toEqual({ kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user: 'eddie' });
+    expect(f1).not.toMatch(/&ref|\*ref/);
+    // MCP approval
+    const r2 = await stage('second');
+    const m = await mcpClient(h.url, trusted.plain);
+    const res = await m.callTool({ name: 'approve_staged_write', arguments: { staged_request_id: r2, human_reasoning: 'ok' } });
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy();
+    await m.close();
+    const fm2 = parseFrontmatter(await personFile()).frontmatter as Record<string, unknown>;
+    expect(fm2.tags).toEqual(['second']);
+    expect(fm2.updated_by).toMatchObject({ kind: 'agent', user: 'eddie' });
+    // a person's approval is still the person
+    const r3 = await stage('third');
+    const byOlive = await h.app.inject({ method: 'POST', url: '/api/approve_staged_write', headers: s, payload: { staged_request_id: r3, human_reasoning: 'ok' } });
+    expect(byOlive.statusCode, byOlive.body).toBe(200);
+    expect(parseFrontmatter(await personFile()).frontmatter.updated_by).toEqual({ kind: 'human', user: 'olive' });
+  });
+
+  it('35.2 review: an approve token’s direct create_attachment records created_by with its user; human-ui from a token is never the person', async () => {
+    h = await harness();
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted agent', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
+    const m = await mcpClient(h.url, trusted.plain);
+    const up = await m.callTool({ name: 'upload_attachment', arguments: { filename: 'scan.png', content_base64: png.toString('base64') } });
+    expect(up.isError, JSON.stringify(up.content)).toBeFalsy();
+    await m.close();
+    const u = JSON.parse((up.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>;
+    const { attachment_id, kind, mime, local_path, sha256, size_bytes } = u;
+    const ca = await h.app.inject({ method: 'POST', url: '/api/create_attachment', headers: bearer(trusted.plain), payload: { attachment_id, kind, mime, local_path, sha256, size_bytes, direct_execute: true } });
+    expect(ca.json(), ca.body).toMatchObject({ status: 'applied' });
+    const { parseFrontmatter, readEntity } = await import('@otlet/core');
+    const att = (await readEntity(h.repo, 'attachment', String(attachment_id))).frontmatter as Record<string, unknown>;
+    expect(att.created_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
+    // the web app's human-ui shim sent by a token: recorded as the token, never as "you"
+    const shim = { authorization: `Bearer ${trusted.plain}`, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+    const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: shim, payload: { display_name: 'Shim Tok', direct_execute: true } });
+    const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${(r.json() as { person_id: string }).person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
+    expect(fm.created_by).toEqual({ kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user: 'eddie' });
+    expect(await lastMessage(h.repo)).not.toContain('human-ui');
   });
 
   it('in auth mode the Settings screen no longer makes or removes the shared token', async () => {
@@ -375,8 +692,8 @@ describe('personal tokens', () => {
 
 describe('startup and helpers', () => {
   it('MCP_HTTP_TOKEN with auth on refuses to start; fine in local mode', () => {
-    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ ANCESTRY_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(AuthModeError);
-    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ ANCESTRY_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(/personal token/);
+    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ OTLET_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(AuthModeError);
+    expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({ OTLET_AUTH: 'on' }), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).toThrow(/personal token/);
     expect(() => assertNoSharedMcpTokenInAuthMode(resolveAuthMode({}), { MCP_HTTP_TOKEN: 'x'.repeat(40) })).not.toThrow();
   });
 

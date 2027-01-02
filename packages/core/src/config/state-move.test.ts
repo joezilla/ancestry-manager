@@ -13,7 +13,7 @@ describe('moveStateDir', () => {
   beforeEach(async () => {
     base = await mkdtemp(path.join(tmpdir(), 'ancestry-state-move-'));
     repo = path.join(base, 'repo');
-    legacy = path.join(repo, '.ancestry-manager-state');
+    legacy = path.join(repo, '.otlet-state');
     await mkdir(path.join(legacy, 'blob-outbox', 'ab'), { recursive: true });
     await writeFile(path.join(legacy, '.gitignore'), '*\n');
     await writeFile(path.join(legacy, 'mcp-http.json'), '{"x":1}\n', { mode: 0o600 });
@@ -75,5 +75,33 @@ describe('moveStateDir', () => {
     await expect(stat(to)).rejects.toThrow();
     expect(await readdir(legacy)).toContain('auth.db');
     await expect(stat(path.join(legacy, 'server.lock'))).rejects.toThrow(); // lock released
+  });
+});
+
+describe('moveStateDir with branch worktrees (Story 29.4)', () => {
+  it('skips clean branch checkouts, keeps their index files, prunes git; a dirty one stops the move', async () => {
+    const { makeTestRepo } = await import('../git/test-repo.js');
+    const { BranchPool } = await import('../git/branch-context.js');
+    const { createBranch } = await import('../git/branches.js');
+    const { git } = await import('../git/exec.js');
+    const repo = await makeTestRepo();
+    const base = await mkdtemp(path.join(tmpdir(), 'ancestry-state-move-wt-'));
+    try {
+      await createBranch(repo.root, 'dev');
+      const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+      const ctx = await pool.open('dev');
+      const key = path.basename(path.dirname(ctx.root));
+      await writeFile(path.join(ctx.root, 'scratch.md'), 'x');
+      await expect(moveStateDir({ dataRepoRoot: repo.root, to: path.join(base, 'a'), env: {} })).rejects.toThrow(/uncommitted changes/);
+      await rm(path.join(ctx.root, 'scratch.md'));
+      pool.closeAll();
+      const to = path.join(base, 'b');
+      await moveStateDir({ dataRepoRoot: repo.root, to, env: {} });
+      expect((await readdir(path.join(to, 'worktrees', key))).sort()).toEqual(['.gitignore', 'index-head', 'index.db', 'ref']);
+      expect((await git(repo.root, ['worktree', 'list', '--porcelain'])).match(/^worktree /gm)).toHaveLength(1);
+    } finally {
+      await repo.cleanup();
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });

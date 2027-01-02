@@ -1,6 +1,8 @@
+import { MissingRecord } from '../../branch/MissingRecord';
 import { Box, Paper, Typography } from '@mui/material';
 import { useCallback } from 'react';
-import { useNavigate, useParams} from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { usePersonDetail } from './use-person-detail';
 import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';
@@ -27,14 +29,10 @@ import type { PersonFrontmatter } from './types';
 import { useUrlParams } from '../../ui/useUrlState';
 
 /**
- * Story 12.1 — Person page surface.
+ * Person page surface.
  *
  * Layout: identity header → staged-writes banner → sticky tab bar → tab body.
- * Story 12.2 wired the Facts tab. Story 12.3 wires the remaining 5 tabs
- * (Family / Evidence / Heirlooms / Notes / Review queue).
- *
- * `FactsPanel` and `BacklinksPanel` are intentionally not rendered here —
- * the new tab components replace them.
+ * Tabs: Overview, Facts, Family, Evidence, Heirlooms, Notes, Review queue.
  */
 export function PersonView() {
   const { id } = useParams<{ id: string }>();
@@ -42,15 +40,15 @@ export function PersonView() {
   const { entityQuery, backlinksQuery } = usePersonDetail(id);
   // The open tab lives in the URL (`?tab=facts`) so it can be linked to and
   // survives a refresh. Overview is the default and keeps the URL clean.
-  // Rootline 2.0 (docs/ui/ui-rules.md §2.3): another tab is a different thing,
+  // Otlet 2.0 (docs/ui/ui-rules.md §2.3): another tab is a different thing,
   // so it pushes and Back returns to the tab you were on.
   const { get: getParam, set: setUrl } = useUrlParams();
   const tab = parsePersonTab(getParam('tab'));
   const setTab = useCallback((next: PersonTabId) => setUrl({ tab: next === 'overview' ? null : next }, 'push'), [setUrl]);
 
-  // Story 12.1 P10 (review): wire the Review queue tab badge to the
+  // Wire the Review queue tab badge to the
   // staged-writes query result. Same cache key as <StagedWritesBanner>
-  // and Story 12.3's <ReviewQueueTab>, so this read is free.
+  // and the <ReviewQueueTab>, so this read is free.
   const stagedWritesQuery = useQuery({
     queryKey: ['staged-writes', 'by-target', id, 'proposed'] as const,
     queryFn: () =>
@@ -63,7 +61,7 @@ export function PersonView() {
     staleTime: 30 * 1000,
   });
 
-  // Story 22.1 — open to-dos for the tab badge (shares the To-dos tab's cache).
+  // Open to-dos for the tab badge (shares the To-dos tab's cache).
   const todosQuery = useQuery({
     queryKey: todosKey(id, 'open'),
     queryFn: ({ signal }) => listTodos({ subject: id!, status: ['open'], limit: 500 }, { signal }),
@@ -81,21 +79,21 @@ export function PersonView() {
     const err = entityQuery.error;
     const apiErr = err instanceof ApiError ? err : null;
     if (apiErr && apiErr.problem.type === ERROR_TYPES.not_found) {
-      return <NotFoundSurface id={id} />;
+      return <MissingRecord id={id} fallback={<NotFoundSurface id={id} />} />;
     }
     return <ProblemDetailsDisplay error={err} />;
   }
 
   const person = entityQuery.data?.data.frontmatter;
   const backlinks = backlinksQuery.data?.data.backlinks;
-  // Story 8.5 review patch P6: type-guard body at the boundary so a malformed
+  // Type-guard body at the boundary so a malformed
   // server response (non-string) can't crash EntityBodyContent's .trim() call.
   const rawBody = entityQuery.data?.data.body;
   const body = typeof rawBody === 'string' ? rawBody : '';
 
   const isLoading = entityQuery.isLoading;
   const factsCount = person?.conclusions?.length ?? 0;
-  // Review patch: only count relation kinds that FamilyTab renders, so
+  // Only count relation kinds that FamilyTab renders, so
   // the badge agrees with the on-tab section count.
   const familyCount = (person?.relations ?? []).filter((r) =>
     FAMILY_KIND_WHITELIST.includes(r.kind),
@@ -122,7 +120,7 @@ export function PersonView() {
           evidence: evidenceCount,
           documents: documentsQuery.data?.data.total ?? 0,
           gallery: galleryCount(person),
-          // Story 12.3: heirlooms count remains 0 in the tab badge — the
+          // Heirlooms count remains 0 in the tab badge — the
           // client-side reverse-walk happens inside <HeirloomsTab> only
           // when that tab is active. A future server-side
           // get_artifacts_by_custodian helper would let us surface the
@@ -148,7 +146,7 @@ export function PersonView() {
   );
 }
 
-// Story 12.1 P22 (review): replaced the conditional `infer never` shape
+// Replaced the conditional `infer never` shape
 // with explicit imports — the original silently degraded to `never` if
 // the upstream hook ever changed its data shape, masking type errors
 // behind a runtime "no person ever rendered" surface.
@@ -298,14 +296,14 @@ function NotFoundSurface({ id }: { id: string | undefined }) {
   );
 }
 
-// Story 12.1 P-MED7 (review): shared helper lives in conclusion-helpers.
+// Shared helper lives in conclusion-helpers.
 function countDistinctSources(
   conclusions: { evidence_refs?: string[] }[] | undefined,
 ): number {
   return distinctSourceIds(conclusions).size;
 }
 
-/** Story 21.6 — gallery badge: own media plus media only on facts. */
+/** Gallery badge: own media plus media only on facts. */
 function galleryCount(person: PersonFrontmatter | undefined): number {
   if (!person) return 0;
   const ids = new Set((person.attachments ?? []).map((a) => a.attachment_id));

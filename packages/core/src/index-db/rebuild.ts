@@ -7,6 +7,20 @@ import type { IndexDatabase } from './database.js';
 import { deleteEntity, upsertEntity } from './upsert.js';
 import { clearAllCollectionTables, markCollectionBackfillDone } from './collections.js';
 import { markAttachmentNamesBackfillDone } from './attachment-names.js';
+import { markAttachmentTextSourcesBackfillDone, restoreAttachmentText, type MissingAttachmentText } from './attachment-text.js';
+
+/** What the rebuild did with the PDF text (counts; the ids are for the server, never logged). */
+export interface RebuildAttachmentTextSummary {
+  kept: number;
+  restored: number;
+  pruned: number;
+  missing: number;
+  /** Missing texts the server already failed to read again (retried after this rebuild). */
+  failed_before: number;
+  /** Cache files that could not be written (a full or read-only state folder). */
+  cache_failed: number;
+  missingIds: MissingAttachmentText[];
+}
 
 /**
  * Walk the canonical store and rebuild the index from scratch.
@@ -14,8 +28,10 @@ import { markAttachmentNamesBackfillDone } from './attachment-names.js';
  * Strategy:
  *   1. Clear all entities (and CASCADE clears tags + backlinks + FTS).
  *   2. For each entity type, read every entity file (both folder layouts,
- *      Story 26.6 — `scanEntityFiles`, the same rule `countAtRev` counts by).
+ *      `scanEntityFiles`, the same rule `countAtRev` counts by).
  *   3. parseFrontmatter + upsertEntity per file.
+ *   4. Restore `attachment_text` (see attachment-text.ts): seed
+ *      the text cache from matching rows, prune, fill from the cache.
  *
  * Used when:
  *   - The index file is lost / corrupted (operator runs rebuild)
@@ -27,13 +43,14 @@ import { markAttachmentNamesBackfillDone } from './attachment-names.js';
 export async function rebuildIndex(
   idx: IndexDatabase,
   dataRepoRoot: string,
-): Promise<{ indexed: number; errors: Array<{ file: string; error: string }>; warnings: Array<{ file: string; warning: string }> }> {
-  // Wipe everything in one transaction.
+): Promise<{ indexed: number; errors: Array<{ file: string; error: string }>; warnings: Array<{ file: string; warning: string }>; attachment_text: RebuildAttachmentTextSummary }> {
+  // Wipe everything in one transaction. `attachment_text` is NOT wiped: rows
+  // of attachments still on disk are kept; the restore below drops the rest.
   idx.transaction(() => {
     idx.db.exec('DELETE FROM entity_fts');
     idx.db.exec('DELETE FROM entity_backlinks');
     idx.db.exec('DELETE FROM entity_tags');
-    // Story 14.6 review patch — wipe `entity_attachment_refs` too.
+    // Wipe `entity_attachment_refs` too.
     // Without this, refs for entities deleted between builds linger as
     // orphans (LEFT JOIN surfaces them as `entity_type: null` in
     // `findAttachmentParents`). upsertEntity per-entity DELETE only
@@ -46,8 +63,11 @@ export async function rebuildIndex(
     idx.db.exec('DELETE FROM entities');
     // The rebuild fills the collection tables itself: the one-time backfill is not needed.
     markCollectionBackfillDone(idx);
-    // Story 32.7 — the rebuild names attachments itself.
+    // The rebuild names attachments itself.
     markAttachmentNamesBackfillDone(idx);
+    // The rebuild refills the list of attachments that should have text.
+    idx.db.exec('DELETE FROM attachment_text_sources');
+    markAttachmentTextSourcesBackfillDone(idx);
   });
 
   let indexed = 0;
@@ -55,9 +75,9 @@ export async function rebuildIndex(
   const warnings: Array<{ file: string; warning: string }> = [];
 
   for (const [type, dir] of Object.entries(ENTITY_DIRECTORIES) as [EntityType, string][]) {
-    // Story 26.6: both layouts, by THE counting rule (`countAtRev` counts the same files).
+    // Both layouts, by THE counting rule (`countAtRev` counts the same files).
     const scan = await scanEntityFiles(dataRepoRoot, type);
-    // 26.6 review (owner): duplicates and misplaced files are warnings, not
+    // Owner decision: duplicates and misplaced files are warnings, not
     // errors — the index and countAtRev still agree, and a backup of a
     // slightly messy repo must still restore. Repo-relative paths.
     for (const d of scan.duplicates) {
@@ -91,7 +111,20 @@ export async function rebuildIndex(
     }
   }
 
-  return { indexed, errors, warnings };
+  // PDF text: keep, prune, restore from the cache; the rest is
+  // for the server to read again (only those).
+  const text = await restoreAttachmentText(idx);
+  const attachment_text: RebuildAttachmentTextSummary = {
+    kept: text.kept,
+    restored: text.restored,
+    pruned: text.pruned,
+    missing: text.missing.length,
+    failed_before: text.failed_before,
+    cache_failed: text.cache_failed,
+    missingIds: text.missing,
+  };
+
+  return { indexed, errors, warnings, attachment_text };
 }
 
 /** Remove a specific entity from the index (used when canonical file is deleted). */

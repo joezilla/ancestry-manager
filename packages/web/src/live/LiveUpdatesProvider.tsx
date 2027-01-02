@@ -4,9 +4,11 @@ import { connectStagedWritesStream, type ChangedEvent, type StagedWriteEvent, ty
 import type { InvalidateQueryFilters } from '@tanstack/react-query';
 import { collectInvalidations, filterKey, mergeFilters } from './live-invalidation';
 import { useSession } from '../auth/session-store';
+import { MAIN_BRANCH, viewedBranch } from '../branch/branch-store';
+import { existingQueryClient } from '../api/query-client';
 
 /**
- * Story 21.3 — one live connection to the server for the whole app.
+ * One live connection to the server for the whole app.
  *
  * Every committed write (Claude over MCP, an API call, an approval in another
  * tab) arrives as a `changed` event; the provider refreshes what's affected
@@ -32,7 +34,7 @@ export interface LiveUpdatesProviderProps {
   children: ReactNode;
   /** Batch window for refreshing after the first change of a quiet period. */
   coalesceMs?: number;
-  /** Story 25.4 — during a burst, refresh at most this often. */
+  /** During a burst, refresh at most this often. */
   maxFlushIntervalMs?: number;
   /** Test injection. */
   connect?: (opts: StagedWritesStreamOptions) => { close: () => void };
@@ -54,12 +56,12 @@ export function LiveUpdatesProvider({
   const qc = useQueryClient();
   const listeners = useRef(new Set<Listener>());
   const connectRef = useRef(connect);
-  // Story 25.4 review: windows live in a ref, so changing them never tears
+  // Windows live in a ref, so changing them never tears
   // down the connection (and never drops pending events).
   const windows = useRef({ coalesce: 250, max: 1000 });
   windows.current = { coalesce: windowMs(coalesceMs, 250), max: windowMs(maxFlushIntervalMs, 1000) };
 
-  // Story 27.7: stream only once the mode is known — always in local mode;
+  // Stream only once the mode is known — always in local mode;
   // in auth mode only for a signed-in user who isn't held on the password
   // screen (the stream would get 401/403 and reconnect forever).
   const canStream = useSession(
@@ -76,7 +78,7 @@ export function LiveUpdatesProvider({
     let lastFlushAt = -Infinity;
     let lastEventAt = -Infinity;
 
-    // Story 25.4: one invalidation per filter per flush (an AI batch sends
+    // One invalidation per filter per flush (an AI batch sends
     // hundreds of events), reusing a fetch already in flight instead of
     // restarting it. A query that WAS fetching may return data read before
     // the change, so it gets one more refresh once that request settles.
@@ -122,6 +124,14 @@ export function LiveUpdatesProvider({
     const handle = connectRef.current({
       url: '/api/events',
       onEvent: (event) => {
+        // One stream for every branch: an event on a branch not
+        // viewed reaches no subscriber; a write there only marks that branch's
+        // cache stale (if it has one).
+        const branch = event.branch ?? MAIN_BRANCH;
+        if (branch !== viewedBranch()) {
+          if (event.type === 'changed') existingQueryClient(branch)?.invalidateQueries({ refetchType: 'none' }).catch(() => undefined);
+          return;
+        }
         for (const l of [...listeners.current]) {
           try {
             l(event);
@@ -144,7 +154,7 @@ export function LiveUpdatesProvider({
     return () => {
       handle.close();
       if (timer !== null) clearTimeout(timer);
-      // Story 25.4 review: apply what was announced but not yet refreshed.
+      // Apply what was announced but not yet refreshed.
       if (pending.length > 0 || carried.length > 0) flush();
       if (timer !== null) clearTimeout(timer);
     };

@@ -10,12 +10,12 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { NavLink } from 'react-router';
+import { NavLink } from '../../ui/Link';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useSmartGroupList } from './use-smart-group-list';
 
 /**
- * Story 8.2 — `/smart-groups` route content. Lists every saved Smart Group
+ * `/smart-groups` route content. Lists every saved Smart Group
  * with name, description excerpt, query text, last-updated timestamp. Each
  * row links to `/smart-groups/<id>`.
  */

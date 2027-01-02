@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -12,6 +11,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useState } from 'react';
 import { Icon } from '../../ui';
 import {
@@ -30,7 +30,7 @@ import { factLabel } from './FactCard';
 import type { Conclusion } from './types';
 
 /**
- * Story 21.6 — upload a picture or document to a person's gallery. Runs the
+ * Upload a picture or document to a person's gallery. Runs the
  * full chain in one batch, so it is approved together: upload_attachment →
  * create_attachment → attach_to_entity (role 'portrait' when used as the
  * profile photo, else 'other'), plus optionally attach_portrait_to_person
@@ -86,7 +86,7 @@ export function GalleryUploadModal({
       );
       staged.push(attached.data.request_id);
       // The role `portrait` above makes it the profile photo; the legacy
-      // filename portrait is set too for a git upload (Story 26.4b: a blob
+      // filename portrait is set too for a git upload (a blob
       // upload has no file under attachments/img/).
       if (asPortrait && up.kind === 'img' && up.local_path !== undefined && !isBlobUpload(up)) {
         const p = await attachPortraitToPerson({ person_id: personId, attachment_id: up.local_path.slice(up.local_path.lastIndexOf('/') + 1) }, newRequestId());
@@ -115,7 +115,7 @@ export function GalleryUploadModal({
   };
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
+    <AppDialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Add to gallery</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Box
@@ -180,6 +180,6 @@ export function GalleryUploadModal({
           {busy ? 'Uploading…' : 'Upload'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

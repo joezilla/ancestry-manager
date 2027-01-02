@@ -1,6 +1,6 @@
 # Path B Operating Kit
 
-Path B is half of the v0.1 acceptance gate: an MCP client (Claude Desktop with a browser-control MCP server) extracts **one stored note**, **one hint**, and **one Ancestry-hosted source image** from your Ancestry tree, anchored to existing person IDs from Path A's import, and ingests them via the ancestry_manager MCP server.
+Path B is half of the v0.1 acceptance gate: an MCP client (Claude Desktop with a browser-control MCP server) extracts **one stored note**, **one hint**, and **one Ancestry-hosted source image** from your Ancestry tree, anchored to existing person IDs from Path A's import, and ingests them via the Otlet MCP server.
 
 This kit walks you through running Path B end-to-end.
 
@@ -12,32 +12,32 @@ This kit walks you through running Path B end-to-end.
   - [Playwright MCP](https://github.com/microsoft/playwright-mcp) — most mature, BSD-licensed
   - Chrome DevTools MCP — Anthropic-built, newer
   
-  Pick one. Install per its README and register it in `claude_desktop_config.json` alongside `ancestry-manager` (see [`claude-desktop-config.example.json`](./claude-desktop-config.example.json)).
+  Pick one. Install per its README and register it in `claude_desktop_config.json` alongside `otlet` (see [`claude-desktop-config.example.json`](./claude-desktop-config.example.json)).
 - **An Ancestry account** with an existing tree you've already exported as GEDCOM 5.5.1 (for Path A) and which still has the original notes/hints/images attached.
-- **A configured data repo** (the `ancestry-manager-data/` private repo, with `.ancestry-manager.toml` pointing at it OR `ANCESTRY_DATA_REPO_ROOT` env var set).
+- **A configured data repo** (the `otlet-data/` private repo, with `.otlet.toml` pointing at it OR `OTLET_DATA_REPO_ROOT` env var set).
 - **Path A already cleared** — Path B references entities imported during Path A.
 
 ## Setup
 
 1. **Clone the app repo and install:**
    ```sh
-   git clone <your-fork-of-ancestry-manager>
-   cd ancestry_manager
+   git clone <your-fork-of-otlet>
+   cd otlet
    pnpm install
    pnpm build
    ```
 
-2. **Clone the private data repo** somewhere (say `~/code/ancestry-manager-data/`).
+2. **Clone the private data repo** somewhere (say `~/code/otlet-data/`).
 
-3. **Create `.ancestry-manager.toml` in the app repo root:**
+3. **Create `.otlet.toml` in the app repo root:**
    ```toml
-   data_repo_root = "/Users/yourname/code/ancestry-manager-data"
+   data_repo_root = "/Users/yourname/code/otlet-data"
    # Optional — overrides the data repo's local git identity for commits the server makes:
    # git_identity_name = "Your Name"
    # git_identity_email = "you@example.com"
    ```
 
-4. **Register the ancestry_manager MCP server in Claude Desktop.** Open `claude_desktop_config.json` (location varies by OS — see below) and add the entry from [`claude-desktop-config.example.json`](./claude-desktop-config.example.json), substituting the absolute path to your built `packages/server/dist/index.js` and your data repo.
+4. **Register the Otlet MCP server in Claude Desktop.** Open `claude_desktop_config.json` (location varies by OS — see below) and add the entry from [`claude-desktop-config.example.json`](./claude-desktop-config.example.json), substituting the absolute path to your built `packages/server/dist/index.js` and your data repo.
 
    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
    - Linux: `~/.config/Claude/claude_desktop_config.json`
@@ -49,11 +49,11 @@ This kit walks you through running Path B end-to-end.
 
 ## Run Path B
 
-1. **(Optional) Verify the ancestry-manager MCP server is reachable.** In Claude Desktop's UI, look for the wrench/plug icon — it should list both `ancestry-manager` and your browser-control MCP as connected.
+1. **(Optional) Verify the Otlet MCP server is reachable.** In Claude Desktop's UI, look for the wrench/plug icon — it should list both `otlet` and your browser-control MCP as connected.
 
-2. **In Claude Desktop, paste one of the [path-b-prompts.md](./path-b-prompts.md) prompts.** Claude will: (a) use the browser-control MCP to navigate to Ancestry, (b) extract the target piece of data (a stored note, a hint, or a source image URL), (c) call the appropriate `ancestry-manager` MCP write tool (`create_note`, `create_evidence`, `create_source`, or `attach_to_entity`) to **stage** the write. Claude is instructed NOT to approve — staging only.
+2. **In Claude Desktop, paste one of the [path-b-prompts.md](./path-b-prompts.md) prompts.** Claude will: (a) use the browser-control MCP to navigate to Ancestry, (b) extract the target piece of data (a stored note, a hint, or a source image URL), (c) call the appropriate `otlet` MCP write tool (`create_note`, `create_evidence`, `create_source`, or `attach_to_entity`) to **stage** the write. Claude is instructed NOT to approve — staging only.
 
-3. **Note the `request_id` and `batch_id`** Claude reports back. You'll need the `batch_id` later. (If Claude didn't supply a `_batch_id` in its calls, ancestry-manager mints a fresh per-request batch — pass that single request_id as a one-item batch with the same request_id... or paste a batch_id into the prompt up-front.)
+3. **Note the `request_id` and `batch_id`** Claude reports back. You'll need the `batch_id` later. (If Claude didn't supply a `_batch_id` in its calls, Otlet mints a fresh per-request batch — pass that single request_id as a one-item batch with the same request_id... or paste a batch_id into the prompt up-front.)
 
 4. **Repeat for all three extraction prompts** (one note, one hint, one source image).
 
@@ -77,8 +77,8 @@ This kit walks you through running Path B end-to-end.
 
 ## Troubleshooting
 
-- **"data repo root is not configured"** — Set `ANCESTRY_DATA_REPO_ROOT` env var or create `.ancestry-manager.toml`.
-- **Claude Desktop shows `ancestry-manager` as disconnected** — verify the absolute path in `claude_desktop_config.json` points at a built `packages/server/dist/index.js`. Run `pnpm build` if you haven't.
+- **"data repo root is not configured"** — Set `OTLET_DATA_REPO_ROOT` env var or create `.otlet.toml`.
+- **Claude Desktop shows `otlet` as disconnected** — verify the absolute path in `claude_desktop_config.json` points at a built `packages/server/dist/index.js`. Run `pnpm build` if you haven't.
 - **Browser-control MCP can't log into Ancestry** — most browser-control MCPs require an interactive login the first time. Run Claude Desktop, ask it to navigate to ancestry.com, complete the login in the browser window the MCP opens, then proceed.
 - **`approve_staged_write` fails with "staging row is already approved"** — you've already approved this row; this is the terminal-state guard. Pick a different staged write.
 - **Verifier fails with "missing required operation(s)"** — you need at least one `create_note`, one `create_evidence`, and one of (`create_source` | `attach_to_entity`) in the batch. Re-run the prompt for whichever is missing.

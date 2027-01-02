@@ -34,7 +34,7 @@ import {
 } from '../../api/server-setup';
 
 /**
- * Story 28.6 — the pieces shared by the first-run setup (/setup/server) and
+ * The pieces shared by the first-run setup (/setup/server) and
  * Settings → Server (/settings/server): locked fields, secrets that are never
  * shown again, the blob-store and basics forms, the deploy key and the sync panel.
  */
@@ -330,10 +330,27 @@ export function SyncPanel(props: { sync: SyncStatus | null; onChanged: () => voi
         {s.ahead > 0 ? ` · ${s.ahead} commit(s) to push` : ''}
         {s.behind > 0 ? ` · ${s.behind} commit(s) to pull` : ''}
         {s.last_error ? ` — ${s.last_error}` : ''}
+        {stopped ? ' Branches and snapshots are not sent to GitHub either until then.' : ''}
       </Alert>
       <Typography variant="body2" color="text.secondary">
         Last successful sync: {when(s.last_success_at)} · Next run: {when(s.next_run_at)}
       </Typography>
+      {s.refs_failed ? (
+        <Alert severity="warning" data-testid="sync-refs-failed">
+          {s.refs_failed === 1 ? '1 branch or snapshot' : `${s.refs_failed} branches and snapshots`} could not be sent to GitHub (the remote refused them or could not be reached); main is not affected. Trying again{' '}
+          {s.refs_retry_at && Date.parse(s.refs_retry_at) > Date.now() ? `after ${when(s.refs_retry_at)}` : 'with the next sync'}.
+        </Alert>
+      ) : null}
+      {s.refs_conflicted ? (
+        <Alert severity="warning" data-testid="sync-refs-conflicted">
+          {s.refs_conflicted === 1 ? '1 branch or snapshot was' : `${s.refs_conflicted} branches and snapshots were`} not sent: GitHub has the same name with other history, or the name is not one the app accepts. Nothing on GitHub was overwritten. Rename it on one side, or delete it on GitHub.
+        </Alert>
+      ) : null}
+      {s.refs_kept ? (
+        <Alert severity="info" data-testid="sync-refs-kept">
+          {s.refs_kept === 1 ? '1 branch deleted here is' : `${s.refs_kept} branches deleted here are`} still on GitHub: their last state is kept only there, so the app leaves {s.refs_kept === 1 ? 'it' : 'them'} alone. Delete {s.refs_kept === 1 ? 'it' : 'them'} on GitHub if no longer wanted.
+        </Alert>
+      ) : null}
       {error ? <Alert severity="error" role="alert">{error}</Alert> : null}
       <Stack direction="row" spacing={1}>
         <Button variant="outlined" disabled={busy || s.state === 'running' || stopped} onClick={() => void act(syncNow)}>

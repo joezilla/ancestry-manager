@@ -1,7 +1,7 @@
 import type { Conclusion } from './types';
 
 /**
- * Story 12.1 P-MED7 (review) — shared helper used by both
+ * Shared helper used by both
  * `PersonView.evidenceCount` (tab badge) and `OverviewTab.sourcesCount`
  * (archive snapshot). Lives in its own module to avoid the circular
  * import that arose when one file tried to import from the other.
@@ -23,12 +23,12 @@ export function distinctSourceIds(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Story 12.2 (post-12.1 consolidation): BORN_FACTS / DIED_FACTS /
+// BORN_FACTS / DIED_FACTS /
 // MARRIAGE_FACTS + the deterministic pickPreferred + markerTone — all
 // promoted to this module so EnrichedIdentityHeader, OverviewTab, and the
 // new LifeArcV2 / TimelineV2 / FactCard never fork their own copies.
 //
-// Story 12.1's P-DATA2 fix established the pattern: GEDCOM-imported data
+// The P-DATA2 fix established the pattern: GEDCOM-imported data
 // uses `fact: 'birth' / 'death'` while the schema doc lists `'born' /
 // 'died'`. Both must work. Marriage adds `'married' / 'marriage'` for
 // the same reason.

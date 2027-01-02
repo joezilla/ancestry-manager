@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { getBacklinksWithDisplayNames } from '@ancestry-manager/core';
+import { getBacklinksWithDisplayNames } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { validationProblem, isProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -12,18 +12,18 @@ interface GetBacklinksInput {
 interface BacklinksResponse {
   backlinks: Array<{
     source_id: string;
-    /** Always 'explicit' since Rootline 2.0 (tag matches were removed: too broad to be useful). */
+    /** Always 'explicit' since Otlet 2.0 (tag matches were removed: too broad to be useful). */
     link_kind: 'explicit';
     /**
      * Source entity's display_name when available (JOIN'd at query time).
      * Null when the source has no display_name OR no entities-table row.
-     * Story 2.4 added this so the SPA's `EntityLink` can render friendly
+     * Added this so the SPA's `EntityLink` can render friendly
      * names without N+1 fetches.
      */
     display_name: string | null;
-    /** Belonged to tag matches (removed in Rootline 2.0); always empty, kept for the response shape. */
+    /** Belonged to tag matches (removed in Otlet 2.0); always empty, kept for the response shape. */
     source_tags: string[];
-    /** Belonged to tag matches (removed in Rootline 2.0); always empty, kept for the response shape. */
+    /** Belonged to tag matches (removed in Otlet 2.0); always empty, kept for the response shape. */
     matched_tags: string[];
   }>;
 }

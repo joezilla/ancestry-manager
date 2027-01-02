@@ -1,5 +1,5 @@
 /**
- * Story 11.4 — how the server is exposed over the network, from environment
+ * How the server is exposed over the network, from environment
  * variables. Pure, so the security rules are unit-tested.
  *
  *   MCP_TRANSPORT      stdio (default) | streamable-http | both
@@ -9,11 +9,14 @@
  *                      loopback address exposes the port to the network.
  *   MCP_HTTP_TOKEN     bearer token for /mcp. At least 32 characters. A token can
  *                      also be generated on the Settings screen (stored hashed in
- *                      .ancestry-manager-state/); the environment wins. A network
+ *                      .otlet-state/); the environment wins. A network
  *                      bind REQUIRES one of the two (checked at startup).
- *   MCP_ALLOWED_HOSTS  extra host names accepted by /mcp when no token is
- *                      configured (comma separated; "mybox.local" matches any
- *                      port, "mybox.local:3000" only that one).
+ *   MCP_ALLOWED_HOSTS  other names of this machine (comma separated;
+ *                      "mybox.local" matches any port, "mybox.local:3000" only
+ *                      that one). Accepted by /mcp when no token is configured,
+ *                      by the settings API, and by the local-mode
+ *                      Host/Origin guard for the whole app
+ *                      (local-origin-guard.ts).
  *
  * Security model (FR65 / NFR16 keep the app local by default):
  *   - Default: loopback only, MCP over stdio, /mcp switched off (it can be
@@ -23,6 +26,10 @@
  *   - Without a token, /mcp checks the Host header against loopback names so a
  *     web page can't reach it through DNS rebinding. With a token the token is
  *     the protection (a browser page can't attach it).
+ *   - In local mode every other route requires a Host that is one
+ *     of allowedHosts (or a loopback literal) and refuses cross-site and
+ *     other-port requests, Origins other than the request's own, and proxied
+ *     requests (transport/local-origin-guard.ts).
  */
 
 export type McpTransportMode = 'stdio' | 'streamable-http' | 'both';
@@ -44,6 +51,8 @@ export interface HttpExposure {
 }
 
 export const MCP_TOKEN_MIN_LENGTH = 32;
+/** This machine's loopback names, always in allowedHosts (the one list). */
+export const DEFAULT_LOCAL_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export function isLoopbackHost(host: string): boolean {
@@ -82,7 +91,7 @@ export function resolveHttpExposure(env: Record<string, string | undefined>): Ht
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
-  const allowedHosts = ['localhost', '127.0.0.1', '[::1]', ...extra];
+  const allowedHosts = [...DEFAULT_LOCAL_HOSTS, ...extra];
 
   return {
     host,

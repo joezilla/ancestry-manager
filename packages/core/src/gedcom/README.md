@@ -1,4 +1,4 @@
-# `@ancestry-manager/core/gedcom`
+# `@otlet/core/gedcom`
 
 GEDCOM 5.5.1 import + GEDCOM 7 export.
 
@@ -41,5 +41,5 @@ test in `parser-551.bench.test.ts` runs a 1,000-entity synthetic import and
 extrapolates. Run via:
 
 ```sh
-RUN_BENCH=1 pnpm --filter @ancestry-manager/core test parser-551.bench
+RUN_BENCH=1 pnpm --filter @otlet/core test parser-551.bench
 ```

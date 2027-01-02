@@ -1,12 +1,12 @@
 /**
- * Story 13.7 — web-side mirror of `@ancestry-manager/core`'s
+ * Web-side mirror of `@otlet/core`'s
  * `attachments/rules.ts` table.
  *
  * The web package's runtime dependency graph is `schema ← web` only; we
- * deliberately do NOT import from `@ancestry-manager/core` at runtime
+ * deliberately do NOT import from `@otlet/core` at runtime
  * (see `packages/web/src/api/sse.ts` and
  * `packages/web/src/features/export/format-fidelity-summary.ts` for prior
- * art on this pattern). A first attempt at Story 13.7 added `core` as a
+ * art on this pattern). A first attempt added `core` as a
  * workspace dep just for `KIND_RULES`, which broke the Vite build because
  * `core`'s package barrel re-exports `canonical-store/read.ts` (Node-only
  * `fs/promises`).
@@ -16,7 +16,7 @@
  * (upload-route soft warning) and not needed in the SPA.
  *
  * Structural parity is enforced by `attachment-rules.test.ts`, which imports
- * from `@ancestry-manager/core` at TEST TIME ONLY (test files are excluded
+ * from `@otlet/core` at TEST TIME ONLY (test files are excluded
  * from the production bundle via `tsconfig.app.json`'s exclude). Any drift
  * in field values, ordering, or kind set fails the test.
  */

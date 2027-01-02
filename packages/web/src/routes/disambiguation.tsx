@@ -3,9 +3,9 @@ import { Typography } from '@mui/material';
 import { DisambiguationView } from '../features/disambiguation/DisambiguationView';
 
 /**
- * Story 5.3 — Disambiguation route.
+ * Disambiguation route.
  *
- * Replaces the Story 3.5.5 placeholder. Renders `<DisambiguationView>` for
+ * Renders `<DisambiguationView>` for
  * the URL `slug` (deterministic normalization of a display name —
  * `slugifyDisplayName` in core).
  */

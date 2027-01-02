@@ -29,7 +29,7 @@ export interface ArchiveDecidedResult {
 }
 
 /**
- * Story 26.9 — the one-time archive (26.7 stage D): remove every decided
+ * The one-time archive (26.7 stage D): remove every decided
  * proposal from `staging/` in ONE commit. Their content stays in history and
  * an index rebuild recovers them (they are already terminal in the file, so
  * no decision trailers are needed). Index rows are not touched: their status
@@ -44,7 +44,7 @@ export function archiveDecidedStagingFiles(opts: ArchiveDecidedOptions): Promise
 
 async function archiveLocked(opts: ArchiveDecidedOptions): Promise<ArchiveDecidedResult> {
   const root = opts.dataRepoRoot;
-  // Story 26.9 review: HEAD first. An unborn HEAD means nothing to archive;
+  // HEAD first. An unborn HEAD means nothing to archive;
   // any other git failure throws (never read as "nothing to archive").
   const hasCommits = await repoHasCommits(root);
   const dirty = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', 'staging/']);
@@ -60,7 +60,7 @@ async function archiveLocked(opts: ArchiveDecidedOptions): Promise<ArchiveDecide
   let keptOpen = 0;
   await mapLimit(tracked, 32, async (rel) => {
     if (!rel.endsWith('.md')) return;
-    // Story 26.9 review: only paths the history reader reads back are
+    // Only paths the history reader reads back are
     // archived; anything else is kept and reported.
     if (!STAGING_PATH.test(rel)) {
       skipped.push({ path: rel, message: 'not a staging/<batch>/<request_id>.md path; kept' });

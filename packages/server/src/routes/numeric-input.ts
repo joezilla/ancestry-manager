@@ -7,7 +7,7 @@ import { validationProblem, type ProblemDetails } from '../problem-details.js';
  * failure.
  *
  * Closes the gap where `Number(input.limit)` on `?limit=foo` yielded `NaN`
- * and crashed the SQLite parameter bind (Story 1.9 review patch F7).
+ * and crashed the SQLite parameter bind (patch F7).
  */
 export function parseFiniteIntInRange(
   input: unknown,

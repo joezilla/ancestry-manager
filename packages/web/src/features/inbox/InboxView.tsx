@@ -12,7 +12,7 @@ import type { ProblemDetails } from '../../api/problem-details';
 import { Icon } from '../../ui';
 
 /**
- * Story 6.1 — Inbox drag-drop ingest surface.
+ * Inbox drag-drop ingest surface.
  *
  * Drop zone occupies the upper portion of the page. Below, two sections:
  * the in-flight queue (queued/uploading/staging/failed items) and the
@@ -30,7 +30,7 @@ export function InboxView() {
   // Defensive against double-fire `drop` from rapid release. Cleared as soon
   // as the file-list extraction finishes.
   const isDroppingRef = useRef(false);
-  // P6 review patch: hidden file input that the visible "Choose files…"
+  // Hidden file input that the visible "Choose files…"
   // button triggers. Keyboard users without a drag-drop capable AT can
   // still upload. The `webkitdirectory` attribute lets the picker dialog
   // accept folders too, matching the drop-zone capability.
@@ -94,10 +94,10 @@ export function InboxView() {
     () => queue.items.filter((i: InboxItem) => i.status === 'staged'),
     [queue.items],
   );
-  // Story 6.3: bulk-tag selection operates on the staged list. Compute the
+  // Bulk-tag selection operates on the staged list. Compute the
   // ordered id-list for shift-range selection + "Select all in view".
   const stagedIds = useMemo(() => staged.map((i) => i.id), [staged]);
-  // P3 review patch: depend on `selection.selectedIds` (stable Set ref) not
+  // Depend on `selection.selectedIds` (stable Set ref) not
   // `selection` (the wrapper object — new identity every render). The old
   // dep made `selectedItems` re-memo every render, which made the toolbar's
   // working-draft useEffect blow away the user's typed tag on every parent
@@ -107,16 +107,16 @@ export function InboxView() {
     [staged, selection.selectedIds],
   );
 
-  // P10 review patch: extract stable method refs so the useCallback deps
+  // Extract stable method refs so the useCallback deps
   // don't include the whole queue object (which is re-created every render).
   const setItemTags = queue.setItemTags;
   const setItemError = queue.setItemError;
 
-  // Story 6.3 bulk-apply: for each selected item, compute the new tag set
+  // Bulk-apply: for each selected item, compute the new tag set
   // (existing tags ∪ adds) \ removals; issue update_staged_payload; update
   // the queue's optimistic cache on success. All calls share one batch_id
-  // so the review queue (Story 7.3) can correlate the bulk operation.
-  // P2 review patch: per-item failures now dispatch setItemError so the
+  // so the review queue can correlate the bulk operation.
+  // Per-item failures now dispatch setItemError so the
   // row renders an error chip; the rest of the batch still proceeds.
   const handleBulkApply = useCallback(
     async (adds: string[], removals: string[]): Promise<void> => {
@@ -213,7 +213,7 @@ export function InboxView() {
             ? `${queue.items.length} item${queue.items.length === 1 ? '' : 's'} in this session`
             : 'Each file becomes a Source stub awaiting review — no titles or assignments required.'}
         </Typography>
-        {/* P6 review patch — keyboard equivalent. Hidden file input
+        {/* Keyboard equivalent. Hidden file input
             triggered by a visible button. webkitdirectory hints the picker
             can accept folders too. */}
         <Button
@@ -238,7 +238,7 @@ export function InboxView() {
       </Box>
 
       {inFlight.length > 0 && (
-        // P7 review patch: aria-live region so screen readers are notified
+        // Aria-live region so screen readers are notified
         // when items transition between queued / uploading / staging /
         // failed. Polite (not assertive) so it doesn't interrupt other
         // narration.
@@ -277,7 +277,7 @@ export function InboxView() {
               Ingested this session
             </Typography>
             <Stack direction="row" spacing={1}>
-              {/* P4 review patch: `every()` on an empty array is vacuously
+              {/* `every` on an empty array is vacuously
                   true, so the button would lie about "Deselect all" when
                   there were no staged items. Gate on length > 0; in the
                   outer `staged.length > 0` branch this is always true at

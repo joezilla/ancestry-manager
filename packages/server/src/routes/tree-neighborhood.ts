@@ -1,5 +1,5 @@
 /**
- * Story 18.2 — `POST /api/tree_neighborhood`
+ * `POST /api/tree_neighborhood`
  *
  * The tree explorer's only graph query (TREE_VIEW_V4_SPEC §8): for a set of
  * person ids (what is on screen, plus the people in saved views), return the
@@ -21,7 +21,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getEntityRow, parseFrontmatter, readEntity, statEntity } from '@ancestry-manager/core';
+import { getEntityRow, parseFrontmatter, readEntity, statEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -50,7 +50,7 @@ function cacheFor(ctx: ServerContext): Map<string, CacheEntry> {
 
 export async function loadPerson(ctx: ServerContext, id: string): Promise<PersonFm | null> {
   const cache = cacheFor(ctx);
-  // Story 26.6: wherever the file is (either folder layout); ENOENT → null.
+  // Wherever the file is (either folder layout); ENOENT → null.
   const found = await statEntity(ctx.dataRepoRoot, 'person', id);
   if (!found) {
     cache.delete(id);
@@ -89,7 +89,7 @@ async function loadAll(
 
 /**
  * Attachment id -> its image (null when not an image or unreadable): the
- * repo path for git records, none for blob records (Story 26.4: those are
+ * repo path for git records, none for blob records (those are
  * served by id). Attachments are immutable after upload, so the answer can be kept.
  */
 const attachmentImage = new Map<string, { path?: string } | null>();

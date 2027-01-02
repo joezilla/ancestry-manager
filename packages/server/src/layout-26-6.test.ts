@@ -18,7 +18,7 @@ import {
   writeRepoLayout,
   type BlobStore,
   type EntityType,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { makeHarness, PROV, type Harness } from './mcp-tools/test-harness.js';
 import { resumePendingExtractions } from './attachments/extraction-resume.js';
 import { loadPerson } from './routes/tree-neighborhood.js';

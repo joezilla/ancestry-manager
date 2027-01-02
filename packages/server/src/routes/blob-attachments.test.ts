@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import FormData from 'form-data';
-import { BlobUnavailableError, auditBlobs, scanEntityFiles, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@ancestry-manager/core';
+import { BlobUnavailableError, auditBlobs, scanEntityFiles, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -61,7 +61,7 @@ describe('attachments in the blob store (Story 26.4)', () => {
     expect(body.image_local_path).toBeUndefined();
     expect(await store.has(sha(PNG))).toBe(true);
     expect(await files('attachments/img')).toEqual([]);
-    expect(await files('.ancestry-manager-state/upload-tmp')).toEqual([]);
+    expect(await files('.otlet-state/upload-tmp')).toEqual([]);
   });
 
   it('text uploads stay in git even with a store (owner decision)', async () => {
@@ -117,7 +117,7 @@ describe('attachments in the blob store (Story 26.4)', () => {
     const thumb = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${String(attachment_id)}` });
     expect(thumb.statusCode, thumb.body).toBe(200);
     expect(thumb.headers['content-type']).toContain('image/png');
-    expect(await files('.ancestry-manager-state/tmp')).toEqual([]);
+    expect(await files('.otlet-state/tmp')).toEqual([]);
   });
 
   it('bulk reject never deletes a blob (another record may share it)', async () => {
@@ -304,7 +304,7 @@ describe('attachments in the blob store (Story 26.4)', () => {
     const res = await app.inject({ method: 'POST', url: '/api/upload_attachment', payload: form.getBuffer(), headers: form.getHeaders() });
     expect(res.statusCode, res.body).toBe(400);
     expect((res.json() as { detail: string }).detail).toContain('empty');
-    expect(await files('.ancestry-manager-state/upload-tmp')).toEqual([]);
+    expect(await files('.otlet-state/upload-tmp')).toEqual([]);
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { git, gitInit, notifyCommitted, onPerf, setPerfEnabledForTests, type PerfEvent } from '@ancestry-manager/core';
+import { git, gitInit, notifyCommitted, onPerf, setPerfEnabledForTests, type PerfEvent } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { disposeStats, getActivity, setStatsStaleReuseMsForTests } from './stats.js';
 

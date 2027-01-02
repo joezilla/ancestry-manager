@@ -1,12 +1,19 @@
 # Story 28.8 — test every push and pull request; publish the server image from dev and main.
 #
-#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest, Playwright at phone/tablet/desktop width)
-#   push to dev                     →  image ghcr.io/<owner>/ancestry-manager:dev, :sha-<short>
+#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest, Playwright from 360 px phone to desktop width)
+#   push to dev                     →  image ghcr.io/<owner>/otlet:dev, :sha-<short>
 #   push to main                    →  image …:latest, :main, :sha-<short>
 #   push of a tag v1.2.3            →  image …:1.2.3
 #
-# The image job smoke-tests the built image (first-run setup, recreate, graceful stop)
+# Every image is published under both names, ghcr.io/<owner>/otlet and the old
+# ghcr.io/<owner>/ancestry-manager, so servers on the old name keep updating
+# (docs/operating/moving-to-otlet.md; the CHANGELOG says when the old name stops).
+#
+# The image job smoke-tests the built image (first-run setup, ffprobe on an uploaded WAV, recreate, graceful stop)
 # before it pushes anything. Unraid pulls :latest (docs/operating/unraid.md).
+#
+# Story 35.19: third-party actions (pnpm/*, docker/*) are pinned to commit SHAs (version in the
+# trailing comment); GitHub's own actions/* stay on major tags. Dependabot bumps both (.github/dependabot.yml).
 name: CI
 
 on:
@@ -27,10 +34,11 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Story 35.15 review: 40 (was 30) for the 360 px project and the added routes; the e2e step has its own limit.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0; pnpm version from package.json "packageManager"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -41,16 +49,31 @@ jobs:
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
       - run: pnpm install --frozen-lockfile
+      # Story 35.19: a high or critical advisory in a runtime dependency fails the build;
+      # moderate/low and dev-only advisories are judged case by case (docs/operating/ci-cd.md).
+      # Three tries, so a registry hiccup doesn't fail the run; a real advisory fails all three.
+      - name: Audit runtime dependencies
+        timeout-minutes: 5
+        run: |
+          for attempt in 1 2 3; do
+            pnpm audit --prod --audit-level high && exit 0
+            echo "::warning::pnpm audit failed (attempt $attempt of 3)"
+            [ "$attempt" -lt 3 ] && sleep 15
+          done
+          exit 1
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm lint
       - run: npx vitest --run --maxWorkers=4
-      # Rootline 2.0 (Story 32.6): real-browser checks at phone, tablet and desktop width
+      # The 2.0 UI (Story 32.6): real-browser checks at phone, tablet and desktop width
       # against a scratch archive with invented records (docs/ui/ui-rules.md §4.8).
+      # Story 35.15: plus a 360 px phone project (the @narrow checks), in an isolated server
+      # environment (temp config, state and blob folders); one retry on CI, run-unique names.
       - name: Install Chromium for Playwright
-        run: pnpm --filter @ancestry-manager/web exec playwright install --with-deps chromium
+        run: pnpm --filter @otlet/web exec playwright install --with-deps chromium
       - name: Phone, tablet and desktop checks
-        run: pnpm --filter @ancestry-manager/web e2e
+        timeout-minutes: 20
+        run: pnpm --filter @otlet/web e2e
 
   image:
     name: Image
@@ -64,7 +87,9 @@ jobs:
       attestations: write
       id-token: write
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/ancestry-manager
+      IMAGE: ghcr.io/${{ github.repository_owner }}/otlet
+      # The name before the rename to Otlet, published alongside for now.
+      OLD_IMAGE: ghcr.io/${{ github.repository_owner }}/ancestry-manager
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,21 +102,23 @@ jobs:
             echo "app_revision=$(git rev-parse --short HEAD)"
             echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/metadata-action@v5
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         id: meta
         with:
-          images: ${{ env.IMAGE }}
+          images: |
+            ${{ env.IMAGE }}
+            ${{ env.OLD_IMAGE }}
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=ref,event=branch
             type=sha,prefix=sha-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
             type=semver,pattern={{version}}
           labels: |
-            org.opencontainers.image.title=ancestry-manager
+            org.opencontainers.image.title=otlet
             org.opencontainers.image.version=${{ steps.version.outputs.app_version }}
       - name: Build (for the smoke test)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile
@@ -101,20 +128,20 @@ jobs:
             APP_REVISION=${{ steps.version.outputs.app_revision }}
             APP_BUILD_TIME=${{ steps.version.outputs.build_time }}
           labels: ${{ steps.meta.outputs.labels }}
-          tags: ancestry-manager:ci
+          tags: otlet:ci
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke test
-        run: SMOKE_IMAGE=ancestry-manager:ci docker/smoke.sh --no-build
-      - uses: docker/login-action@v3
+        run: SMOKE_IMAGE=otlet:ci docker/smoke.sh --no-build
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push
         id: push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile
@@ -130,5 +157,10 @@ jobs:
       - uses: actions/attest-build-provenance@v2
         with:
           subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.OLD_IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true

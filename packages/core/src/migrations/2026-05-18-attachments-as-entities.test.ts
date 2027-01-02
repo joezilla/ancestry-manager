@@ -330,6 +330,27 @@ describe('migration: 2026-05-18-attachments-as-entities', () => {
     expect(log[0].sha).toBe(report.commit_sha);
   });
 
+  it('Story 35.5 review: a re-run never renames A- artifacts created after the first run, nor their citations', async () => {
+    const first = await migration.run({ dataRepoRoot: dataRoot, now: () => NOW, identity: IDENTITY });
+    expect(first.commit_sha).toBeDefined();
+    const LATER_ULID = '01HX5K3J9P0E2VKQ8M2NWNZA2D';
+    const laterPath = path.join(dataRoot, 'artifacts', `A-${LATER_ULID}.md`);
+    const laterFile = entityFile('artifact', `A-${LATER_ULID}`, { display_name: 'Reppot sewing box' });
+    await writeFile(laterPath, laterFile);
+    const citingPath = path.join(dataRoot, 'events', `E-${EVENT_A_ULID}.md`);
+    const citing = (await readFile(citingPath, 'utf8')).replace('Mentions', `Mentions [[artifact:A-${LATER_ULID}]] and`);
+    await writeFile(citingPath, citing);
+    await git(dataRoot, ['add', '-A']);
+    await git(dataRoot, ['commit', '-m', 'a later artifact']);
+
+    const second = await migration.run({ dataRepoRoot: dataRoot, now: () => NOW, identity: IDENTITY });
+    expect(second.counts.artifacts_renamed).toBe(0);
+    expect(second.counts.citations_rewritten).toBe(0);
+    expect(await readFile(laterPath, 'utf8')).toBe(laterFile);
+    expect(await readFile(citingPath, 'utf8')).toBe(citing);
+    await expect(stat(path.join(dataRoot, 'artifacts', `AR-${LATER_ULID}.md`))).rejects.toThrow();
+  });
+
   it('is idempotent — running twice produces a no-op the second time', async () => {
     const first = await migration.run({ dataRepoRoot: dataRoot, now: () => NOW, identity: IDENTITY });
     expect(first.no_op).toBe(false);

@@ -1,6 +1,6 @@
-# Rootline Design System
+# Otlet Design System
 
-**Rootline** is a clean, Material Design 3‑inspired family‑tree management application. The system favors *warm archival neutrals*, a *forest‑green primary*, and a *quiet amber accent* — modern and sleek, but with the emotional weight of a family heirloom.
+**Otlet** is a clean, Material Design 3‑inspired family‑tree management application. The system favors *warm archival neutrals*, a *forest‑green primary*, and a *quiet amber accent* — modern and sleek, but with the emotional weight of a family heirloom.
 
 > **Status:** Initial pass generated without source assets. Brand, naming, palette and product surfaces are all proposed by the agent and ready for the user to iterate on.
 
@@ -25,7 +25,7 @@
 
 ## Content fundamentals
 
-**Voice.** Warm, precise, archival. Rootline talks like a thoughtful keeper, not a database.
+**Voice.** Warm, precise, archival. Otlet talks like a thoughtful keeper, not a database.
 
 - **Person:** "we" (the product) and "your" (the user). Never "I". Never lecture.
 - **Casing:** Sentence case for everything — buttons, headers, section labels.
@@ -89,7 +89,7 @@
 
 ## Iconography
 
-Rootline uses **Material Symbols Rounded** from Google Fonts CDN.
+Otlet uses **Material Symbols Rounded** from Google Fonts CDN.
 
 - Style: rounded, weight 400, grade 0, optical size 24.
 - Outlined by default; **filled** variant for active/selected nav items only.

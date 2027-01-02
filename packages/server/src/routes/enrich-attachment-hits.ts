@@ -1,6 +1,6 @@
 /**
- * Story 14.6 — Enrich `AttachmentHit[]` (from `searchAttachments` in
- * Story 14.3) with parent-entity attribution + Attachment-entity metadata
+ * Enrich `AttachmentHit[]` (from core's `searchAttachments`)
+ * with parent-entity attribution + Attachment-entity metadata
  * (filename, kind, mime) so the SPA can render the "in Source S-XXXX"
  * deep-link rows on the search-results page.
  *
@@ -10,7 +10,7 @@
  *      Prevents a 200-page PDF from flooding 200 result rows.
  *   2. **Orphan-FTS-row skip** — if the parent Attachment entity is gone
  *      (entity deleted but FTS rows weren't cleaned up — possible if
- *      Story 14.3's index lifecycle has a gap), silently skip with a
+ *      the index lifecycle has a gap), silently skip with a
  *      single info log line.
  *   3. **Stable ordering** — surviving groups are ordered by their best
  *      (lowest) `rank`; within a group, pages are ordered by ascending
@@ -20,7 +20,7 @@
  * snippet content or extracted text values.
  */
 
-import { findAttachmentParents, type AttachmentHit, type AttachmentParent, readEntity } from '@ancestry-manager/core';
+import { findAttachmentParents, type AttachmentHit, type AttachmentParent, readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 export interface AttachmentHitWithParent {
@@ -82,7 +82,7 @@ export async function enrichAttachmentHits(
     });
   }
 
-  // 3. Parallel readEntity per group (review patch P3 — was sequential
+  // 3. Parallel readEntity per group (was sequential
   //    N+1). Skip groups whose readEntity fails (ENOENT → orphan FTS row;
   //    other errno → don't 500 the whole search, log warn + skip).
   type EnrichedGroup = {
@@ -105,7 +105,7 @@ export async function enrichAttachmentHits(
           plan.attachment_id,
         );
         const fm = entity.frontmatter as Record<string, unknown>;
-        // Review patch P6 — filter parents with null entity_type (LEFT
+        // Filter parents with null entity_type (LEFT
         // JOIN surfaces them when the entity row was deleted but the ref
         // lingered). Rendering a link to a deleted entity is worse than
         // dropping the parent.
@@ -128,7 +128,7 @@ export async function enrichAttachmentHits(
         const code = (err as NodeJS.ErrnoException).code;
         if (code === 'ENOENT') {
           // Orphan FTS row — entity gone but rows lingered.
-          // Review patch P8 — `fts_row_count` (was misleading `page_count`).
+          // `fts_row_count` (was misleading `page_count`).
           ctx.logger.info(
             {
               msg: 'orphan_attachment_fts',
@@ -139,7 +139,7 @@ export async function enrichAttachmentHits(
           );
           return null;
         }
-        // Review patch P2 — non-ENOENT errors must NOT 500 the whole
+        // non-ENOENT errors must NOT 500 the whole
         // search. A single corrupt attachment .md (YAML parse, EACCES,
         // EISDIR, etc.) was bringing down every search request,
         // including the regular entity hits. Log warn + skip the group.

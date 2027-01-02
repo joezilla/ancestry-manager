@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { listCategories, type CategoryRow } from '@ancestry-manager/core';
+import { listCategories, type CategoryRow } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,
@@ -8,7 +8,7 @@ import {
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 8.3 — `GET /api/categories`.
+ * `GET /api/categories`.
  *
  * Returns the distinct `category:`-prefixed tags currently in use, with
  * counts. Drives the `<CategorySidebar>` + `/categories` index page.
@@ -33,8 +33,8 @@ export function registerListCategoriesRoute(
       try {
         const result = listCategories(ctx.index);
         const duration_ms = Date.now() - start;
-        // P-LOW-3 review patch: use request.log for consistency with the
-        // error path (rather than ctx.logger). P-MED-1: surface true total
+        // Use request.log for consistency with the
+        // error path (rather than ctx.logger). Surface true total
         // separately from rows.length so SPA can detect truncation.
         request.log.info(
           {

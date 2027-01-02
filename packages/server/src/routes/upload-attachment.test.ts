@@ -20,7 +20,7 @@ import {
   initializeDataRepo,
   KIND_RULES,
   SchemaValidator,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -54,7 +54,7 @@ const TINY_PDF = Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n%%EOF\n', 'binary');
 async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<void> }> {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-upload-test-'));
   await initializeDataRepo(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const validator = new SchemaValidator();
   await validator.init();

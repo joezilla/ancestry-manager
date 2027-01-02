@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 import { ReviewQueueTab } from './ReviewQueueTab';
 
 vi.mock('../../api/entities', async (importOriginal) => {

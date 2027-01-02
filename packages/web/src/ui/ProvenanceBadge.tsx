@@ -42,7 +42,7 @@ export function ProvenanceBadge({ by }: ProvenanceBadgeProps) {
   // Agent branch — render structured details in the Tooltip, model name as
   // the visible label.
   //
-  // Story 2.4 patch P6: build tooltip explicitly across the 4 combinations
+  // Build tooltip explicitly across the 4 combinations
   // so a missing `version` doesn't produce ambiguous `model/template`
   // (looks like a file path). Use parenthesized labels when only one of
   // version/template is present.

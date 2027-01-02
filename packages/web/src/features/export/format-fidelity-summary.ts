@@ -1,5 +1,5 @@
 /**
- * Story 7.7 — fidelity-summary formatter for the Export view.
+ * Fidelity-summary formatter for the Export view.
  *
  * The server returns `fidelity_summary: Record<string, number>` keyed by
  * `FidelityCategory`. This helper converts that map into ordered chip data
@@ -7,7 +7,7 @@
  *
  * NOTE: the label map below mirrors `CATEGORY_TITLES` in
  * `packages/core/src/gedcom/fidelity-report.ts` — the web package
- * deliberately does NOT depend on `@ancestry-manager/core` at runtime
+ * deliberately does NOT depend on `@otlet/core` at runtime
  * (the package graph is `schema ← core ← server`; web sees only the HTTP
  * surface). Co-located tests assert the KEY sets stay in sync via the
  * structural mirror guard. Label-value casing is intentionally

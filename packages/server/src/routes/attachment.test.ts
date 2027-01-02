@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, mkdir, symlink } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, symlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -25,7 +25,7 @@ import type { ServerContext } from '../context.js';
 async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<void> }> {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attachment-test-'));
   await initializeDataRepo(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const validator = new SchemaValidator();
   await validator.init();
@@ -122,10 +122,12 @@ describe('GET /api/attachment', () => {
     });
     const firstEtag = first.headers['etag'] as string;
 
-    // Overwrite the file with different bytes + ensure the mtime advances.
+    // Overwrite the file with different bytes + ensure the mtime advances
+    // (Story 35.15: set it, instead of sleeping 10 ms and hoping the clock ticked).
     const filePath = path.join(ctx.dataRepoRoot, 'attachments', 'img', 'test.jpg');
-    await new Promise((r) => setTimeout(r, 10));
     await writeFile(filePath, Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]));
+    const later = new Date(Date.now() + 60_000);
+    await utimes(filePath, later, later);
 
     const second = await app.inject({
       method: 'GET',

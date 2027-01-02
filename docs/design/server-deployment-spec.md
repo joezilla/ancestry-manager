@@ -4,17 +4,17 @@ Status: Accepted with ADR-P5 (2026-12-25). This is the contract Stories 28.2–2
 
 Terms:
 - **local mode:** today's app on the Mac.
-- **server mode:** `ANCESTRY_SERVER_MODE=on`, the Docker container.
+- **server mode:** `OTLET_SERVER_MODE=on`, the Docker container.
 - **not-configured:** server mode with no data repo yet.
 
 ## 1. Modes and start-up (28.2, 28.3, 28.6)
 
 | | Local mode | Server mode, configured | Server mode, not configured |
 |---|---|---|---|
-| Turned on by | default | `ANCESTRY_SERVER_MODE=on` (image) | same, with no data repo resolved |
-| Auth | as configured (default off) | **on** (implied; an explicit `ANCESTRY_AUTH=off` refuses to start) | on |
+| Turned on by | default | `OTLET_SERVER_MODE=on` (image entrypoint) | same, with no data repo resolved |
+| Auth | as configured (default off) | **on** (implied; an explicit `OTLET_AUTH=off` refuses to start) | on |
 | Data repo | required (throws at start, as today) | required | none yet |
-| State folder | `ANCESTRY_STATE_DIR`, else `<repo>/.ancestry-manager-state` | `ANCESTRY_STATE_DIR` (**required**, the image sets `/state`) | same |
+| State folder | `OTLET_STATE_DIR`, else `<repo>/.otlet-state` | `OTLET_STATE_DIR` (**required**, the image entrypoint sets `/state`) | same |
 | Logs | JSON on stderr (as today) | JSON on stderr | JSON on stderr |
 | Push | manual (FR56) | scheduler (§6) | none |
 | Wizard / Settings → Server | never | Settings → Server | wizard |
@@ -42,14 +42,14 @@ Anything else (a non-git folder with files, a git repo whose top level is elsewh
 
 | Path in the container | File | Mode | Owner module | Back up |
 |---|---|---|---|---|
-| `/config/.ancestry-manager.toml` | Hand-edited settings (optional) | 0644 or 0600 | `core/config/settings.ts` (new; wraps the existing parser) | yes |
+| `/config/.otlet.toml` | Hand-edited settings (optional) | 0644 or 0600 | `core/config/settings.ts` (new; wraps the existing parser) | yes |
 | `/config/server-settings.json` | App-written settings (§4) | 0600 | `core/config/app-settings.ts` | yes |
 | `/config/secrets.json` | App-written secrets (§4) | 0600 | `core/config/app-settings.ts` | yes |
 | `/config/ssh/id_ed25519`, `.pub` | Deploy key (§6) | 0600 / 0644 | `server/git-sync/deploy-key.ts` | yes |
 | `/config/ssh/known_hosts` | Pinned host keys (§6) | 0644 | `server/git-sync/deploy-key.ts` | yes |
 | `/state/index.db` (+`-wal`, `-shm`) | Derived index | 0644 (today) | `core/index-db/database.ts` | optional (rebuildable) |
 | `/state/auth.db` (+WAL) | Users, sessions, tokens, audit | 0600 | `core/auth/store.ts` | **yes** |
-| `/data/.ancestry-manager-state/server.lock` | One process per **data repo**: always in the repo's own ignored folder, whatever `ANCESTRY_STATE_DIR` says, so a server and a CLI with different environments still see each other (28.2 review) | 0644 | `core/config/paths.ts` `serverLockPath` | no |
+| `/data/.otlet-state/server.lock` | One process per **data repo**: always in the repo's own ignored folder, whatever `OTLET_STATE_DIR` says, so a server and a CLI with different environments still see each other (28.2 review) | 0644 | `core/config/paths.ts` `serverLockPath` | no |
 | `/state/state-owner.json` | The data repo this state folder belongs to; another repo is refused (28.2 review) | 0644 | `core/config/paths.ts` | yes |
 | `/state/mcp-http.json` | 11.4 Settings-screen token | 0600 | `server/settings/mcp-http-settings.ts` | yes |
 | `/state/blob-outbox/` | **Uploads not yet in the remote store** | as today | `core/blobs` | **yes** |
@@ -58,46 +58,48 @@ Anything else (a non-git folder with files, a git repo whose top level is elsewh
 | `/state/thumbs/`, `/state/thumbs-retired` | Legacy thumbnails and marker | as today | `server/attachments/thumbnails.ts`, `server/context.ts` | no |
 | `/state/.gitignore` | `*` (`STATE_DIR_GITIGNORE`) | 0644 | `core/index-db/database.ts` | no |
 | `/state/home/`, `/state/tmp/` | `HOME`, `TMPDIR` for the non-root user (§9) | 0700 | entrypoint (28.4) | no |
-| `/state/git-sync.json` | Push scheduler status (§6) | 0600 | `server/git-sync/status.ts` | no |
+| `/state/git-sync.json` | Push scheduler status (§6) | 0600 | `server/git-sync/scheduler.ts` | no |
 | `/data/` | The data repo checkout (tracked files, `.git`, `.ancestry-layout.json`) | git | `core` | GitHub is the backup |
 | `/blobs/` (optional) | Local blob driver folder | as today | `core/blobs/local-driver` | yes, if used |
 
 Rules:
 - Every module that builds a path inside the state folder gets it from **one resolver**, `stateDir(dataRepoRoot)` in `core/config/paths.ts` (28.2).
-- A grep test fails if `'.ancestry-manager-state'` appears outside that resolver, its tests, and the migration and backup code that must know the legacy location.
+- A grep test fails if `'.otlet-state'` appears outside that resolver, its tests, and the migration and backup code that must know the legacy location.
 
 ## 3. Settings table (28.2, 28.3, 28.5, 28.6)
 
-Precedence: **env > `.ancestry-manager.toml` > `server-settings.json` / `secrets.json` > default**.
+Precedence: **env > `.otlet.toml` > `server-settings.json` / `secrets.json` > default**.
 - An empty environment variable counts as unset (as today).
 - *Wizard* names the step that can write the field; `env only` fields are never written by the app.
 - *Scope*: L = local mode, S = server mode.
 
 | Setting | Env var | toml key | App file key | Wizard | Default | Secret | Scope |
 |---|---|---|---|---|---|---|---|
-| Server mode | `ANCESTRY_SERVER_MODE` | – | – | env only | off (image: on) | no | S |
-| Config folder | `ANCESTRY_CONFIG_DIR` | – | – | env only | `process.cwd()` (image: `/config`) | no | L S |
-| State folder | `ANCESTRY_STATE_DIR` | – | – | env only | `<repo>/.ancestry-manager-state` (image: `/state`) | no | L S |
-| Data repo root | `ANCESTRY_DATA_REPO_ROOT` | `data_repo_root` | `data_repo_root` | 3 repo | none (image: `/data`) | no | L S |
-| Commit name | `ANCESTRY_GIT_NAME` | `git_identity_name` | `git_identity_name` | 5 basics | none | no | L S |
-| Commit email | `ANCESTRY_GIT_EMAIL` | `git_identity_email` | `git_identity_email` | 5 basics | none | no | L S |
-| Push interval (min) | `ANCESTRY_PUSH_INTERVAL_MINUTES` | `push_interval_minutes` | `push_interval_minutes` | 5 basics | 15 (1–1440) | no | S |
-| Auth | `ANCESTRY_AUTH` | `[auth] enabled` | – | env only | off (server mode: on) | no | L S |
-| Trust proxy | `ANCESTRY_TRUST_PROXY` | `[auth] trust_proxy` | – | env only | none | no | L S |
-| Public origin | `ANCESTRY_PUBLIC_ORIGIN` | `[auth] public_origin` | – | env only | none | no | L S |
-| Session idle / max days | `ANCESTRY_SESSION_IDLE_DAYS` / `_MAX_DAYS` | `[auth] session_idle_days` / `session_max_days` | – | env only | 7 / 30 | no | L S |
-| Blob driver | `ANCESTRY_BLOB_DRIVER` | `[blob_store] driver` | `blob_store.driver` | 4 binaries | none | no | L S |
-| Local blob folder | `ANCESTRY_BLOB_DIR` | `[blob_store] dir` | `blob_store.dir` | 4 binaries | none | no | L S |
-| S3 endpoint | `ANCESTRY_S3_ENDPOINT` | `[blob_store] s3_endpoint` | `blob_store.s3_endpoint` | 4 binaries | none | no | L S |
-| S3 bucket | `ANCESTRY_S3_BUCKET` | `[blob_store] s3_bucket` | `blob_store.s3_bucket` | 4 binaries | none | no | L S |
-| S3 region | `ANCESTRY_S3_REGION` | `[blob_store] s3_region` | `blob_store.s3_region` | 4 binaries | `auto` | no | L S |
-| S3 access key id | `ANCESTRY_S3_ACCESS_KEY_ID` | `[blob_store] s3_access_key_id` | `secrets.s3_access_key_id` | 4 binaries | none | **yes** | L S |
-| S3 secret key | `ANCESTRY_S3_SECRET_ACCESS_KEY` | `[blob_store] s3_secret_access_key` | `secrets.s3_secret_access_key` | 4 binaries | none | **yes** | L S |
-| Blob cache folder | `ANCESTRY_BLOB_CACHE_DIR` | `[blob_store] cache_dir` | – | env only | `<state>/blob-cache` | no | L S |
-| Blob cache cap | `ANCESTRY_BLOB_CACHE_MAX_BYTES` | `[blob_store] cache_max_bytes` | – | env only | 10 GiB | no | L S |
-| Signed URL seconds | `ANCESTRY_SIGNED_URL_SECONDS` | `[blob_store] signed_url_seconds` | – | env only | 900 | no | L S |
-| Signed media URL seconds | `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | `[blob_store] signed_url_media_seconds` | – | env only | 21600 | no | L S |
-| Blob redirect | `ANCESTRY_BLOB_REDIRECT` | `[blob_store] redirect` | – | env only | on | no | L S |
+| Server mode | `OTLET_SERVER_MODE` | – | – | env only | off (image: on) | no | S |
+| Config folder | `OTLET_CONFIG_DIR` | – | – | env only | `process.cwd()` (image: `/config`) | no | L S |
+| State folder | `OTLET_STATE_DIR` | – | – | env only | `<repo>/.otlet-state` (image: `/state`) | no | L S |
+| Data repo root | `OTLET_DATA_REPO_ROOT` | `data_repo_root` | `data_repo_root` | 3 repo | none (image: `/data`) | no | L S |
+| Commit name | `OTLET_GIT_NAME` | `git_identity_name` | `git_identity_name` | 5 basics | none | no | L S |
+| Commit email | `OTLET_GIT_EMAIL` | `git_identity_email` | `git_identity_email` | 5 basics | none | no | L S |
+| Push interval (min) | `OTLET_PUSH_INTERVAL_MINUTES` | `push_interval_minutes` | `push_interval_minutes` | 5 basics | 15 (1–1440) | no | S |
+| Auth | `OTLET_AUTH` | `[auth] enabled` | – | env only | off (server mode: on) | no | L S |
+| Trust proxy | `OTLET_TRUST_PROXY` | `[auth] trust_proxy` | – | env only | none | no | L S |
+| Public origin | `OTLET_PUBLIC_ORIGIN` | `[auth] public_origin` | – | env only | none | no | L S |
+| Session idle / max days | `OTLET_SESSION_IDLE_DAYS` / `_MAX_DAYS` | `[auth] session_idle_days` / `session_max_days` | – | env only | 7 / 30 | no | L S |
+| Blob driver | `OTLET_BLOB_DRIVER` | `[blob_store] driver` | `blob_store.driver` | 4 binaries | none | no | L S |
+| Local blob folder | `OTLET_BLOB_DIR` | `[blob_store] dir` | `blob_store.dir` | 4 binaries | none | no | L S |
+| S3 endpoint | `OTLET_S3_ENDPOINT` | `[blob_store] s3_endpoint` | `blob_store.s3_endpoint` | 4 binaries | none | no | L S |
+| S3 bucket | `OTLET_S3_BUCKET` | `[blob_store] s3_bucket` | `blob_store.s3_bucket` | 4 binaries | none | no | L S |
+| S3 region | `OTLET_S3_REGION` | `[blob_store] s3_region` | `blob_store.s3_region` | 4 binaries | `auto` | no | L S |
+| S3 access key id | `OTLET_S3_ACCESS_KEY_ID` | `[blob_store] s3_access_key_id` | `secrets.s3_access_key_id` | 4 binaries | none | **yes** | L S |
+| S3 secret key | `OTLET_S3_SECRET_ACCESS_KEY` | `[blob_store] s3_secret_access_key` | `secrets.s3_secret_access_key` | 4 binaries | none | **yes** | L S |
+| Blob cache folder | `OTLET_BLOB_CACHE_DIR` | `[blob_store] cache_dir` | – | env only | `<state>/blob-cache` | no | L S |
+| Blob cache cap | `OTLET_BLOB_CACHE_MAX_BYTES` | `[blob_store] cache_max_bytes` | – | env only | 10 GiB | no | L S |
+| Uploads sent at once | `OTLET_BLOB_UPLOAD_CONCURRENCY` | `[blob_store] upload_concurrency` | – | env only | 2 (1–16) | no | L S |
+| Outbox free-space floor | `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` | `[blob_store] outbox_min_free_bytes` | – | env only | 2 GiB (0 = off) | no | L S |
+| Signed URL seconds | `OTLET_SIGNED_URL_SECONDS` | `[blob_store] signed_url_seconds` | – | env only | 900 | no | L S |
+| Signed media URL seconds | `OTLET_SIGNED_URL_MEDIA_SECONDS` | `[blob_store] signed_url_media_seconds` | – | env only | 21600 | no | L S |
+| Blob redirect | `OTLET_BLOB_REDIRECT` | `[blob_store] redirect` | – | env only | on | no | L S |
 | Port | `PORT` | – | – | env only | 3000 | no | L S |
 | Bind | `HOST` | – | – | env only | `127.0.0.1` (image: `0.0.0.0`) | no | L S |
 | MCP transport | `MCP_TRANSPORT` | – | – | env only | `stdio` (image: `streamable-http`) | no | L S |
@@ -105,18 +107,18 @@ Precedence: **env > `.ancestry-manager.toml` > `server-settings.json` / `secrets
 | MCP allowed hosts | `MCP_ALLOWED_HOSTS` | – | – | env only | none | no | L |
 | Log level | `LOG_LEVEL` | – | – | env only | `info` (`debug` in development) | no | L S |
 | SPA root / disabled / required | `STATIC_SPA_ROOT` / `_DISABLED` / `_REQUIRED` | – | – | env only | `packages/web/dist` | no | L S |
-| Write lock timeout | `ANCESTRY_WRITE_LOCK_TIMEOUT_MS` | – | – | env only | see `repo-write-lock.ts` | no | L S |
-| Tx write concurrency | `ANCESTRY_TX_WRITE_CONCURRENCY` | – | – | env only | 16 | no | L S |
-| Batch chunk size | `ANCESTRY_BATCH_CHUNK_SIZE` | – | – | env only | see `context.ts` | no | L S |
-| git fsmonitor | `ANCESTRY_GIT_FSMONITOR` | – | – | env only | off (except macOS defaults in `index.ts`) | no | L |
-| Perf mode | `ANCESTRY_PERF`, `ANCESTRY_PERF_*` | – | – | env only | off | no | L |
+| Write lock timeout | `OTLET_WRITE_LOCK_TIMEOUT_MS` | – | – | env only | see `repo-write-lock.ts` | no | L S |
+| Tx write concurrency | `OTLET_TX_WRITE_CONCURRENCY` | – | – | env only | 16 | no | L S |
+| Batch chunk size | `OTLET_BATCH_CHUNK_SIZE` | – | – | env only | see `context.ts` | no | L S |
+| git fsmonitor | `OTLET_GIT_FSMONITOR` | – | – | env only | off (except macOS defaults in `index.ts`) | no | L |
+| Perf mode | `OTLET_PERF`, `OTLET_PERF_*` | – | – | env only | off | no | L |
 | Time zone | `TZ` | – | – | env only | container default (Unraid passes it) | no | S |
 
 **Blob store as a unit (28.2 review).** The app-written blob store (`server-settings.json` `blob_store` + `secrets.json`) is used as a whole or not at all: once the environment or the toml sets **any** blob-store connection setting (driver, dir, endpoint, bucket, region, keys), the app's values are ignored and every blob field shows as locked. Saved credentials are never sent to an endpoint configured elsewhere.
 
-**Relative paths.** Paths in the app-written files must be absolute. A relative `data_repo_root` in the toml resolves against `ANCESTRY_CONFIG_DIR` when that is set, otherwise against the start folder (as before).
+**Relative paths.** Paths in the app-written files must be absolute. A relative `data_repo_root` in the toml resolves against `OTLET_CONFIG_DIR` when that is set, otherwise against the start folder (as before).
 
-**New env vars** in this epic: `ANCESTRY_SERVER_MODE`, `ANCESTRY_CONFIG_DIR`, `ANCESTRY_STATE_DIR`, `ANCESTRY_GIT_NAME`, `ANCESTRY_GIT_EMAIL`, `ANCESTRY_PUSH_INTERVAL_MINUTES`. **New file keys:** `push_interval_minutes`.
+**New env vars** in this epic: `OTLET_SERVER_MODE`, `OTLET_CONFIG_DIR`, `OTLET_STATE_DIR`, `OTLET_GIT_NAME`, `OTLET_GIT_EMAIL`, `OTLET_PUSH_INTERVAL_MINUTES`. **New file keys:** `push_interval_minutes`.
 
 **Locked fields.** `GET /api/server/setup` reports each wizard field as `{ source: 'env' | 'toml' | 'app' | 'default', locked: boolean, value? , set? }`:
 - `locked` is true when the source is `env` or `toml`;
@@ -145,25 +147,25 @@ Precedence: **env > `.ancestry-manager.toml` > `server-settings.json` / `secrets
 
 ## 5. Folder resolution (28.2)
 
-- **`configDir()`** = `ANCESTRY_CONFIG_DIR` (must be absolute) or `process.cwd()`. The three files are looked up in it. All reads of `.ancestry-manager.toml` go through `readConfigToml()` / `loadSettingsSnapshot()` (core `config/settings.ts`). A missing toml is fine; an unreadable one (e.g. EACCES on a mounted `/config`) stops the start.
-- **`stateDir(repoRoot)`** = `ANCESTRY_STATE_DIR` or `<repoRoot>/.ancestry-manager-state`. When the variable is set:
+- **`configDir()`** = `OTLET_CONFIG_DIR` (must be absolute) or `process.cwd()`. The three files are looked up in it. All reads of `.otlet.toml` go through `readConfigToml()` / `loadSettingsSnapshot()` (core `config/settings.ts`). A missing toml is fine; an unreadable one (e.g. EACCES on a mounted `/config`) stops the start.
+- **`stateDir(repoRoot)`** = `OTLET_STATE_DIR` or `<repoRoot>/.otlet-state`. When the variable is set:
   - it must be absolute;
   - it must not equal the repo root or contain it;
-  - if inside the repo, only under `<repo>/.ancestry-manager-state` (so it stays ignored);
+  - if inside the repo, only under `<repo>/.otlet-state` (so it stays ignored);
   - it is created with `mkdir -p`, and the `.gitignore` is written as today.
 - **The state folder records its owner** (`state-owner.json`) on first use, and refuses another data repo. Symlinks are resolved before the rules are checked.
-- **Backup import** verifies a restore with a scratch index in the restored repo's **own** state folder, never in `ANCESTRY_STATE_DIR` (which may be a live server's).
+- **Backup import** verifies a restore with a scratch index in the restored repo's **own** state folder, never in `OTLET_STATE_DIR` (which may be a live server's).
 - **`pnpm state:move --to <abs dir> [--repo <path>]`** (holds the repo's server lock for the whole move; refuses a target inside the current folder or containing it; on failure removes what it created):
   1. Refuse if `server.lock` is held, or if the target exists and isn't empty.
   2. Copy every file. For SQLite files use `VACUUM INTO`, or the backup API, so the WAL is folded in.
   3. Verify byte counts for plain files and `PRAGMA integrity_check` for databases.
-  4. Rename the old folder to `.ancestry-manager-state.moved-<timestamp>`; it is not deleted, and the owner deletes it.
-  5. Print `export ANCESTRY_STATE_DIR=<dir>`.
+  4. Rename the old folder to `.otlet-state.moved-<timestamp>`; it is not deleted, and the owner deletes it.
+  5. Print `export OTLET_STATE_DIR=<dir>`.
 
 ## 6. Git on the server (28.5)
 
 - **Deploy key:**
-  - `ssh-keygen -t ed25519 -N '' -C 'ancestry-manager@<hostname>' -f /config/ssh/id_ed25519`, writing the private key at 0600 and the public key at 0644;
+  - `ssh-keygen -t ed25519 -N '' -C 'otlet@<hostname>' -f /config/ssh/id_ed25519`, writing the private key at 0600 and the public key at 0644;
   - never overwritten without `rotate: true`;
   - the API returns the public key and its SHA256 fingerprint only.
 - **known_hosts:**
@@ -236,7 +238,7 @@ Rules:
 ## 8. Health, logs, shutdown (28.3)
 
 - **`GET /api/health`** gains `status: 'starting' | 'setup-required' | 'ready'`, plus `server_mode: boolean`. The rest is unchanged.
-  - Docker `HEALTHCHECK`: `curl -fsS http://127.0.0.1:${PORT}/api/health` (a 200 in `setup-required` or `ready`). In `starting`, health answers 503 until ready, with `start_period` covering the index rebuild.
+  - Docker `HEALTHCHECK`: `node /app/docker/healthcheck.mjs` (no curl in the image), which asks `GET /api/health` and passes on a 200 (`setup-required` or `ready`). In `starting`, health answers 503 until ready, with the 180 s `start_period` covering the index rebuild.
   - Push status is **not** in the public health body.
 - **Logs:**
   - server mode logs JSON lines (pino) to **stderr**, as in local mode; Docker captures it. *(Changed in 28.3 from "stdout": stdout stays reserved for MCP stdio frames, even with `MCP_TRANSPORT=both`.)*
@@ -250,13 +252,13 @@ Rules:
 ## 9. Dockerfile and compose reference (28.4)
 
 `docker/Dockerfile`:
-- **Stage `build`:** `node:24-trixie-slim`, corepack pnpm (the version from `package.json`), `pnpm install --frozen-lockfile`, `pnpm -r build`.
-- **Stage `prod-deps`:** `pnpm deploy --prod` (or `pnpm install --prod` into a clean folder) for the server package.
-- **Final stage:** `node:24-trixie-slim` plus `git`, `openssh-client`, `tini`, `ca-certificates`, `libnss-wrapper`. The health check is a Node script (`docker/healthcheck.mjs`, no curl). The entrypoint gives the compose uid a user entry through nss_wrapper when it has none, because OpenSSH refuses to run without one (found in 28.4).
-  - Copy the built `dist/` folders, the web `dist/` and the production `node_modules`.
-  - `ENV NODE_ENV=production ANCESTRY_SERVER_MODE=on ANCESTRY_CONFIG_DIR=/config ANCESTRY_STATE_DIR=/state ANCESTRY_DATA_REPO_ROOT=/data HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`.
+- **Base:** `ARG NODE_IMAGE=node:24-trixie-slim` (a floating tag on purpose, see `docs/operating/ci-cd.md`).
+- **Stage `build`:** corepack pnpm (the version from `package.json`), `pnpm install --frozen-lockfile`, `pnpm -r build` (with `APP_VERSION`, `APP_REVISION`, `APP_BUILD_TIME` build arguments for the build info), then `pnpm install --frozen-lockfile --prod` in place to drop dev dependencies (`tsx` stays, for the CLIs). *(The plan had a separate `prod-deps` stage; as built it is this step.)*
+- **Final stage:** the same base plus `git`, `openssh-client`, `tini`, `ca-certificates`, `libnss-wrapper` and `ffmpeg` (Debian has no ffprobe-only package; ffprobe gives audio/video uploads their duration, codec and dimensions, and `docker/smoke.sh` checks it). The health check is a Node script (`docker/healthcheck.mjs`, no curl). The entrypoint gives the compose uid a user entry through nss_wrapper when it has none, because OpenSSH refuses to run without one (found in 28.4).
+  - Copy the whole `/app` tree from the build stage (`COPY --from=build /app /app`), after the in-place production install; only `packages/web/src` and the web `node_modules` are removed there. *(The plan copied `dist/` folders and production `node_modules` selectively.)*
+  - `ENV NODE_ENV=production IMAGE_APP_VERSION=${APP_VERSION} HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`. The entrypoint then sets `OTLET_SERVER_MODE=on OTLET_CONFIG_DIR=/config OTLET_STATE_DIR=/state OTLET_DATA_REPO_ROOT=/data` and `OTLET_APP_VERSION` (from `IMAGE_APP_VERSION`) where they are unset or empty, after reading the pre-rename `ANCESTRY_*` names, so an old name still overrides them.
   - `ENTRYPOINT ["tini","--","node","/app/docker/entrypoint.mjs"]`. The entrypoint creates `HOME` and `TMPDIR`, checks the volumes are writable (with a clear message naming the uid), then starts the server.
-  - `HEALTHCHECK --interval=30s --timeout=5s --start-period=120s`.
+  - `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 CMD ["node", "/app/docker/healthcheck.mjs"]`.
   - No `USER` line (compose sets it); world-readable app files; no writable path outside the volumes.
 - **Build arguments:** `APP_VERSION` (from `git describe`), recorded as an OCI label and reported by `appVersion()`.
 
@@ -264,30 +266,30 @@ Rules:
 
 ```yaml
 services:
-  ancestry-manager:
+  otlet:
     build: { context: .., dockerfile: docker/Dockerfile, args: { APP_VERSION: "${APP_VERSION:-local}" } }
-    image: ancestry-manager:${APP_VERSION:-local}
+    image: otlet:${APP_VERSION:-local}
     user: "${PUID:-99}:${PGID:-100}"
     init: false            # tini is the entrypoint
     restart: unless-stopped
     stop_grace_period: 120s
-    ports: ["${ANCESTRY_PORT:-3000}:3000"]
+    ports: ["${OTLET_PORT:-3000}:3000"]
     environment:           # every app setting passed through from the env file; empty = unset
       TZ: "${TZ:-UTC}"
-      ANCESTRY_S3_BUCKET: "${ANCESTRY_S3_BUCKET:-}"   # … one line per setting in docker/stack.env.example
+      OTLET_S3_BUCKET: "${OTLET_S3_BUCKET:-}"   # … one line per setting in docker/stack.env.example
     volumes:
-      - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA}/config:/config"
-      - "${ANCESTRY_APPDATA}/state:/state"
-      - "${ANCESTRY_APPDATA}/data:/data"
+      - "${OTLET_APPDATA:?set OTLET_APPDATA}/config:/config"
+      - "${OTLET_APPDATA}/state:/state"
+      - "${OTLET_APPDATA}/data:/data"
     mem_limit: 2g
 ```
 
-- `docker/stack.env.example` lists every setting (compose and app) with comments; it is the template for `docker/.env` or the Unraid stack's ENV file. (Until 2026-12-28 app settings lived in a separate `docker/ancestry-manager.env`.)
+- `docker/stack.env.example` lists every setting (compose and app) with comments; it is the template for `docker/.env` or the Unraid stack's ENV file. (Until 2026-12-28 app settings lived in a separate `docker/otlet.env`.)
 - `docker/smoke.sh` (the 28.4 test):
   1. build;
   2. run against temp volumes;
   3. wait for healthy (`setup-required`);
-  4. confirm the image holds no `.ancestry-manager*`, `*.db` or key files outside the mounts;
+  4. confirm the image holds no `.otlet*`, `*.db` or key files outside the mounts;
   5. confirm the process uid is the one requested;
   6. down, up, health again;
   7. clean up.
@@ -295,9 +297,9 @@ services:
 ## 10. Unraid layout and operations outline (28.7)
 
 - **Paths:**
-  - `ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager` (or the pool's name), with the appdata share on the pool, Exclusive Access on and the mover off;
+  - `OTLET_APPDATA=/mnt/cache/appdata/otlet` (or the pool's name), with the appdata share on the pool, Exclusive Access on and the mover off;
   - folders `config`, `state`, `data`, owned by `99:100`.
-- **Install (Story 28.8):** the Unraid Docker template `docker/unraid/ancestry-manager.xml`: repository `ghcr.io/joezilla/ancestry-manager:latest`, port 3000, the three paths, `TZ`, extra parameters `--user 99:100 --stop-timeout 120 --memory 2g`, and every optional setting as a blank advanced variable (blank = unset; secrets masked).
+- **Install (Story 28.8):** the Unraid Docker template `docker/unraid/otlet.xml`: repository `ghcr.io/joezilla/otlet:latest`, port 3000, the three paths, `TZ`, extra parameters `--user 99:100 --stop-timeout 120 --memory 2g`, and every optional setting as a blank advanced variable (blank = unset; secrets masked).
 - **Update:** CI publishes `:latest` on every passing push to `main` (`docs/operating/ci-cd.md`). Unraid shows *update ready*; back up `state/`, then click **Update**.
 - **Rollback:** stop, restore the `state/` backup, set the tag to the previous `sha-<commit>`, apply.
 - *(Until 2026-12-28 this section described Compose Manager Plus with an image built on the box from a checkout; that path still works, see `running-with-docker.md`.)*
@@ -306,9 +308,9 @@ services:
 
 | Story | Tests |
 |---|---|
-| 28.2 | Resolver unit tests (defaults unchanged; absolute and overlap rules); every state user follows `ANCESTRY_STATE_DIR` (index, auth, blob cache and outbox, ledger, MCP settings, lock); settings precedence (env > toml > app > default) and locked-field reporting; atomic 0600 writes; the grep guard; `state:move` (refuses when locked, verifies, keeps the old copy); the full suite unchanged with no new variables |
+| 28.2 | Resolver unit tests (defaults unchanged; absolute and overlap rules); every state user follows `OTLET_STATE_DIR` (index, auth, blob cache and outbox, ledger, MCP settings, lock); settings precedence (env > toml > app > default) and locked-field reporting; atomic 0600 writes; the grep guard; `state:move` (refuses when locked, verifies, keeps the old copy); the full suite unchanged with no new variables |
 | 28.3 | Server mode implies auth and refuses an explicit off; health `status` values; settings-source summary contains no secrets (log capture); final push skipped offline; JSON logs |
 | 28.4 | `docker/smoke.sh` (build, health, no state in the image, uid, recreate); compose config validation (`docker compose config`) |
 | 28.5 | Against a temp bare remote: push when ahead; fast-forward with index refresh; merge when both moved; conflict stops pushing and resumes; offline backoff; scheduler debounce; deploy-key generation and `known_hosts`; `GIT_SSH_COMMAND` built correctly; under the write lock (no overlap with a write) |
-| 28.6 | Not-configured gate (503 elsewhere, allowed list works); API validation and locked fields; repo modes (clone from a temp bare remote over `file://` in tests, existing, empty); blob test with the local driver (MinIO when `ANCESTRY_TEST_MINIO=1`); finish switches to ready in place; failure stays in setup; secrets never in responses; web component tests per step; one end-to-end test from empty volumes to a working app |
+| 28.6 | Not-configured gate (503 elsewhere, allowed list works); API validation and locked fields; repo modes (clone from a temp bare remote over `file://` in tests, existing, empty); blob test with the local driver (MinIO when `OTLET_TEST_MINIO=1`); finish switches to ready in place; failure stays in setup; secrets never in responses; web component tests per step; one end-to-end test from empty volumes to a working app |
 | 28.7 | The `/mnt/user` detection unit test (mountinfo fixture); docs present; owner's acceptance run on the box |

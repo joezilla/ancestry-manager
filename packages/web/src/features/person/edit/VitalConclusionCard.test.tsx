@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { VitalConclusionCard, type VitalState } from './VitalConclusionCard';
 import type { Conclusion } from '../types';
 
@@ -14,7 +14,7 @@ function renderWith(ui: React.ReactElement) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>
     </QueryClientProvider>,
   );
 }

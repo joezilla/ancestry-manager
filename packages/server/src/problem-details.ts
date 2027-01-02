@@ -7,6 +7,7 @@
  * Content-Type for HTTP: `application/problem+json` (set in the error-handler
  * plugin). MCP returns the same shape inside the `error` payload.
  */
+import { redactText } from '@otlet/core';
 
 export interface ProblemDetails {
   type: string; // URL identifying the error type
@@ -23,33 +24,35 @@ export const ERROR_TYPES = {
   provenance_required: 'https://ancestry-manager.dev/errors/provenance-required',
   conflict: 'https://ancestry-manager.dev/errors/conflict',
   internal: 'https://ancestry-manager.dev/errors/internal',
-  /** Story 11.4 — a non-loopback client asked for something other than /mcp. */
+  /** A non-loopback client asked for something other than /mcp. */
   forbidden: 'https://ancestry-manager.dev/errors/forbidden',
-  /** Story 25.2 — the data repo write queue was busy for longer than the wait limit. */
+  /** The data repo write queue was busy for longer than the wait limit. */
   busy: 'https://ancestry-manager.dev/errors/busy',
-  /** Story 26.3 — the blob store (R2) is unreachable and the blob isn't cached. */
+  /** The blob store (R2) is unreachable and the blob isn't cached. */
   blob_unavailable: 'https://ancestry-manager.dev/errors/blob-unavailable',
-  /** Story 26.4 — the record exists but the blob store lacks its blob. */
+  /** The record exists but the blob store lacks its blob. */
   blob_missing: 'https://ancestry-manager.dev/errors/blob-missing',
-  /** Story 26.4 — a blob's bytes don't match the record's sha256. */
+  /** A blob's bytes don't match the record's sha256. */
   blob_integrity: 'https://ancestry-manager.dev/errors/blob-integrity',
-  /** Story 27.2 — auth mode: no valid session (spec §10). */
+  /** The server's disk (the state volume) is too full to take an upload. */
+  insufficient_storage: 'https://ancestry-manager.dev/errors/insufficient-storage',
+  /** Auth mode: no valid session (spec §10). */
   unauthenticated: 'https://ancestry-manager.dev/errors/unauthenticated',
-  /** Story 27.2 — a cookie-authenticated write without a valid CSRF token or same-origin proof. */
+  /** A cookie-authenticated write without a valid CSRF token or same-origin proof. */
   csrf: 'https://ancestry-manager.dev/errors/csrf',
-  /** Story 27.2 — the user must change their (temporary) password first. */
+  /** The user must change their (temporary) password first. */
   password_change_required: 'https://ancestry-manager.dev/errors/password-change-required',
-  /** Story 27.2 — the change would leave no active owner. */
+  /** The change would leave no active owner. */
   last_owner: 'https://ancestry-manager.dev/errors/last-owner',
-  /** Story 27.2 — too many attempts; see Retry-After. */
+  /** Too many attempts; see Retry-After. */
   rate_limited: 'https://ancestry-manager.dev/errors/rate-limited',
-  /** Story 27.2 — auth mode is on and no owner exists yet: open /setup. */
+  /** Auth mode is on and no owner exists yet: open /setup. */
   setup_required: 'https://ancestry-manager.dev/errors/setup-required',
-  /** Story 28.6 — server mode: the owner hasn't finished the first-run server setup yet. */
+  /** Server mode: the owner hasn't finished the first-run server setup yet. */
   server_setup_required: 'https://ancestry-manager.dev/errors/server-setup-required',
 } as const;
 
-/** Story 26.4 — 500: the attachment's record exists, but its blob is not in the store. */
+/** 500: the attachment's record exists, but its blob is not in the store. */
 export function blobMissingProblem(requestId: string, attachmentId?: string): ProblemDetails {
   return problem({
     type: ERROR_TYPES.blob_missing,
@@ -63,14 +66,15 @@ export function blobMissingProblem(requestId: string, attachmentId?: string): Pr
 }
 
 /**
- * Story 26.4 review — an attachment's bytes can't be reached through the
+ * An attachment's bytes can't be reached through the
  * content accessor: no store configured (500, says so), larger than the
  * caller's limit (413), missing git file (404), or an inconsistent record (500).
  */
 export function attachmentContentProblem(requestId: string, err: { code: string; message: string }): ProblemDetails {
   switch (err.code) {
     case 'no_store':
-      return problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or ANCESTRY_BLOB_*) on this server.`, requestId });
+      // Fixed text (the record id in it is redacted by safeServerProblem): the hint stays.
+      return withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or OTLET_BLOB_*) on this server.`, requestId }));
     case 'too_large':
       return problem({ type: ERROR_TYPES.validation, title: 'Attachment too large', status: 413, detail: err.message, requestId });
     case 'not_found':
@@ -80,7 +84,7 @@ export function attachmentContentProblem(requestId: string, err: { code: string;
   }
 }
 
-/** Story 26.4 — 500: a stored blob's bytes don't match its sha256. */
+/** 500: a stored blob's bytes don't match its sha256. */
 export function blobIntegrityProblem(requestId: string, detail: string): ProblemDetails {
   return problem({
     type: ERROR_TYPES.blob_integrity,
@@ -91,10 +95,10 @@ export function blobIntegrityProblem(requestId: string, detail: string): Problem
   });
 }
 
-/** Story 26.3 — seconds a client should wait before retrying while the blob store is unreachable. */
+/** Seconds a client should wait before retrying while the blob store is unreachable. */
 export const BLOB_RETRY_AFTER_SECONDS = 30;
 
-/** Story 26.3 — 503 when the blob store can't be reached and the file isn't in the local cache. */
+/** 503 when the blob store can't be reached and the file isn't in the local cache. */
 export function blobUnavailableProblem(requestId: string, detail: string): ProblemDetails {
   return problem({
     type: ERROR_TYPES.blob_unavailable,
@@ -106,10 +110,21 @@ export function blobUnavailableProblem(requestId: string, detail: string): Probl
   });
 }
 
-/** Story 25.2 — seconds a client should wait before retrying a busy write. */
+/** 507 when the state volume is too full to take an upload; nothing was stored. */
+export function insufficientStorageProblem(requestId: string): ProblemDetails {
+  return problem({
+    type: ERROR_TYPES.insufficient_storage,
+    title: 'Server disk full',
+    status: 507,
+    detail: "This server's disk is full; nothing was stored. Free space on the state volume, or wait for pending uploads to finish.",
+    requestId,
+  });
+}
+
+/** Seconds a client should wait before retrying a busy write. */
 export const BUSY_RETRY_AFTER_SECONDS = 5;
 
-/** Story 25.2 — 503 for a write that waited too long for the repo write lock. */
+/** 503 for a write that waited too long for the repo write lock. */
 export function busyProblem(requestId: string, waitedMs: number): ProblemDetails {
   return problem({
     type: ERROR_TYPES.busy,
@@ -200,6 +215,100 @@ export function internalProblem(
     detail,
     requestId,
   });
+}
+
+/** The request id a ProblemDetails was stamped with (`instance: request:<id>`). */
+export function problemRequestId(pd: ProblemDetails): string {
+  return typeof pd.instance === 'string' && pd.instance.startsWith('request:') ? pd.instance.slice('request:'.length) : 'unknown';
+}
+
+/**
+ * Marks on a Problem as enumerable symbol keys: a spread copy
+ * (`{ ...pd, code }`, the status rewrite in the preSerialization hook) keeps
+ * them, and JSON never prints them.
+ */
+const SAFE_DETAIL: unique symbol = Symbol('safe-detail');
+const LOGGED: unique symbol = Symbol('logged');
+
+/**
+ * A 500 whose detail is fixed text written for the caller (e.g.
+ * "ssh-keygen failed (ENOENT); is openssh-client installed?"), never error
+ * text from git, files or records: `safeServerProblem` keeps it (redacted).
+ */
+export function withSafeDetail<T extends ProblemDetails>(pd: T): T {
+  (pd as unknown as Record<symbol, unknown>)[SAFE_DETAIL] = true;
+  return pd;
+}
+
+/** The error behind this Problem was already logged (with the error): no second `server_error_response` line. */
+export function markLogged<T extends ProblemDetails>(pd: T): T {
+  (pd as unknown as Record<symbol, unknown>)[LOGGED] = true;
+  return pd;
+}
+
+/** True when {@link markLogged} was applied (also to a copy). */
+export function isLogged(pd: ProblemDetails): boolean {
+  return (pd as unknown as Record<symbol, unknown>)[LOGGED] === true;
+}
+
+/** What a 500 `internal` body says instead of the error text. */
+export function genericInternalDetail(requestId: string): string {
+  return `Something went wrong on the server. The server log has the details under request ${requestId}.`;
+}
+
+/**
+ * The 5xx types whose detail is written for the caller (fixed
+ * text with counts and retry hints, redacted on the way out). Any other 5xx
+ * type gets the generic detail, like `internal`.
+ */
+const SAFE_5XX_TYPES: ReadonlySet<string> = new Set([
+  ERROR_TYPES.busy,
+  ERROR_TYPES.blob_unavailable,
+  ERROR_TYPES.blob_missing,
+  ERROR_TYPES.blob_integrity,
+  ERROR_TYPES.insufficient_storage,
+  ERROR_TYPES.setup_required,
+  ERROR_TYPES.server_setup_required,
+]);
+
+/**
+ * How a 5xx is logged as `server_error_response`: `error` for a
+ * fault (internal, unknown types), `warn` for an expected, retryable answer
+ * (busy, blob store unreachable), none for the first-run setup answers (every
+ * request gets one until setup is done).
+ */
+export function serverErrorLogLevel(pd: ProblemDetails): 'error' | 'warn' | null {
+  if (pd.type === ERROR_TYPES.setup_required || pd.type === ERROR_TYPES.server_setup_required) return null;
+  if (pd.type === ERROR_TYPES.busy || pd.type === ERROR_TYPES.blob_unavailable || pd.type === ERROR_TYPES.insufficient_storage) return 'warn';
+  return 'error';
+}
+
+/**
+ * The body a caller gets for a 5xx. Error text can hold git
+ * output, file paths in the data repo, record ids and names, so:
+ *  - the caller-facing types (busy, blob_unavailable, blob_missing,
+ *    blob_integrity, setup) and fixed-text 500s ({@link withSafeDetail}):
+ *    their detail, redacted (record ids, paths, URL credentials, tokens);
+ *    their extension members (retry hints, links) unchanged:
+ *    they are values the code set, which clients act on;
+ *  - anything else (`internal` and any other type): a generic detail with the
+ *    request id; extension members dropped except `code`.
+ * 4xx bodies are returned unchanged. Pure: the caller logs the original.
+ */
+export function safeServerProblem(pd: ProblemDetails): ProblemDetails {
+  if (!(pd.status >= 500)) return pd;
+  const marked = (pd as unknown as Record<symbol, unknown>)[SAFE_DETAIL] === true;
+  if (marked || SAFE_5XX_TYPES.has(pd.type)) {
+    const out: ProblemDetails = { ...pd, title: redactText(String(pd.title ?? '')), detail: redactText(String(pd.detail ?? '')) };
+    if (marked) {
+      // A fixed-text 500 keeps its detail, not extension members.
+      for (const k of Object.keys(out)) if (!['type', 'title', 'status', 'detail', 'instance', 'code'].includes(k)) delete out[k];
+    }
+    return out;
+  }
+  const out: ProblemDetails = { type: pd.type, title: pd.title, status: pd.status, detail: genericInternalDetail(problemRequestId(pd)), instance: pd.instance };
+  if (typeof pd.code === 'string') out.code = pd.code;
+  return out;
 }
 
 /** True if a value looks structurally like a ProblemDetails. */

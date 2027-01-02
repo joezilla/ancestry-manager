@@ -1,7 +1,7 @@
 import { blobKey as storeBlobKey } from '../blobs/keys.js';
 
 /**
- * Story 26.8 — the export manifest: what a full export contains, with
+ * The export manifest: what a full export contains, with
  * checksums, so an import can prove the archive is complete before it
  * writes anything.
  */
@@ -26,14 +26,14 @@ export interface ExportManifest {
   /** Blob-store blobs (Epic 26), sorted by sha256. Empty in a data-only export. */
   blobs: Array<{ sha256: string; size: number }>;
   /**
-   * Story 26.7 T10a — `full`: every blob in the store was copied (and every blob
+   * `full`: every blob in the store was copied (and every blob
    * an attachment record at HEAD needs is among them); `data-only`: git only.
    * Missing in exports made before T10a (they held git only).
    */
   blobs_mode?: 'full' | 'data-only';
   /** Distinct blobs the attachment records at HEAD need (`storage: blob`). Missing before T10a. */
   blobs_referenced?: number;
-  /** Entity files per type at HEAD, by the counting rule `rebuildIndex` uses (flat and Story 26.6 bucket folders; each id once). */
+  /** Entity files per type at HEAD, by the counting rule `rebuildIndex` uses (flat and bucket folders; each id once). */
   entity_counts: Record<string, number>;
   /** Files under `staging/` at HEAD. */
   staging_count: number;

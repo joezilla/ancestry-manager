@@ -3,7 +3,7 @@ import { getPersonById } from '../../api/entities';
 import { formatLifespan } from './format-lifespan';
 
 /**
- * Story 12.3 — Resolve a Person's formatted lifespan string for use in
+ * Resolve a Person's formatted lifespan string for use in
  * `<FamilyCard>` and other cross-reference surfaces. Reuses the shared
  * `['person', id]` TanStack cache key so a card rendering the same
  * relation across two pages costs zero extra fetches.

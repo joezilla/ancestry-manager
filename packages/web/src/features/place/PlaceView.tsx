@@ -1,4 +1,6 @@
+import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 import { useState } from 'react';
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -25,7 +27,7 @@ import { PlaceNameHistoryEditor } from './PlaceNameHistoryEditor';
 import { useCan } from '../../auth/use-can';
 
 /**
- * Story 5.1 — Place detail page.
+ * Place detail page.
  *
  * Read mode: renders display_name, name-history timeline (each entry: name,
  * language, date range, evidence_refs), hierarchy of parent places, and
@@ -158,6 +160,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdatePlaceMetadata();
   const canWrite = useCan('write');
+  const marked = useChangeMarker(frontmatter.id) !== null;
 
   async function handleSave(patch: PlaceMetadataPatch): Promise<void> {
     if (isLocalSaving) return;
@@ -200,12 +203,15 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
 
   return (
     <Box>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
-        <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)' }}>
-          {frontmatter.display_name}
-        </Typography>
-        <IdCopy id={frontmatter.id} size="medium" />
-        <Box sx={{ flexGrow: 1 }} />
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
+        {/* Title, IdCopy and marker together, so on a phone a long name wraps inside and the actions go under. */}
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: marked ? 'wrap' : 'nowrap', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)', overflowWrap: 'anywhere', minWidth: 0 }}>
+            {frontmatter.display_name}
+          </Typography>
+          <IdCopy id={frontmatter.id} size="medium" />
+          <ChangeMark id={frontmatter.id} focusable testId="record-change-mark" />
+        </Box>
         {pendingRequestId && (
           <PendingReviewChip
             requestId={pendingRequestId}
@@ -260,7 +266,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
           <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
             Tags
           </Typography>
-          {/* Story 8.3 review patch — use shared <EntityTagList> so
+          {/* Use shared <EntityTagList> so
               category: tags render as clickable chips. */}
           <EntityTagList tags={frontmatter.tags ?? []} />
         </Box>
@@ -270,7 +276,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
 }
 
 export function PlaceView({ id }: PlaceViewProps) {
-  // Story 8.4: parallel queries via usePlaceDetail — entity + backlinks fire
+  // Parallel queries via usePlaceDetail — entity + backlinks fire
   // concurrently and surface independent loading/error states. The detail
   // query key matches the legacy `PLACE_QUERY_KEYS.detail(id)`, so all
   // existing invalidatePlaceQueries() callers keep working.
@@ -286,12 +292,13 @@ export function PlaceView({ id }: PlaceViewProps) {
     );
   }
   if (entityQuery.isError) {
-    return <ProblemDetailsDisplay error={entityQuery.error} />;
+    const problem = <ProblemDetailsDisplay error={entityQuery.error} />;
+    return isNotFoundError(entityQuery.error) ? <MissingRecord id={id} fallback={problem} /> : problem;
   }
   const data = entityQuery.data?.data;
   if (!data) return null;
 
-  // Story 8.4 — Backlinks panel below the place body; Divider hidden when
+  // Backlinks panel below the place body; Divider hidden when
   // the panel will render its empty state (mirrors SourceView pattern).
   const showBacklinksDivider =
     backlinksQuery.isLoading ||
@@ -301,9 +308,8 @@ export function PlaceView({ id }: PlaceViewProps) {
   return (
     <Box>
       <PlaceViewBody frontmatter={data.frontmatter} />
-      {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
-          Type-guard at the boundary against non-string server responses
-          (review patch P6). */}
+      {/* Render body markdown w/ inline Smart Group embeds.
+          Type-guard at the boundary against non-string server responses. */}
       <EntityBodyContent body={typeof data.body === 'string' ? data.body : ''} />
       {showBacklinksDivider && <Divider sx={{ my: 3 }} />}
       <BacklinksPanel

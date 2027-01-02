@@ -13,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useEffect } from 'react';
 import { useSourcesList } from './use-sources-list';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
@@ -30,7 +31,7 @@ function parsePageParam(raw: string | null): number | null {
 }
 
 /**
- * Story 3.1 — Sources List page.
+ * Sources List page.
  *
  * Mirrors PeopleListView's URL-driven pagination pattern (?page=N) so that
  * a refresh / share preserves the user's spot in the list. Sort is fixed at
@@ -120,7 +121,7 @@ interface SourceRowProps {
 }
 
 function SourceRow({ row }: SourceRowProps) {
-  // Story 3.1 D2 resolution: `source_type` + `tags` are now first-class
+  // Resolution: `source_type` + `tags` are now first-class
   // columns on EntityRow (schema extension + JSON-aggregation JOIN). The
   // fallback `'source'` chip stays for Sources captured before source_type
   // was added — null is a legitimate legacy state.
@@ -128,7 +129,7 @@ function SourceRow({ row }: SourceRowProps) {
   const tags = row.tags;
   return (
     <TableRow hover>
-      {/* Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
+      {/* Otlet 2.0 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Chip
           label={row.source_type ?? 'source'}
@@ -138,7 +139,7 @@ function SourceRow({ row }: SourceRowProps) {
         />
       </TableCell>
       <TableCell>
-        <EntityLink id={row.id} displayName={titleText} showId />
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5 }}><EntityLink id={row.id} displayName={titleText} showId /><ChangeMark id={row.id} /></Box>
       </TableCell>
       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Tooltip title={row.created} describeChild>

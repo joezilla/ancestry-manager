@@ -22,7 +22,7 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { createAttachmentOperation } from './create-attachment.js';
 import type { ServerContext } from '../context.js';
 import { buildDefaultRegistry } from './index.js';
@@ -365,7 +365,7 @@ describe('create_attachment.validateAsync — file integrity', () => {
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-attachment-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -496,7 +496,7 @@ describe('create_attachment.validateAsync — file integrity', () => {
   // Story 13.4 review P4 — AT-ULID collision rejection.
   it('Story 13.4 review P4: rejects when attachment_id already names an existing entity', async () => {
     // Seed the index DIRECTLY via upsertEntity so getEntityRow finds the AT-ULID.
-    const { upsertEntity } = await import('@ancestry-manager/core');
+    const { upsertEntity } = await import('@otlet/core');
     upsertEntity(ctx.index, {
       type: 'attachment',
       filePath: `attachment-records/${VALID_AT_ID}.md`,
@@ -550,7 +550,7 @@ describe('create_attachment.apply — Story 13.4 review P13 TOCTOU re-verify', (
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-attachment-toctou-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -675,7 +675,7 @@ describe('create_attachment.apply — frontmatter shape + schema validity', () =
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-attachment-apply-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -823,7 +823,7 @@ describe('create_attachment.apply — Story 14.3 PDF text extraction', () => {
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-attachment-14-3-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();

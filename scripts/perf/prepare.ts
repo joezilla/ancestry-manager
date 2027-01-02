@@ -1,8 +1,8 @@
 /**
- * Story 25.1 — `perf:prepare`: make a throwaway sandbox clone of a data repo
+ * `perf:prepare`: make a throwaway sandbox clone of a data repo
  * for the load test.
  *
- *   pnpm --filter @ancestry-manager/scripts perf:prepare \
+ *   pnpm --filter @otlet/scripts perf:prepare \
  *     --from <data repo> --to <sandbox dir> [--skip-attachments]
  *
  * - Local `git clone` (objects hardlinked, fast, no network).
@@ -20,7 +20,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { IndexDatabase, rebuild as rebuildStaging, rebuildIndex, repoStateDir } from '@ancestry-manager/core';
+import { IndexDatabase, rebuild as rebuildStaging, rebuildIndex, repoStateDir } from '@otlet/core';
 import {
   SANDBOX_MARKER,
   SafetyError,
@@ -76,10 +76,10 @@ async function buildSandbox(from: string, to: string, skipAttachments: boolean):
   await git(to, ['checkout', branch]);
   // Keep the marker and app state out of `git status` in the sandbox.
   await mkdir(path.join(to, '.git', 'info'), { recursive: true });
-  await appendFile(path.join(to, '.git', 'info', 'exclude'), `\n${SANDBOX_MARKER}\n.ancestry-manager-state/\n`);
+  await appendFile(path.join(to, '.git', 'info', 'exclude'), `\n${SANDBOX_MARKER}\n.otlet-state/\n`);
 
   say('building the SQLite index (entities)…');
-  // Story 28.2 review: the sandbox's own state folder, never ANCESTRY_STATE_DIR (the live one).
+  // The sandbox's own state folder, never OTLET_STATE_DIR (the live one).
   const index = await IndexDatabase.open(path.join(repoStateDir(to), 'index.db'));
   let t = performance.now();
   const built = await rebuildIndex(index, to);

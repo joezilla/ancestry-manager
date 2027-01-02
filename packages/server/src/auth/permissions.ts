@@ -1,7 +1,7 @@
-import type { Principal, Role } from '@ancestry-manager/core';
+import type { Principal, Role } from '@otlet/core';
 
 /**
- * Story 27.3 — the one permission table (ADR-P4 decision 4, spec §4).
+ * The one permission table (ADR-P4 decision 4, spec §4).
  *
  * Every HTTP route (method + Fastify route PATTERN, HEAD follows GET) and every
  * MCP tool has exactly one capability. A route without an entry stops the
@@ -62,6 +62,13 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/events': 'read',
   'GET /api/get_backlinks': 'read',
   'GET /api/get_entity': 'read',
+  // A person's own display preferences (routes/preferences.ts): `read`, so a session,
+  // the person's own tokens and local mode reach them; they change nothing in the archive.
+  // PATCH is a write needing only `read` on purpose: it touches only the caller's own
+  // preference row (theme, markers), never archive data; `self` would shut out tokens and
+  // local mode. Share links hold only `share_read` and are refused; sessions still need CSRF.
+  'GET /api/me/preferences': 'read',
+  'PATCH /api/me/preferences': 'read',
   'GET /api/person_documents/:id': 'read',
   'POST /api/resolve_names': 'read',
   'GET /api/person_gallery': 'read',
@@ -161,10 +168,32 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/blobs/delete_unreferenced': 'maintenance',
   'POST /api/perf_reset': 'maintenance',
   // settings
-  // Story 31.2 — the working branch (local mode only).
-  'GET /api/branches': 'settings',
-  'POST /api/branches/switch': 'settings',
-  'POST /api/branches/reset': 'settings',
+  // The working branch (local mode only).
+  'GET /api/branches': 'read',
+  'POST /api/branches': 'write',
+  // Your own branch with write; anyone else's needs approve (checked in the handler).
+  'POST /api/branches/discard': 'write',
+  // Discarded tips (abandoned hypotheses) with their reasoning.
+  'GET /api/branches/discarded': 'read',
+  'POST /api/branches/review': 'write',
+  // Open the caller's workspace (work/<username>/main) when it is missing
+  'POST /api/branches/workspace': 'write',
+  // Merging into main and undoing a merge need approve; updating a branch from main is
+  // like a write on it (your own branch, else approve: checked in the handler).
+  'POST /api/branches/merge': 'approve',
+  'POST /api/branches/update': 'write',
+  'POST /api/branches/undo-merge': 'approve',
+  'GET /api/branches/merges': 'read',
+  // The merge plan alone (a dry run) for every reader: the review page is read only without approve.
+  'GET /api/branches/merge-plan': 'read',
+  // Per-record diff (main-only: refs are explicit).
+  'GET /api/branches/changes': 'read',
+  'GET /api/diff': 'read',
+  // Snapshots (main-only; deleting is the owner's, web only).
+  'GET /api/snapshots': 'read',
+  'GET /api/snapshots/changes': 'read',
+  'POST /api/snapshots': 'write',
+  'DELETE /api/snapshots/:slug': 'settings',
   'GET /api/server/setup': 'settings',
   'POST /api/server/deploy-key': 'settings',
   'POST /api/server/test/git': 'settings',
@@ -174,7 +203,7 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/server/sync': 'settings',
   'POST /api/server/sync': 'settings',
   'POST /api/server/sync/resume': 'settings',
-  // Story 32.8 — sync with GitHub from the app (local and server mode).
+  // Sync with GitHub from the app (local and server mode).
   'GET /api/sync/status': 'settings',
   'POST /api/sync': 'settings',
   'DELETE /api/settings/mcp/token': 'settings',
@@ -206,6 +235,19 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'get_entity': 'read',
   'get_photo': 'read',
   'list_albums': 'read',
+  'list_branches': 'read',
+  // An agent's branch: open, ask for review, discard (own branch; approve for others).
+  'open_branch': 'write',
+  'request_branch_review': 'write',
+  'discard_branch': 'write',
+  // Merge per record (approve), bring main into a branch (own branch), undo, list.
+  'merge_branch': 'approve',
+  'update_branch_from_main': 'write',
+  'undo_merge': 'approve',
+  'list_merges': 'read',
+  'diff_entity': 'read',
+  'get_branch_changes': 'read',
+  'list_snapshots': 'read',
   'query': 'read',
   'search': 'read',
   // review
@@ -215,6 +257,7 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'list_todos': 'review',
   // write
   'add_todo': 'write',
+  'create_snapshot': 'write',
   'attach_portrait_to_person': 'write',
   'attach_to_entity': 'write',
   'create_album': 'write',
@@ -283,9 +326,9 @@ export function allowed(principal: Principal | undefined, capability: Capability
     case 'user':
       return ROLE_CAPS[principal.role]?.has(capability) ?? false;
     case 'token': {
-      // Tokens (27.4): only read, review, write and approve, by scope; never
+      // Tokens: only read, review, write and approve, by scope; never
       // export, self, users, shares, settings or maintenance. The scope must
-      // also be within the user's CURRENT role (27.3 review: a second line of
+      // also be within the user's CURRENT role (a second line of
       // defence behind 27.4's per-request cap).
       const roleCaps = ROLE_CAPS[principal.role];
       if (!roleCaps || !Array.isArray(principal.scopes)) return false;

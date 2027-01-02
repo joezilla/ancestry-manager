@@ -14,12 +14,11 @@ import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 import { withRepoWriteLock } from './repo-write-lock.js';
 import { mapLimit } from '../util/map-limit.js';
 import path from 'node:path';
-import { writeEntityFile } from '../canonical-store/write.js';
+import { parseFrontmatter, serializeFrontmatter } from '../canonical-store/parse-frontmatter.js';
 import { entityFilePath, entityPathCandidates, InvalidEntityIdError } from '../canonical-store/paths.js';
 import { refreshRepoLayout } from '../canonical-store/layout.js';
 import {
   gitAdd,
-  gitCommit,
   committablePaths,
   restoreSnapshot,
   snapshotPaths,
@@ -27,6 +26,7 @@ import {
 } from '../git/index.js';
 import { type IndexDatabase } from '../index-db/database.js';
 import { deleteEntity as deleteIndexEntity, upsertEntity } from '../index-db/upsert.js';
+import { saveAttachmentTextToCache } from '../index-db/attachment-text.js';
 import {
   deleteStagedWriteRow,
   upsertStagedWriteRow,
@@ -35,8 +35,11 @@ import {
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
-import { getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
+import { claimRequest, getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
 import type { CommitIdentity } from '../git/identity.js';
+import { advanceIndexHead, type AppCommit } from '../git/index-head.js';
+import { emptyIndexedWrites, writesCoverCommit, type IndexedWrites } from '../git/index-coverage.js';
+import { gitCommitDetailed, gitCommitEmptyDetailed } from '../git/commit.js';
 
 /**
  * Context object passed to the user function inside withTransaction().
@@ -97,7 +100,7 @@ export interface TransactionContext {
   deleteStagedWrite(requestId: string): void;
 
   /**
-   * Story 14.3 — INSERT a row into the `attachment_text` FTS5 virtual table
+   * INSERT a row into the `attachment_text` FTS5 virtual table
    * inside the same SQLite transaction as the entity-index updates. Used by
    * `create_attachment` (for sync-extracted small PDFs) and by
    * `completeAttachmentExtraction` (for the background queue). Narrow typed
@@ -113,7 +116,7 @@ export interface TransactionContext {
   upsertAttachmentText(row: AttachmentTextRow): void;
 
   /**
-   * Story 14.3 — DELETE all FTS5 rows for an attachment_id from
+   * DELETE all FTS5 rows for an attachment_id from
    * `attachment_text`. Used by `completeAttachmentExtraction` before a
    * re-INSERT (FTS5 lacks ON CONFLICT, so the upsert pattern is delete-then-
    * insert).
@@ -121,7 +124,7 @@ export interface TransactionContext {
   deleteAttachmentText(attachment_id: string): void;
 }
 
-/** Story 14.3 — narrow row shape for `attachment_text` FTS5 inserts. */
+/** Narrow row shape for `attachment_text` FTS5 inserts. */
 export interface AttachmentTextRow {
   attachment_id: string;
   page_number: number;
@@ -132,8 +135,8 @@ export interface AttachmentTextRow {
 /** Allowed top-level directories for `tx.writeFile`. */
 const ALLOWED_WRITE_FILE_ROOTS = ['reports', 'attachments', 'staging', 'exports', 'translations'];
 
-/** Story 25.3 — how many of a transaction's file writes run at once. */
-export const TX_WRITE_CONCURRENCY = Number(process.env.ANCESTRY_TX_WRITE_CONCURRENCY) > 0 ? Number(process.env.ANCESTRY_TX_WRITE_CONCURRENCY) : 16;
+/** How many of a transaction's file writes run at once. */
+export const TX_WRITE_CONCURRENCY = Number(process.env.OTLET_TX_WRITE_CONCURRENCY) > 0 ? Number(process.env.OTLET_TX_WRITE_CONCURRENCY) : 16;
 
 export interface WithTransactionOptions {
   /** Required: the data repo root path. */
@@ -158,7 +161,7 @@ export interface WithTransactionOptions {
   /** For deterministic tests. Defaults to new Date().toISOString(). */
   now?: () => string;
   /**
-   * Story 7.2: when true, skip the `git add` + `git commit` step. The
+   * When true, skip the `git add` + `git commit` step. The
    * file writes + index updates still happen + are recorded in
    * `processed_requests`. The returned `commitSha` will be undefined.
    * Caller is responsible for producing a git commit later (e.g., via
@@ -166,7 +169,20 @@ export interface WithTransactionOptions {
    */
   skipGitCommit?: boolean;
   /**
-   * Story 7.2: observability hook for idempotent replays. When the
+   * When the transaction writes no file, still make a commit
+   * (HEAD's tree, one parent) carrying `meta`: an all-rejected merge records
+   * its decisions. Ignored with `skipGitCommit`.
+   */
+  allowEmptyCommit?: boolean;
+  /**
+   * I-5 — false leaves the `processed_requests` row to the
+   * caller, for a `skipGitCommit` caller that records its own result only
+   * once its commit exists (a retry after a failed commit must run again,
+   * not answer a result that never reached git). Default true.
+   */
+  recordRequest?: boolean;
+  /**
+   * Observability hook for idempotent replays. When the
    * request_id has already been processed, this callback fires BEFORE
    * the cached result is returned. Used by HTTP write routes to set
    * an `x-replayed: true` response header and emit a structured log.
@@ -185,21 +201,27 @@ export interface TransactionResult<T = unknown> {
   errors?: Array<{ path: string; message: string }>;
   /** True if this was an idempotent replay (request_id already processed). */
   replayed?: boolean;
-  /** Story 21.1 — entities this transaction wrote or deleted (absent on replay). */
+  /** Entities this transaction wrote or deleted (absent on replay). */
   changes?: CommittedEntityChange[];
   /**
-   * Story 25.2 — repo-relative (POSIX) paths this transaction wrote or
+   * Repo-relative (POSIX) paths this transaction wrote or
    * deleted. Callers that commit themselves (`skipGitCommit`, bulk
    * approve/reject) stage and commit exactly these, never `git add -A`.
    * Absent on replay.
    */
   writtenPaths?: string[];
   /**
-   * Story 25.2 review — for `skipGitCommit` callers that commit themselves
+   * For `skipGitCommit` callers that commit themselves
    * (bulk approve/reject): put this transaction's paths back exactly as they
    * were before it (contents and index), touching nothing else.
    */
   rollback?: () => Promise<void>;
+  /**
+   * For `skipGitCommit` callers that commit themselves: what this
+   * transaction put into the index, path by path, so their commit can move
+   * index-head only when it records exactly that (I-13). Absent on replay.
+   */
+  indexed?: IndexedWrites;
 }
 
 /**
@@ -221,7 +243,7 @@ export async function withTransaction<T>(
   opts: WithTransactionOptions,
   fn: (tx: TransactionContext) => T | Promise<T>,
 ): Promise<TransactionResult<T>> {
-  // Story 25.2: the whole transaction — idempotency check, read-modify-write
+  // The whole transaction — idempotency check, read-modify-write
   // in `fn`, file writes, index, commit — runs under the repo write lock, so
   // concurrent writers never interleave (and two retries of one request_id
   // can't both execute). Re-entrant for callers already holding the lock.
@@ -229,7 +251,14 @@ export async function withTransaction<T>(
   // busy error under load). The check is repeated inside the lock.
   const replay = getProcessedRequest(opts.index, opts.meta.requestId);
   if (replay !== null) return runTransaction(opts, fn);
-  return withRepoWriteLock(opts.dataRepoRoot, 'tx', () => runTransaction(opts, fn));
+  // Claim the id for this branch while it runs, so the same id
+  // on another branch (another write lock) can't apply at the same moment.
+  const release = claimRequest(opts.index, opts.meta.requestId);
+  try {
+    return await withRepoWriteLock(opts.dataRepoRoot, 'tx', () => runTransaction(opts, fn));
+  } finally {
+    release();
+  }
 }
 
 async function runTransaction<T>(
@@ -237,7 +266,7 @@ async function runTransaction<T>(
   fn: (tx: TransactionContext) => T | Promise<T>,
 ): Promise<TransactionResult<T>> {
   const { dataRepoRoot, index, validator, meta } = opts;
-  // Story 26.6 review: re-read the layout marker under the write lock, so a
+  // Re-read the layout marker under the write lock, so a
   // marker that arrived by pull, reset or revert is honoured by this write
   // (a stale layout would move records back and delete the real copy).
   try {
@@ -246,7 +275,7 @@ async function runTransaction<T>(
     return { ok: false, errors: [{ path: '/', message: (err as Error).message }] };
   }
 
-  // Story 25.1 — phase timings (perf mode only; one boolean check when off).
+  // Phase timings (perf mode only; one boolean check when off).
   // `phase(name)` records the time since the previous mark, so the code below
   // keeps its exact structure and early returns.
   const perfOn = perfEnabled();
@@ -268,7 +297,7 @@ async function runTransaction<T>(
   const existing = getProcessedRequest(index, meta.requestId);
   if (existing !== null) {
     const stored = existing as TransactionResult<T>;
-    // Story 7.2: optional `onReplay` observability hook. Callers (HTTP
+    // Optional `onReplay` observability hook. Callers (HTTP
     // write-route-helper) use it to set the `x-replayed: true` response
     // header + emit a structured log line. The hook fires with the
     // original `processed_at` for forensics.
@@ -296,7 +325,7 @@ async function runTransaction<T>(
   const stagedWriteOps: Array<
     { kind: 'upsert'; row: StagedWriteRow } | { kind: 'delete'; requestId: string }
   > = [];
-  // Story 14.3 — attachment_text FTS5 ops. `deletes` carry attachment_id;
+  // Attachment_text FTS5 ops. `deletes` carry attachment_id;
   // `upserts` carry the row to write after the delete (or alone for plain
   // inserts).
   const attachmentTextOps: Array<
@@ -338,7 +367,7 @@ async function runTransaction<T>(
   // `tx.writeEntity(...)`) queue their writes before validation runs.
   let userResult: T;
   try {
-    // Story 20.3: queued writes are visible to readEntity() inside fn.
+    // Queued writes are visible to readEntity() inside fn.
     userResult = await runWithPendingOverlay(dataRepoRoot, async () => fn(ctx));
   } catch (err) {
     const e = err as Error;
@@ -375,14 +404,14 @@ async function runTransaction<T>(
   }
   phase('tx.validate');
 
-  // Story 25.2 — every path this transaction may touch, computed before any
+  // Every path this transaction may touch, computed before any
   // write, so a rollback restores exactly these (and nothing of another
   // writer's), even after a partial failure.
   const toRel = (abs: string): string => path.relative(dataRepoRoot, abs).split(path.sep).join('/');
-  // Story 26.6 — a copy of a written or deleted entity in the OTHER layout
+  // A copy of a written or deleted entity in the OTHER layout
   // (flat vs bucketed) is removed in the same transaction, so an entity is
   // never in two places. Only copies that exist are touched (one probe each).
-  // Story 26.6 review: every entity path is resolved once, here. A write
+  // Every entity path is resolved once, here. A write
   // needs the current layout's path (an id that can't be bucketed in a
   // bucketed repo is a validation error, not a throw); a delete targets the
   // first candidate (flat for such an id), and any other existing copy is a
@@ -436,32 +465,74 @@ async function runTransaction<T>(
     }
   };
 
-  // Apply file writes. Story 25.3: concurrently (bounded), applying only the
+  // Apply file writes. Concurrently (bounded), applying only the
   // LAST operation per path in the order entity writes → entity deletes →
   // file writes → file deletes — the same final state the sequential loops
   // produced (the pending overlay makes a later write to an entity carry the
   // earlier one's changes).
   const writtenPaths: string[] = [];
   type FsOp = { abs: string; run: () => Promise<unknown> };
-  // 25.3 review: on case-insensitive file systems (macOS, Windows) two
+  // On case-insensitive file systems (macOS, Windows) two
   // spellings of one file must collapse to one op, never run concurrently.
   const foldCase = process.platform === 'darwin' || process.platform === 'win32';
   const opKey = (abs: string): string => (foldCase ? abs.normalize('NFC').toLowerCase() : abs.normalize('NFC'));
   const ops = new Map<string, FsOp>();
   const lastOp = { set: (abs: string, op: FsOp): void => void ops.set(opKey(abs), op) };
+  // Each entity is serialized once: those bytes are written, and the index gets
+  // the file as it reads back from them, exactly what a re-index or a rebuild
+  // of the file gives (the in-memory file can differ: an empty body reads back
+  // as a newline). Sync no longer re-indexes the app's own commits (I-13), so
+  // the live index must already equal the re-indexed one.
+  const readBack = new Map<(typeof writes)[number], EntityFile>();
+  // What the index is given, by path: the final text of each written path,
+  // the removed paths, and which paths' index rows this transaction sets.
+  // An index-head advance checks the commit against it (I-13).
+  const indexed = emptyIndexedWrites();
+  const wrote = (abs: string, text: string, entity: boolean): void => {
+    const rel = toRel(abs);
+    indexed.written.set(rel, text);
+    indexed.removed.delete(rel);
+    if (entity) indexed.entityPaths.add(rel);
+    else indexed.entityPaths.delete(rel);
+  };
+  const removed = (abs: string, entity: boolean): void => {
+    const rel = toRel(abs);
+    indexed.removed.add(rel);
+    indexed.written.delete(rel);
+    if (entity) indexed.entityPaths.add(rel);
+    else indexed.entityPaths.delete(rel);
+  };
   for (const w of writes) {
     const abs = writePaths.get(w)!;
-    lastOp.set(abs, { abs, run: () => writeEntityFile(dataRepoRoot, w.type, w.file.frontmatter.id, w.file) });
+    let text: string;
+    try {
+      text = serializeFrontmatter(w.file);
+      readBack.set(w, parseFrontmatter(text));
+    } catch (err) {
+      failed('validate');
+      return { ok: false, errors: [{ path: String(w.file.frontmatter.id), message: `the entity does not read back: ${(err as Error).message}` }] };
+    }
+    wrote(abs, text, true);
+    lastOp.set(abs, {
+      abs,
+      run: async () => {
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, text, 'utf8');
+      },
+    });
   }
   for (const d of deletes) {
     const abs = deletePath(d);
+    removed(abs, true);
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
   }
-  // Story 26.6 review: other-layout copies are removed only AFTER every
+  // Other-layout copies are removed only AFTER every
   // write has landed, so a reader probing both layouts never finds neither.
   const strayOps: FsOp[] = strays.filter((abs) => !ops.has(opKey(abs))).map((abs) => ({ abs, run: () => rm(abs, { force: true }) }));
+  for (const op of strayOps) removed(op.abs, true);
   for (const f of fileWrites) {
     const abs = path.join(dataRepoRoot, f.relativePath);
+    wrote(abs, f.contents, false);
     lastOp.set(abs, {
       abs,
       run: async () => {
@@ -472,7 +543,14 @@ async function runTransaction<T>(
   }
   for (const rel of fileDeletes) {
     const abs = path.join(dataRepoRoot, rel);
+    removed(abs, false);
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
+  }
+  for (const op of stagedWriteOps) {
+    if (op.kind === 'upsert') {
+      indexed.stagedPaths.add(op.row.file_path.split(path.sep).join('/'));
+      indexed.stagedRequestIds.add(op.row.request_id);
+    } else indexed.stagedRequestIds.add(op.requestId);
   }
   try {
     // mapLimit stops on the first error and waits for in-flight writes, so
@@ -500,7 +578,7 @@ async function runTransaction<T>(
     index.transaction(() => {
       for (const w of writes) {
         const relPath = path.relative(dataRepoRoot, writePaths.get(w)!);
-        upsertEntity(index, { type: w.type, filePath: relPath, file: w.file });
+        upsertEntity(index, { type: w.type, filePath: relPath, file: readBack.get(w)! });
       }
       for (const d of deletes) {
         deleteIndexEntity(index, d.id);
@@ -512,7 +590,7 @@ async function runTransaction<T>(
           deleteStagedWriteRow(index, op.requestId);
         }
       }
-      // Story 14.3 — apply attachment_text FTS5 ops in the SAME ORDER they
+      // Apply attachment_text FTS5 ops in the SAME ORDER they
       // were queued. FTS5 lacks ON CONFLICT, so callers that need
       // upsert-semantics queue `deleteAttachmentText(id)` BEFORE their
       // `upsertAttachmentText(...)` calls for the same id (the pattern used
@@ -549,7 +627,7 @@ async function runTransaction<T>(
   phase('tx.index');
 
   // Stage + commit to git
-  // Story 7.2: `skipGitCommit` defers the git commit to a later flush
+  // `skipGitCommit` defers the git commit to a later flush
   // (chunked-commit grouping via `flushBatchCommits`). The staging file
   // remains uncommitted in the working tree until the chunk fires; the
   // server-side recovery hook commits orphaned files on startup.
@@ -559,19 +637,28 @@ async function runTransaction<T>(
       // Only paths git can commit (a deleted-but-never-tracked path has
       // nothing to commit, and an empty list must not commit anything).
       const relPaths = await committablePaths(dataRepoRoot, writtenPaths.map(toRel));
+      let commit: AppCommit | undefined;
       if (relPaths.length > 0) {
-      await gitAdd(dataRepoRoot, relPaths);
-      commitSha = await gitCommit(
-        dataRepoRoot,
-        {
-          ...meta,
-          requestId: meta.requestId,
-          provenance: meta.provenance,
-        },
-        opts.identity,
-        // Story 25.2: commit exactly this transaction's paths.
-        relPaths,
-      );
+        await gitAdd(dataRepoRoot, relPaths);
+        commit = await gitCommitDetailed(
+          dataRepoRoot,
+          {
+            ...meta,
+            requestId: meta.requestId,
+            provenance: meta.provenance,
+          },
+          opts.identity,
+          // Commit exactly this transaction's paths.
+          relPaths,
+        );
+      } else if (opts.allowEmptyCommit) {
+        commit = await gitCommitEmptyDetailed(dataRepoRoot, { ...meta, requestId: meta.requestId, provenance: meta.provenance }, opts.identity);
+      }
+      if (commit) {
+        commitSha = commit.sha;
+        // The index already holds this commit's changes: index-head moves with it,
+        // only when the commit records exactly what was indexed (I-13).
+        await advanceIndexHead(dataRepoRoot, commit, { index, covers: (changes) => writesCoverCommit(indexed, changes) });
       }
     } catch (err) {
       // Best-effort rollback. Index is harder to roll back from here without a
@@ -588,15 +675,25 @@ async function runTransaction<T>(
     phase('tx.git');
   }
 
+  // Save the PDF text this write indexed to the text cache, so a
+  // rebuild from a new index restores it without reading the PDF again. After
+  // the commit, best effort: a failed cache write never fails the write.
+  const textIds = attachmentTextOps.filter((op) => op.kind === 'upsert').map((op) => (op as { row: AttachmentTextRow }).row.attachment_id);
+  if (textIds.length > 0) {
+    const cached = await saveAttachmentTextToCache(index, textIds);
+    if (cached.failed > 0) countEvent('tx.attachment_text_cache_failed', undefined, cached.failed);
+    phase('tx.text_cache');
+  }
+
   // Record idempotency entry. When `skipGitCommit` is true, `commitSha`
   // is undefined; the replay path returns this same undefined.
   const result: TransactionResult<T> = commitSha
     ? { ok: true, commitSha, data: userResult }
     : { ok: true, data: userResult };
-  recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
+  if (opts.recordRequest !== false) recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
   phase('tx.record');
 
-  // Story 21.1: tell listeners (the server's live-update event) what changed.
+  // Tell listeners (the server's live-update event) what changed.
   const changes: CommittedEntityChange[] = [
     ...writes.map((w) => ({ type: w.type, id: String(w.file.frontmatter.id), op: 'upsert' as const })),
     ...deletes.map((d) => ({ type: d.type, id: d.id, op: 'delete' as const })),
@@ -626,7 +723,7 @@ async function runTransaction<T>(
     ...result,
     changes,
     writtenPaths: writtenPaths.map(toRel),
-    ...(opts.skipGitCommit ? { rollback: () => restoreSnapshot(dataRepoRoot, snapshot) } : {}),
+    ...(opts.skipGitCommit ? { rollback: () => restoreSnapshot(dataRepoRoot, snapshot), indexed } : {}),
   };
 }
 
@@ -659,7 +756,7 @@ function validateWriteFilePath(relativePath: string): string | null {
 }
 
 /**
- * Story 26.6 — existing copies of these entities in the layout that is not
+ * Existing copies of these entities in the layout that is not
  * the repo's current one (the write path is always the current layout).
  */
 async function existingOtherLayoutCopies(

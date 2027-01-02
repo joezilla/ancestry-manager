@@ -1,5 +1,5 @@
 /**
- * Story 26.7 — the one-time migration to the blob store and the new layout,
+ * The one-time migration to the blob store and the new layout,
  * in four verified stages (docs/design/blob-storage-spec.md §8):
  *
  *   A  upload every non-text binary to the store, verified against its record
@@ -12,7 +12,7 @@
  *      rename-only commit;
  *   D  decided proposals archived out of `staging/` (26.9) — one commit.
  *
- * Safety (26.7 review):
+ * Safety:
  * - every stage refuses a dirty tree and a detached HEAD, re-verifies the
  *   previous stage's exit state, and runs every check it can **before** its
  *   commit (so a failure after the commit means the migration itself is
@@ -149,8 +149,8 @@ async function trackedFiles(root: string, prefix: string): Promise<string[]> {
  * server and a restore set it up; make sure it does before checking the tree.
  */
 async function ensureStateDirIgnored(root: string): Promise<void> {
-  // The repo's own ignored state folder (whether or not ANCESTRY_STATE_DIR moves the state elsewhere).
-  // 28.2 review: with the state elsewhere and no folder here, there is nothing to ignore.
+  // The repo's own ignored state folder (whether or not OTLET_STATE_DIR moves the state elsewhere).
+  // With the state elsewhere and no folder here, there is nothing to ignore.
   const dir = repoStateDir(root);
   if (stateDir(root) !== dir && !(await stat(dir).then(() => true, () => false))) return;
   await mkdir(dir, { recursive: true });

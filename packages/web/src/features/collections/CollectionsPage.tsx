@@ -4,8 +4,6 @@ import {
   Breadcrumbs,
   Button,
   ButtonBase,
-  Drawer,
-  Fab,
   IconButton,
   ListItemIcon,
   Menu,
@@ -16,10 +14,13 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ConfirmDeleteDialog, Icon, IdCopy, Markdown, ProblemDetailsDisplay } from '../../ui';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useParams } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
+import { ConfirmDeleteDialog, Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import {
   createCollection,
@@ -33,12 +34,21 @@ import {
 } from '../../api/collections';
 import { Can } from '../../auth/Can';
 import { useCan } from '../../auth/use-can';
-import { SheetHandle } from '../albums/FilterPopover';
+import { PanelToggle, SidePanelLayout, useSidePanel } from '../../ui/side-panel';
+import { AddFab, TitleBar, type Head } from '../../ui/TitleBar';
 import { CollectionDialog } from './CollectionDialog';
 import { AddSourcesDialog } from './AddSourcesDialog';
 import { SourceFilterPopover } from './SourceFilterPopover';
 import { SourceReader } from './SourceReader';
 import { SourcesPanel, SOURCES_PANEL_WIDTH, jobOf, type SourcesView } from './SourcesPanel';
+import { CompareDialog } from '../../ui/CompareDialog';
+import { ChangedFailed, DeletedGroup } from '../../branch/ChangedParts';
+import { MissingRecord } from '../../branch/MissingRecord';
+import { useBranchCompareProps } from '../../branch/use-branch-compare';
+import { useViewedBranchSettled } from '../../branch/workspace-default';
+import { changedEmpty, changedFailed, changedMeta, changedNotListed, changedTitle, deletedHeading, deletedMatches, deletedYear, libraryCount, stillOnMain, useDeletedRecords, useLibraryChanges, type LibraryChanges } from '../../branch/changed-view';
+import type { ChangePlace } from '../../branch/branch-words';
+import type { EntityChange } from '../../api/diff';
 import {
   NEEDS,
   NO_FILTER,
@@ -76,12 +86,13 @@ import {
  *
  * URL: /collections (all collections), /collections?view=sources (all
  * sources), /collections/:collectionId; read=S-… opens the reader; filters:
- * from, to, people, kinds, files, needs (comma lists).
+ * from, to, people, kinds, files, needs (comma lists); off main,
+ * /collections?view=changed lists what the viewed branch changed.
  */
 
 export const collectionKeys = { all: ['collections'] as const };
 
-const PANEL_KEY = 'rootline.sources.panelHidden';
+const PANEL_KEY = 'otlet.sources.panelHidden';
 const STEP = 200;
 
 export function CollectionsPage() {
@@ -95,29 +106,26 @@ export function CollectionsPage() {
   const libQ = useQuery({ queryKey: sourceLibraryKey, queryFn: ({ signal }) => getSourceLibrary({ signal }) });
   const lib = useMemo(() => buildLibrary(libQ.data?.data), [libQ.data]);
   const filter = readFilter(url.get);
-  const view: SourcesView = collectionId ? { kind: 'collection', id: collectionId } : url.get('view') === 'sources' ? { kind: 'all' } : { kind: 'home' };
+  const changed = useLibraryChanges('source');
+  const settled = useViewedBranchSettled();
+  const viewParam = url.get('view');
+  const view: SourcesView = collectionId
+    ? { kind: 'collection', id: collectionId }
+    : viewParam === 'sources'
+      ? { kind: 'all' }
+      : viewParam === 'changed' && (changed.active || !settled)
+        ? { kind: 'changed' }
+        : { kind: 'home' };
+  // The Changed view is only off main: on main or a snapshot the parameter leaves the URL (ui-rules §2.4),
+  // once the tab's branch is known (a workspace user's default is opened after the first render).
+  const staleChanged = !collectionId && viewParam === 'changed' && !changed.active && settled;
+  useEffect(() => {
+    if (staleChanged) url.set({ view: null }, 'replace');
+  }, [staleChanged, url]);
   const filterSearch = new URLSearchParams(Object.entries(filterParams(filter)).filter((e): e is [string, string] => !!e[1])).toString();
 
-  const [panelHidden, setPanelHidden] = useState(() => {
-    try {
-      return window.localStorage.getItem(PANEL_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const panelOpen = wide ? !panelHidden : sheetOpen;
-  const togglePanel = () => {
-    if (!wide) return setSheetOpen((o) => !o);
-    setPanelHidden((h) => {
-      try {
-        window.localStorage.setItem(PANEL_KEY, h ? '0' : '1');
-      } catch {
-        // private mode: just not remembered
-      }
-      return !h;
-    });
-  };
+  const side = useSidePanel({ storageKey: PANEL_KEY, wide });
+  const { panelOpen, sheetOpen, setSheetOpen, togglePanel, closeSheetOnPhone } = side;
 
   const [creating, setCreating] = useState<{ parent: string | null } | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['collections'] });
@@ -131,26 +139,21 @@ export function CollectionsPage() {
       filter={filter}
       search={filterSearch}
       onNew={(parent) => setCreating({ parent })}
-      onNavigate={wide ? undefined : (drilled) => !drilled && setSheetOpen(false)}
+      onNavigate={wide ? undefined : (drilled) => !drilled && closeSheetOnPhone()}
       fullWidth={!wide}
     />
   );
-  const toggle = (
-    <Tooltip title={panelOpen ? 'Hide collections panel' : 'Show collections panel'}>
-      <IconButton aria-label={panelOpen ? 'Hide collections panel' : 'Show collections panel'} aria-expanded={panelOpen} aria-controls="sources-panel" onClick={togglePanel} data-testid="sources-panel-toggle" sx={{ color: panelOpen && wide ? 'var(--accent)' : 'var(--fg-1)' }}>
-        <Icon name={panelOpen ? 'left_panel_close' : 'left_panel_open'} />
-      </IconButton>
-    </Tooltip>
-  );
+  const toggle = <PanelToggle open={panelOpen} wide={wide} hideLabel="Hide collections panel" showLabel="Show collections panel" controls="sources-panel" onClick={togglePanel} testId="sources-panel-toggle" />;
   const head: Head = { phone: !wide, toggle: wide ? toggle : null, openList: () => setSheetOpen(true), listOpen: sheetOpen };
 
   const col = view.kind === 'collection' ? lib.colById.get(view.id) : undefined;
-  const scope = view.kind === 'collection' ? lib.subtree(view.id) : lib.sources;
+  const changedIds = useMemo(() => new Set([...changed.changes.added, ...changed.changes.modified]), [changed.changes]);
+  const scope = view.kind === 'collection' ? lib.subtree(view.id) : view.kind === 'changed' ? lib.sources.filter((s) => changedIds.has(s.id)) : lib.sources;
   const hits = isFiltered(filter) ? scope.filter((s) => matches(s, filter)) : scope;
   const readId = url.get('read');
   const reading = readId ? lib.byId.get(readId) : undefined;
   const job = jobOf(view, filter);
-  const title = col ? col.title : view.kind === 'all' ? (job === 'text' ? 'Needs a transcript' : job === 'date' ? 'Needs a date' : 'All sources') : 'All collections';
+  const title = col ? col.title : view.kind === 'changed' ? changedTitle(changed.place) : view.kind === 'all' ? (job === 'text' ? 'Needs a transcript' : job === 'date' ? 'Needs a date' : 'All sources') : 'All collections';
 
   let content: ReactNode;
   if (libQ.isError) {
@@ -163,12 +166,25 @@ export function CollectionsPage() {
     content = <Skeleton variant="rectangular" height={320} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} />;
   } else if (view.kind === 'collection' && !col) {
     content = (
-      <Box sx={{ p: 3 }}>
-        <Typography component="h1" variant="h5" gutterBottom>
-          Collection not found
-        </Typography>
-        <Link to="/collections">All collections</Link>
-      </Box>
+      <MissingRecord
+        id={view.id}
+        chrome={
+          (head.toggle || head.phone) && (
+            <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+              {head.toggle}
+              {head.phone && <Link to="/collections">All collections</Link>}
+            </Box>
+          )
+        }
+        fallback={
+          <Box sx={{ p: 3 }}>
+            <Typography component="h1" variant="h5" gutterBottom>
+              Collection not found
+            </Typography>
+            <Link to="/collections">All collections</Link>
+          </Box>
+        }
+      />
     );
   } else if (reading) {
     content = (
@@ -185,6 +201,8 @@ export function CollectionsPage() {
     );
   } else if (view.kind === 'collection' && col) {
     content = <CollectionView key={col.id} col={col} lib={lib} hits={hits} scope={scope} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setCreating({ parent: col.id })} />;
+  } else if (view.kind === 'changed') {
+    content = <ChangedSourcesView title={title} lib={lib} scope={scope} hits={hits} changes={changed.changes} loaded={changed.loaded} failed={changed.failed} onRetry={changed.reload} place={changed.place} filter={filter} setFilter={setFilter} head={head} />;
   } else if (view.kind === 'all') {
     content = <AllSourcesView title={title} lib={lib} hits={hits} filter={filter} setFilter={setFilter} head={head} job={job} />;
   } else {
@@ -192,40 +210,18 @@ export function CollectionsPage() {
   }
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'stretch', position: 'relative' }} data-testid="collections-page">
-      {wide ? (
-        <Box
-          component="aside"
-          id="sources-panel"
-          aria-label="Collections panel"
-          sx={{
-            flexShrink: 0,
-            width: panelOpen ? SOURCES_PANEL_WIDTH : 0,
-            visibility: panelOpen ? 'visible' : 'hidden',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            backgroundColor: 'var(--surface)',
-            borderRight: '1px solid var(--border-1)',
-            transition: 'width 240ms cubic-bezier(0.2, 0, 0, 1), visibility 240ms',
-            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-          }}
-        >
-          {libQ.isLoading ? <Skeleton variant="rectangular" height={240} sx={{ m: 1.5, borderRadius: 'var(--radius-md)' }} /> : panel}
-        </Box>
-      ) : (
-        <Drawer
-          anchor="bottom"
-          open={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          slotProps={{ paper: { id: 'sources-panel', 'aria-label': 'Choose from your collections', sx: { maxHeight: '90dvh', borderRadius: '24px 24px 0 0', backgroundColor: 'var(--surface)', pb: 'env(safe-area-inset-bottom)' } } }}
-        >
-          <SheetHandle />
-          {panel}
-        </Drawer>
-      )}
-      <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
-        {content}
-      </Box>
+    <SidePanelLayout
+      wide={wide}
+      state={side}
+      width={SOURCES_PANEL_WIDTH}
+      id="sources-panel"
+      label="Collections panel"
+      sheetLabel="Choose from your collections"
+      panel={panel}
+      loading={libQ.isLoading}
+      testId="collections-page"
+    >
+      {content}
       {creating && (
         <CollectionDialog
           heading={creating.parent ? 'New sub-collection' : 'New collection'}
@@ -239,64 +235,7 @@ export function CollectionsPage() {
           }}
         />
       )}
-    </Box>
-  );
-}
-
-/** How the title row behaves: a panel toggle on wide screens; on phones the title opens the collection list. */
-interface Head {
-  phone: boolean;
-  toggle: ReactNode;
-  openList: () => void;
-  listOpen: boolean;
-}
-
-function TitleBar({ head, title, idCopy, meta, above, actions, filterButton }: { head: Head; title: string; idCopy?: string; meta: string; above?: ReactNode; actions?: ReactNode; filterButton: ReactNode }) {
-  const heading = head.phone ? (
-    <ButtonBase
-      onClick={head.openList}
-      aria-haspopup="dialog"
-      aria-expanded={head.listOpen}
-      data-testid="sources-title-button"
-      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
-    >
-      <Box component="span" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.01em', textWrap: 'balance', overflowWrap: 'anywhere' }}>
-        {title}
-        <Icon name="unfold_more" style={{ fontSize: 24, marginLeft: 6, verticalAlign: -3, color: 'var(--accent)' }} />
-      </Box>
-    </ButtonBase>
-  ) : (
-    title
-  );
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: { xs: 0.5, sm: 1.5 }, flexWrap: head.phone ? 'nowrap' : 'wrap', pl: 2, pr: { xs: 1, sm: 2 }, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1.5, sm: 1.75 } }}>
-      {head.toggle && <Box sx={{ pt: 0.5 }}>{head.toggle}</Box>}
-      <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
-        {above}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
-          <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.15, letterSpacing: '-0.01em', overflowWrap: 'anywhere', minWidth: 0 }}>
-            {heading}
-          </Typography>
-          {idCopy && <IdCopy id={idCopy} />}
-        </Box>
-        <Typography variant="body2" sx={{ mt: 0.25, color: 'var(--fg-3)' }} data-testid="sources-meta">
-          {meta}
-        </Typography>
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: head.phone ? 'nowrap' : 'wrap', ml: 'auto', pt: head.phone ? (above ? 3.5 : 0) : 0 }}>
-        {filterButton}
-        {actions}
-      </Box>
-    </Box>
-  );
-}
-
-/** Phones: the add action as a floating button at the bottom right ("New collection", "Add sources"). */
-function AddFab({ label, onClick, testId }: { label: string; onClick: () => void; testId: string }) {
-  return (
-    <Fab color="primary" aria-label={label} title={label} onClick={onClick} data-testid={testId} sx={{ position: 'fixed', right: 16, bottom: 'calc(24px + env(safe-area-inset-bottom))', zIndex: 3, width: 56, height: 56, borderRadius: '16px', boxShadow: 'var(--elev-3)' }}>
-      <Icon name="add" style={{ fontSize: 26 }} />
-    </Fab>
+    </SidePanelLayout>
   );
 }
 
@@ -337,7 +276,7 @@ function useFilterUi(sources: LibrarySource[], filter: SourceFilter, setFilter: 
           key={c.key}
           aria-label={`Remove filter: ${c.label}`}
           onClick={() => setFilter(c.without)}
-          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
         >
           {c.label}
           <Icon name="close" style={{ fontSize: 18 }} />
@@ -449,7 +388,7 @@ function CollectionBox({ c, lib, filter, phone, link, has }: { c: LibraryCollect
 
   return (
     <Box component="section" aria-label={c.title} data-testid={`collection-box-${c.id}`} sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-lg)', backgroundColor: 'var(--surface)', p: { xs: 1.5, sm: 2 }, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <ButtonBase component={Link} to={link(c.id)} data-testid={`collection-section-${c.id}`} sx={{ justifyContent: 'flex-start', textAlign: 'left', gap: 1.25, minHeight: 44, mx: -0.5, px: 0.5, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}>
+      <ButtonBase component={Link} to={link(c.id)} data-testid={`collection-section-${c.id}`} sx={{ justifyContent: 'flex-start', textAlign: 'left', gap: 1.25, minHeight: 44, mx: -0.5, px: 0.5, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography component="h2" sx={{ fontSize: 18, fontWeight: 600, lineHeight: 1.3 }}>
             {name}
@@ -476,7 +415,7 @@ function CollectionBox({ c, lib, filter, phone, link, has }: { c: LibraryCollect
                 onClick={() => setExpanded((e) => !e)}
                 aria-expanded={expanded}
                 data-testid={`collection-more-${c.id}`}
-                sx={{ minHeight: 96, borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-3)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+                sx={{ minHeight: 96, borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-3)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
               >
                 {expanded ? 'Show fewer' : `Show ${more.toLocaleString('en')} more`}
               </ButtonBase>
@@ -505,7 +444,7 @@ function CollectionCard({ c, lib, filter, to }: { c: LibraryCollection; lib: Lib
       component={Link}
       to={to}
       data-testid={`collection-card-${c.id}`}
-      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', p: 1.75, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface-variant)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-90)' }, '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', p: 1.75, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface-variant)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-90)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
     >
       <Typography sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>{name}</Typography>
       <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: 'var(--fg-3)' }}>{[range, countLabel(all, filter)].filter(Boolean).join(' · ')}</Typography>
@@ -536,6 +475,130 @@ function AllSourcesView({ title, lib, hits, filter, setFilter, head, job }: { ti
       {!job && chips}
       {hits.length === 0 ? isFiltered(filter) && !job ? <NoMatches onClear={() => setFilter(NO_FILTER)} /> : <Nothing job={job} /> : <YearList hits={hits} job={job} phone={head.phone} />}
     </>
+  );
+}
+
+/**
+ * What the viewed branch changed among the sources: its new and changed ones
+ * by year, then the ones it deleted, named from where the branch left main,
+ * by their old date, each opening the comparison with main. The filter
+ * refines both (a deleted source judged by its old fields; a filter on files
+ * or needs leaves none of them), and the meta line counts what it leaves.
+ * The chips show whatever the markers preference says: this view is asked for.
+ */
+function ChangedSourcesView({
+  title,
+  lib,
+  scope,
+  hits,
+  changes,
+  loaded,
+  failed,
+  onRetry,
+  place,
+  filter,
+  setFilter,
+  head,
+}: {
+  title: string;
+  lib: Library;
+  scope: LibrarySource[];
+  hits: LibrarySource[];
+  changes: LibraryChanges;
+  loaded: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  place: ChangePlace;
+  filter: SourceFilter;
+  setFilter: (f: SourceFilter) => void;
+  head: Head;
+}) {
+  const { button, chips } = useFilterUi(scope, filter, setFilter, lib);
+  const deleted = useDeletedRecords('source', changes.deleted);
+  const compare = useBranchCompareProps();
+  const [comparing, setComparing] = useState<string | null>(null);
+  const filtered = isFiltered(filter);
+  const goneList = filtered
+    ? deleted.list.filter((c) => deletedMatches(c, { from: filter.from, to: filter.to, people: filter.people, kinds: filter.kinds, unanswerable: filter.files.length > 0 || filter.needs.length > 0 }))
+    : deleted.list;
+  const added = new Set(changes.added);
+  const newShown = hits.filter((s) => added.has(s.id)).length;
+  const shown = filtered ? { added: newShown, modified: hits.length - newShown, deleted: goneList.length } : undefined;
+  const pad = { px: { xs: 0.5, sm: 1 }, pb: head.phone ? 12 : 5 } as const;
+  const gone = changes.deleted.length > 0 && (!filtered || deleted.loading || deleted.error != null || goneList.length > 0) && (
+    <DeletedGroup
+      title={deletedHeading(place)}
+      count={`${libraryCount(filtered ? goneList.length : changes.deleted.length, 'source')} · opens the comparison with main`}
+      lib="source"
+      listed={deleted.list.length}
+      total={changes.deleted.length}
+      loading={deleted.loading}
+      error={deleted.error}
+      onRetry={deleted.retry}
+    >
+      {goneList.map((c) => (
+        <DeletedSourceRow key={c.id} c={c} name={deleted.names[c.id] ?? c.name ?? 'Untitled source'} line={stillOnMain(place)} place={place} phone={head.phone} onOpen={() => setComparing(c.id)} />
+      ))}
+    </DeletedGroup>
+  );
+  let body: ReactNode;
+  if (failed) body = <ChangedFailed text={changedFailed(place)} onRetry={onRetry} />;
+  else if (!loaded) body = <Skeleton variant="rectangular" height={240} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} data-testid="changed-loading" />;
+  else if (changes.total === 0)
+    body = (
+      <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-empty">
+        {changedEmpty(place, 'source')}
+      </Typography>
+    );
+  else if (hits.length > 0) body = <YearList hits={hits} job={null} phone={head.phone} forceMarks after={gone} />;
+  else if (filtered && !gone) body = <NoMatches onClear={() => setFilter(NO_FILTER)} />;
+  else if (gone) body = <Box sx={pad}>{gone}</Box>;
+  else
+    // New or changed sources the library doesn't list yet (it is read again after a change).
+    body = (
+      <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-not-listed">
+        {changedNotListed(changes.added.length + changes.modified.length, 'source')}
+      </Typography>
+    );
+  return (
+    <Box data-testid="changed-view">
+      <TitleBar head={head} title={title} meta={loaded ? changedMeta(changes, 'source', shown) : ' '} filterButton={button} />
+      {chips}
+      {body}
+      {comparing && <CompareDialog id={comparing} {...compare} onClose={() => setComparing(null)} />}
+    </Box>
+  );
+}
+
+/** A source the branch deleted: its old year and title, dimmed, the Deleted chip; opens the comparison. */
+function DeletedSourceRow({ c, name, line, place, phone, onOpen }: { c: EntityChange; name: string; line: string; place: ChangePlace; phone: boolean; onOpen: () => void }) {
+  const year = deletedYear(c);
+  return (
+    <ButtonBase
+      onClick={onOpen}
+      aria-label={`${name}, deleted ${place}. ${line}. Compare with main`}
+      data-testid={`deleted-row-${c.id}`}
+      sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' } }}
+    >
+      <Box component="span" sx={{ flex: '0 0 50px', fontFamily: 'var(--font-mono)', fontSize: 13, lineHeight: 1.7, color: 'var(--fg-3)' }}>
+        {year ?? '–'}
+      </Box>
+      <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+        <Box component="span" sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.45, overflowWrap: 'anywhere', color: 'var(--fg-3)' }}>
+          {name}
+        </Box>
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 14, lineHeight: 1.5, color: 'var(--fg-3)' }}>
+          {phone && <ChangeMark id={c.id} kind="deleted" force inRow testId={`change-mark-line-${c.id}`} />}
+          <Box component="span" sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {line}
+          </Box>
+        </Box>
+      </Box>
+      <Box component="span" sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 24, color: 'var(--fg-3)' }}>
+        {!phone && <ChangeMark id={c.id} kind="deleted" force inRow />}
+        <Icon name="compare_arrows" style={{ fontSize: 18 }} aria-hidden />
+      </Box>
+    </ButtonBase>
   );
 }
 
@@ -768,7 +831,7 @@ function SubStrip({ col, lib, filter, search }: { col: LibraryCollection; lib: L
             component={Link}
             to={search ? `/collections/${c.id}?${search}` : `/collections/${c.id}`}
             aria-current={on ? 'page' : undefined}
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
           >
             {i === 0 ? 'All' : c.title} {n(c.id).toLocaleString('en')}
           </ButtonBase>
@@ -779,7 +842,7 @@ function SubStrip({ col, lib, filter, search }: { col: LibraryCollection; lib: L
 }
 
 /** The sources by year, each a row to open in the reader; the first 200, then more on request. */
-function YearList({ hits, job, phone }: { hits: LibrarySource[]; job: string | null; phone: boolean }) {
+function YearList({ hits, job, phone, forceMarks = false, after }: { hits: LibrarySource[]; job: string | null; phone: boolean; forceMarks?: boolean; after?: ReactNode }) {
   const url = useUrlParams();
   const [limit, setLimit] = useState(STEP);
   const shown = hits.slice(0, limit);
@@ -798,7 +861,7 @@ function YearList({ hits, job, phone }: { hits: LibrarySource[]; job: string | n
             </Typography>
           </Box>
           {g.items.map((s) => (
-            <SourceRow key={s.id} s={s} job={job} onOpen={() => url.set({ read: s.id }, 'push')} />
+            <SourceRow key={s.id} s={s} job={job} phone={phone} forceMark={forceMarks} onOpen={() => url.set({ read: s.id }, 'push')} />
           ))}
         </Box>
       ))}
@@ -812,11 +875,12 @@ function YearList({ hits, job, phone }: { hits: LibrarySource[]; job: string | n
           </Typography>
         </Box>
       )}
+      {after}
     </Box>
   );
 }
 
-function SourceRow({ s, job, onOpen }: { s: LibrarySource; job: string | null; onOpen: () => void }) {
+export function SourceRow({ s, job, phone, onOpen, forceMark = false }: { s: LibrarySource; job: string | null; phone: boolean; onOpen: () => void; forceMark?: boolean }) {
   const who = s.people.filter((p) => p.role !== 'mentioned').map((p) => p.name ?? 'Unknown person');
   const line = s.excerpt ?? (s.scan ? 'No transcript yet' : who.length ? who.join(', ') : kindLabel(s.source_type));
   const todo = NEEDS.text.test(s) && job !== 'text';
@@ -824,7 +888,7 @@ function SourceRow({ s, job, onOpen }: { s: LibrarySource; job: string | null; o
     <ButtonBase
       onClick={onOpen}
       data-testid={`source-row-${s.id}`}
-      sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid var(--ring)', outlineOffset: -2 } }}
+      sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' } }}
     >
       <Box component="span" sx={{ flex: '0 0 50px', fontFamily: 'var(--font-mono)', fontSize: 13, lineHeight: 1.7, color: 'var(--fg-3)' }}>
         {dayLabel(s)}
@@ -833,11 +897,16 @@ function SourceRow({ s, job, onOpen }: { s: LibrarySource; job: string | null; o
         <Box component="span" sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.45, overflowWrap: 'anywhere' }}>
           {s.title ?? 'Untitled source'}
         </Box>
-        <Box component="span" sx={{ fontSize: 14, lineHeight: 1.5, color: s.excerpt ? 'var(--fg-2)' : 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {line}
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 14, lineHeight: 1.5, color: s.excerpt ? 'var(--fg-2)' : 'var(--fg-3)' }}>
+          {/* Phones: the status area's flag is hidden, so the branch marker starts this line. */}
+          {phone && <ChangeMark id={s.id} force={forceMark} inRow testId={`change-mark-line-${s.id}`} />}
+          <Box component="span" sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {line}
+          </Box>
         </Box>
       </Box>
       <Box component="span" sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 24 }}>
+        {!phone && <ChangeMark id={s.id} force={forceMark} inRow />}
         {todo && (
           <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, fontSize: 12, fontWeight: 500, color: 'var(--secondary-60)' }}>
             Needs transcript

@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { IndexDatabase } from '../index-db/database.js';
 import { git } from './exec.js';
 import { catchUpIndex, classifyGitNetworkError, readIndexHead, refreshIndexForPaths, syncWithRemote } from './sync.js';
 import { prepareDataRepo, testRemoteAccess, validateRemoteUrl } from './prepare.js';
+import { makeSyncTemplate, type TemplateHandle, syncFixtureFrom } from './test-repo.js';
 
 /** Story 28.5 — sync with a remote (temp bare repos over plain paths). */
 const ID = { name: 'Server', email: 'server@example.invalid' };
@@ -29,16 +30,18 @@ describe('syncWithRemote', () => {
     await git(repo, [...C, 'commit', '-q', '-m', `note ${title}`]);
   };
 
+  /** Built once per file (remote, server synced once, mac clone); each test works on its own copy. */
+  let template: TemplateHandle | undefined;
+  beforeAll(async () => {
+    template = await makeSyncTemplate(ID);
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
+
   beforeEach(async () => {
-    base = await mkdtemp(path.join(tmpdir(), 'ancestry-sync-'));
-    remote = path.join(base, 'remote.git');
-    server = path.join(base, 'server');
-    mac = path.join(base, 'mac');
-    await git(base, ['init', '-q', '--bare', '-b', 'main', remote]);
-    await prepareDataRepo({ mode: 'empty', dir: server, remoteUrl: remote, identity: ID });
+    ({ base, remote, server, mac } = await syncFixtureFrom(template!.dir));
     index = await IndexDatabase.openInMemory();
-    expect((await syncWithRemote({ dataRepoRoot: server, index, identity: ID })).outcome).toBe('pushed');
-    await git(base, ['clone', '-q', remote, mac]);
   });
   afterEach(async () => {
     index.close();
@@ -114,6 +117,41 @@ describe('syncWithRemote', () => {
     const r = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
     expect(r).toMatchObject({ outcome: 'merged', pushed: true });
     expect(await git(remote, ['log', '--format=%s', 'main'])).toContain('race');
+  });
+
+  it('a commit landing during the push stays local and goes next time (Story 35.4, I-4)', async () => {
+    await commitNote(server, 'PL-01HJHJHJHJHJHJHJHJHJHJHJHJ', 'pushed');
+    const pushedSha = (await git(server, ['rev-parse', 'HEAD'])).trim();
+    // A pre-push hook lands a commit on the server's main while git pushes the sha it resolved before.
+    const marker = path.join(base, 'landed');
+    const hook = path.join(server, '.git', 'hooks', 'pre-push');
+    await writeFile(hook, `#!/bin/sh\nif [ ! -f "${marker}" ]; then\n  touch "${marker}"\n  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_QUARANTINE_PATH\n  cd "${server}" && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m landed-mid-push\nfi\nexit 0\n`, { mode: 0o755 });
+    const first = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
+    expect(first).toMatchObject({ outcome: 'pushed', pushed: true, ahead: 1 });
+    expect((await git(remote, ['rev-parse', 'main'])).trim()).toBe(pushedSha);
+    // What was recorded as pushed is what was pushed, not the commit that landed meanwhile.
+    expect((await git(server, ['rev-parse', 'refs/remotes/origin/main'])).trim()).toBe(pushedSha);
+    const second = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
+    expect(second).toMatchObject({ outcome: 'pushed', pushed: true });
+    expect(await git(remote, ['log', '-1', '--format=%s', 'main'])).toContain('landed-mid-push');
+  });
+
+  it('review 35.4: "ahead" after a push counts against the pushed sha, not a tracking ref that could not be updated', async () => {
+    // No fetch refspec, so git's push leaves the tracking ref alone; a lock taken during the push
+    // then makes the app's own update of it fail.
+    await git(server, ['config', '--unset-all', 'remote.origin.fetch']);
+    await commitNote(server, 'PL-01KKKKKKKKKKKKKKKKKKKKKKKK', 'pushed');
+    const pushedSha = (await git(server, ['rev-parse', 'HEAD'])).trim();
+    const lock = path.join(server, '.git', 'refs', 'remotes', 'origin', 'main.lock');
+    const hook = path.join(server, '.git', 'hooks', 'pre-push');
+    await writeFile(hook, `#!/bin/sh\ntouch "${lock}"\nexit 0\n`, { mode: 0o755 });
+    const r = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
+    expect(r).toMatchObject({ outcome: 'pushed', pushed: true, ahead: 0 });
+    expect((await git(remote, ['rev-parse', 'main'])).trim()).toBe(pushedSha);
+    await rm(lock);
+    await rm(hook);
+    expect(await syncWithRemote({ dataRepoRoot: server, index, identity: ID })).toMatchObject({ outcome: 'up-to-date', ahead: 0, behind: 0 });
+    expect((await git(server, ['rev-parse', 'refs/remotes/origin/main'])).trim()).toBe(pushedSha);
   });
 
   it('a moved entity file keeps its entity (deletes run first, by path)', async () => {

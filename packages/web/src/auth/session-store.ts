@@ -3,7 +3,7 @@ import { fetchSession, type SessionInfo, type SessionUser } from '../api/auth';
 import { setAuthHooks } from '../api/auth-hooks';
 
 /**
- * Story 27.7 — the browser's view of auth mode. Loaded once at start from
+ * The browser's view of auth mode. Loaded once at start from
  * `GET /api/auth/session` (404 → local mode, where nothing about the app
  * changes). The CSRF token lives here, in memory only.
  */
@@ -18,7 +18,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Per-user client state (selections, toasts) registers a reset here, so the
- * next user in the same tab starts clean (review patch 7).
+ * next user in the same tab starts clean.
  */
 const userResets = new Set<() => void>();
 export function onUserReset(fn: () => void): () => void {

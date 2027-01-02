@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { PlaceEditor } from './PlaceEditor';
 
 function renderWith(ui: React.ReactElement) {
@@ -14,7 +14,7 @@ function renderWith(ui: React.ReactElement) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -92,16 +92,20 @@ describe('PlaceEditor (Story 12.5 AC7)', () => {
         { id: 'P-01ABCDEFGHJKMNPQRSTVWXYZAB', displayName: 'Cologne Smith', type: 'person' },
       ]),
     );
-    renderWith(<PlaceEditor place={null} onChange={() => {}} />);
-    const input = screen.getByLabelText(/Place/);
-    fireEvent.change(input, { target: { value: 'Cologne' } });
-    // Wait for the debounced search to fire.
-    await waitFor(
-      () => {
-        expect(fetchSpy).toHaveBeenCalled();
-      },
-      { timeout: 1000 },
-    );
+    // Story 35.15 review — fake timers: the 300 ms debounce is checked at 299 ms (not yet) and 300 ms
+    // (fired), however busy the machine (was: a real-clock wait with a 1 s limit).
+    vi.useFakeTimers();
+    try {
+      renderWith(<PlaceEditor place={null} onChange={() => {}} />);
+      const input = screen.getByLabelText(/Place/);
+      fireEvent.change(input, { target: { value: 'Cologne' } });
+      await act(() => vi.advanceTimersByTimeAsync(299));
+      expect(fetchSpy).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
     const url = fetchSpy.mock.calls[0]?.[0] as string;
     expect(url.startsWith('/api/search?')).toBe(true);
     expect(decodeURIComponent(url)).toContain('text=Cologne');

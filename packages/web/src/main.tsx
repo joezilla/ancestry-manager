@@ -1,15 +1,16 @@
-// Story 12.1 — must be the first import so the Rootline CSS custom
+// Must be the first import so the Otlet CSS custom
 // properties (`--primary-40`, `--font-display`, etc.) are mounted on
 // `:root` before any component constructs a theme or reads `var(--…)`.
-// Resolved through the `@rootline/css` Vite alias to the canonical
+// Resolved through the `@otlet-design/css` Vite alias to the canonical
 // `design/colors_and_type.css` file. Mirror alias in vitest.config.ts.
-import '@rootline/css';
+import '@otlet-design/css';
+// Preferences saved under the old names move to the new ones before anything reads them.
+import './storage-rename';
 // Dark mode: the palette mirrored under html.dark (after the tokens, so it wins).
 import './theme/dark.css';
 
-// Story 14.1 — bootstrap the pdfjs-dist worker before any <PDFViewer> mounts.
-// Side-effect-only import; see features/attachments/pdf-worker.ts.
-import './features/attachments/pdf-worker';
+// The pdfjs-dist worker bootstrap (features/attachments/pdf-worker.ts)
+// is imported by the PDF viewer itself, which loads on demand (LazyPDFViewer).
 
 import { StrictMode, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -17,21 +18,51 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { LiveUpdatesProvider } from './live/LiveUpdatesProvider';
-import { buildRootlineTheme } from './theme/rootlineTheme';
+import { buildOtletTheme } from './theme/otletTheme';
 import { useColorMode, watchSystemColorScheme } from './theme/color-mode';
-import { queryClient } from './api';
-import { installAuthHooks, useSession } from './auth/session-store';
+import { allQueryClients, getQueryClient } from './api/query-client';
+import { installAuthHooks, onUserReset, useSession } from './auth/session-store';
+import { useViewedBranch } from './branch/branch-store';
+import { installWorkspaceDefault } from './branch/workspace-default';
+import { installPreferences } from './preferences/preferences-store';
+import { BranchStatusProvider } from './branch/branch-status';
 
-// Story 27.7 — find out whether the server runs in auth mode (404 → local
+// Find out whether the server runs in auth mode (404 → local
 // mode: nothing changes). Doesn't block the first render.
 installAuthHooks();
+// A user with a workspace views it by default.
+installWorkspaceDefault();
 void useSession.getState().load();
 watchSystemColorScheme();
+// The person's preferences (dark mode, branch markers) from the server, once the session is known.
+installPreferences();
+// A new user starts with empty caches on every branch.
+onUserReset(() => allQueryClients().forEach((c) => c.clear()));
+
+/**
+ * One query cache per viewed branch. Switching branch remounts
+ * the app under that branch's client (the URL keeps the place; cached pages of
+ * a branch seen before come back at once).
+ */
+function BranchScopedApp() {
+  const branch = useViewedBranch();
+  return (
+    <QueryClientProvider key={branch} client={getQueryClient(branch)}>
+      {/* Live updates from the server (MCP / API writes). */}
+      <LiveUpdatesProvider>
+        {/* What the viewed branch added, changed and deleted (the banner count, branch markers). */}
+        <BranchStatusProvider>
+          <App />
+        </BranchStatusProvider>
+      </LiveUpdatesProvider>
+    </QueryClientProvider>
+  );
+}
 
 /** The MUI theme follows the colour mode (light, dark or the system's). */
 function ThemedApp({ children }: { children: React.ReactNode }) {
   const mode = useColorMode((s) => s.mode);
-  const theme = useMemo(() => buildRootlineTheme(mode), [mode]);
+  const theme = useMemo(() => buildOtletTheme(mode), [mode]);
   return <ThemeProvider theme={theme}>{children}</ThemeProvider>;
 }
 
@@ -44,12 +75,7 @@ createRoot(root).render(
   <StrictMode>
     <ThemedApp>
       <CssBaseline />
-      <QueryClientProvider client={queryClient}>
-        {/* Story 21.3 — live updates from the server (MCP / API writes). */}
-        <LiveUpdatesProvider>
-          <App />
-        </LiveUpdatesProvider>
-      </QueryClientProvider>
+      <BranchScopedApp />
     </ThemedApp>
   </StrictMode>,
 );

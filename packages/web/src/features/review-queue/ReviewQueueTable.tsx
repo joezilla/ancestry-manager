@@ -14,17 +14,18 @@ import {
   Typography,
   useMediaQuery,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
-import { EntityLink, IdCopy, operationLabel } from '../../ui';
+import { Link as RouterLink } from '../../ui/Link';
+import { EntityLink, Icon, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteRowDto } from '../../api/entities';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
- * Story 7.3 — review-queue table. Renders one row per staged write with
+ * Review-queue table. Renders one row per staged write with
  * `request_id` (monospace short), operation, target_entity (EntityLink),
  * proposed_by_agent (monospace), proposed_at (tooltip-wrapped relative
- * time), status chip, surety chip (when present), and an "Open →" link
- * to the (Story 7.4) per-row detail page.
+ * time), status chip, surety chip (when present), and an "Open" link
+ * to the per-row detail page.
  */
 
 export interface ReviewQueueTableProps {
@@ -38,19 +39,6 @@ const STATUS_COLOR: Record<StagedWriteRowDto['status'], 'default' | 'primary' | 
   rejected: 'error',
 };
 
-function relativeTime(isoString: string): string {
-  const t = new Date(isoString).getTime();
-  if (Number.isNaN(t)) return isoString;
-  const diffMs = Date.now() - t;
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
-}
 
 export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTableProps) {
   const selectedIds = useReviewQueueSelectionStore((s) => s.selectedIds);
@@ -71,7 +59,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
     }
   }
 
-  // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
+  // Otlet 2.0 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
   // Same value as theme.breakpoints.down('sm'); a plain query so it also works without a ThemeProvider.
   const narrow = useMediaQuery('(max-width: 599.98px)');
   if (narrow) {
@@ -139,7 +127,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       )}
                     </Box>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap', fontSize: 13, color: 'var(--fg-3)' }}>
-                      <span>{relativeTime(row.proposed_at)}</span>
+                      <span>{formatRelativeTimeShort(row.proposed_at)}</span>
                       {row.status !== 'proposed' && <Chip label={row.status} color={STATUS_COLOR[row.status]} size="small" variant="outlined" />}
                       {row.surety && <Chip label={row.surety} size="small" variant="outlined" />}
                     </Box>
@@ -208,7 +196,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       }}
                     />
                   </TableCell>
-                  {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the change in words, its ID behind the tag icon. */}
+                  {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the change in words, its ID behind the tag icon. */}
                   <TableCell>
                     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                       <span title={row.operation}>{operationLabel(row.operation)}</span>
@@ -229,7 +217,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                   </TableCell>
                   <TableCell>
                     {/*
-                      Story 7.3 review patch P8: wrap in `<time>` with an
+                      Wrap in `<time>` with an
                       aria-label of the absolute ISO so screen-reader and
                       keyboard users get the precise timestamp. tabIndex=0
                       makes the span focusable so the MUI Tooltip opens on
@@ -243,7 +231,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                         aria-label={`proposed at ${row.proposed_at}`}
                         sx={{ outline: 'none' }}
                       >
-                        {relativeTime(row.proposed_at)}
+                        {formatRelativeTimeShort(row.proposed_at)}
                       </Box>
                     </Tooltip>
                   </TableCell>
@@ -269,10 +257,11 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       component={RouterLink}
                       to={`/review-queue/${row.request_id}`}
                       underline="hover"
-                      sx={{ fontSize: 13 }}
+                      sx={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
                       aria-label={`open staged write ${row.request_id} for review`}
                     >
-                      Open →
+                      Open
+                      <Icon name="arrow_forward" style={{ fontSize: 16 }} />
                     </MuiLink>
                   </TableCell>
                 </TableRow>

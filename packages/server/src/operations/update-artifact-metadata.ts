@@ -1,6 +1,6 @@
 import { readEntity, type TransactionContext,
   validateDateValue,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -11,23 +11,23 @@ import type {
 import { actingHumanProvenance } from '../auth/acting.js';
 
 /**
- * Story 4.1 — `update_artifact_metadata`.
+ * `update_artifact_metadata`.
  *
- * Twin of `update_source_metadata` (Story 3.4) and `update_place_metadata`
- * (Story 5.1). Whitelist + parseArgs + apply merge through `withTransaction`.
- * Story 3.4 review patches that apply by analogy:
+ * Twin of `update_source_metadata` and `update_place_metadata`.
+ * Whitelist + parseArgs + apply merge through `withTransaction`.
+ * Checks carried over from `update_source_metadata`:
  *   - P3 / P5 / P7: reject empty patches and whitespace-only display_name / description.
  *   - P6: DateValue boundary validation on every entry-level `from` / `to` / `date`.
  *
- * Story 4.2 extends the whitelist with `custody_chain[]` (entries carry a
- * REL-<ULID> id + entry-level provenance). Story 4.3 extends it with
+ * The whitelist also covers `custody_chain[]` (entries carry a
+ * REL-<ULID> id + entry-level provenance), and with
  * `acquisition_records[]` (ACQ-<ULID> id, optional link to a custody-chain
  * entry via `custody_chain_link`). Both use replace-semantics on the array.
  *
  * Out of scope: photo attachments (future polish).
  */
 
-// Story 14.5 review patch — accept BOTH legacy `A-` and migrated `AR-`.
+// Accept BOTH legacy `A-` and migrated `AR-`.
 // Mirrors create-artifact.ts; see that file for the full rationale.
 const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -92,8 +92,8 @@ const EDITABLE_FIELDS = [
   'condition_notes',
   'custody_chain',
   'acquisition_records',
-  // Story 12.7 review patch — link a primary photo to the artifact.
-  // Mirrors Person.portrait_attachment_id (Story 12.4). The value is the
+  // Link a primary photo to the artifact.
+  // Mirrors Person.portrait_attachment_id. The value is the
   // relative basename under `attachments/img/`.
   'attachment_id',
 ] as const;
@@ -132,7 +132,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-// ── DateValue boundary validator (P6 lesson, mirrored from update-place-metadata) ──
+// ── DateValue boundary validator (mirrored from update-place-metadata) ──
 
 function validateProvenance(v: unknown, ctx: string): string | null {
   if (!isPlainObject(v)) return `${ctx} must be a Provenance object`;
@@ -266,7 +266,7 @@ function validateCustodyChainEntry(entry: unknown, idx: number): string | null {
     ) {
       return `custody_chain[${idx}].person_name_freeform must be a non-empty string ≤${FREEFORM_NAME_MAX_LENGTH} chars`;
     }
-    // P7 lesson by analogy — reject whitespace-only freeform names.
+    // Reject whitespace-only freeform names.
     if (entry.person_name_freeform.trim().length === 0) {
       return `custody_chain[${idx}].person_name_freeform must contain non-whitespace characters`;
     }
@@ -501,7 +501,7 @@ function validatePatch(
     out.condition_notes = v;
   }
 
-  // Story 12.7 review patch — `attachment_id` is the relative basename
+  // `attachment_id` is the relative basename
   // under `attachments/img/` (e.g., `01HX2YZ3AB04-photo.jpg`). Reject
   // anything with a slash so callers can't smuggle a path outside the
   // attachments dir. Length cap matches Person.portrait_attachment_id.
@@ -632,7 +632,7 @@ export const updateArtifactMetadataOperation: OperationDefinition<
     if (typeof v.artifact_id !== 'string' || !ARTIFACT_ID_PATTERN.test(v.artifact_id)) {
       return validationProblem(
         requestId,
-        'update_artifact_metadata: artifact_id must be an Artifact ID (A-<ULID>)',
+        'update_artifact_metadata: artifact_id must be an Artifact ID (AR-<ULID>, or the older A-<ULID>)',
       );
     }
     const patch = validatePatch(v.frontmatter, requestId);

@@ -1,6 +1,6 @@
 {
-  "name": "@ancestry-manager/scripts",
-  "version": "2.1.0",
+  "name": "@otlet/scripts",
+  "version": "3.0.0",
   "private": true,
   "description": "v0.1 acceptance-gate CLI tooling: Path A roundtrip, Path B verifier, acceptance-gate orchestrator (Story 1.10). Perf load test (Story 25.1). Full export and import (Story 26.8).",
   "license": "Apache-2.0",
@@ -21,6 +21,7 @@
     "migrate:blobs": "tsx migrate/blobs.ts",
     "migrate:verify-rewrite": "tsx migrate/verify-rewrite.ts",
     "index:rebuild": "tsx index/rebuild.ts",
+    "artifacts:prefix-check": "tsx artifacts/prefix-check.ts",
     "blobs:smoke": "tsx blobs/smoke.ts",
     "blobs:audit": "tsx blobs/audit.ts",
     "blobs:gc": "tsx blobs/gc.ts",
@@ -32,7 +33,7 @@
     "auth:revoke-token": "tsx auth/revoke-token.ts"
   },
   "dependencies": {
-    "@ancestry-manager/core": "workspace:*",
+    "@otlet/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "tsx": "^4.23.16"
   }

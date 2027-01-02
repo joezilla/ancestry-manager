@@ -117,6 +117,48 @@ describe('useListKeyboard', () => {
     document.body.removeChild(input);
   });
 
+  it('review 29.7: a radio or checkbox takes letters through, keeps space for itself', () => {
+    const onSelect = vi.fn();
+    const onApprove = vi.fn();
+    const onToggleExpand = vi.fn();
+    renderHook(() => useListKeyboard({ items: [1, 2, 3], selectedIndex: 0, onSelect, onApprove, onToggleExpand }));
+    for (const type of ['radio', 'checkbox']) {
+      const input = document.createElement('input');
+      input.type = type;
+      document.body.appendChild(input);
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      document.body.removeChild(input);
+    }
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onApprove).toHaveBeenCalledTimes(2);
+    expect(onToggleExpand).not.toHaveBeenCalled();
+  });
+
+  it('review 29.7: inert inside a menu or popover; inside a dialog only when asked', () => {
+    const onSelect = vi.fn();
+    const { rerender } = renderHook(({ inDialogs }) => useListKeyboard({ items: [1, 2, 3], selectedIndex: 0, onSelect, ignoreInDialogs: inDialogs }), { initialProps: { inDialogs: false } });
+    const menu = document.createElement('ul');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('li');
+    menu.appendChild(item);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const button = document.createElement('button');
+    dialog.appendChild(button);
+    document.body.append(menu, dialog);
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    expect(onSelect).not.toHaveBeenCalled();
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    rerender({ inDialogs: true });
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    menu.remove();
+    dialog.remove();
+  });
+
   it('is inert when target is a <textarea>', () => {
     const onSelect = vi.fn();
     renderHook(() => useListKeyboard({ items: [1, 2, 3], selectedIndex: 0, onSelect }));

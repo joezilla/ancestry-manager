@@ -532,7 +532,7 @@ So that the foundation for plain-text durability is in place.
 **When** I complete this work
 **Then** `core/ids/` exports `newPersonId()`, `newSourceId()`, etc., each generating a type-prefixed ULID (e.g., `P-01HX5K3J9P0E2VKQ8M2NWNZA0X`)
 **And** `core/canonical-store/` exposes `readEntity(id)` and `writeEntity(type, id, frontmatter, body)` that round-trip markdown + YAML frontmatter via `gray-matter`
-**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions
+**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions *(2027-01-01: `gitRevert` never got a production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`; a revert by hand (`git revert` in the data repo) has none of these checks: stop the server first (the index catches up from `index-head` at the next start) and don't revert a commit from before the reshard)*
 **And** integration tests use real ephemeral git repos in tmpdirs, asserting commits are atomic
 **And** branded TypeScript types (`PersonId`, `SourceId`, etc.) prevent passing one ID type where another is expected at compile time
 
@@ -2330,7 +2330,7 @@ As the owner, I want entity folders split into 32 even buckets, so that the repo
   - Every reader and writer uses them: `withTransaction`, `rebuildIndex`, staging, migrations, quality, export/import, and 26.8's `countAtRev`.
   - **The counting rule stays identical to `listEntityFiles`.**
 - Reads find files in both layouts (flat and bucketed) until the reshard; writes are bucketed after it.
-- `gitRevert` of a commit from before the reshard that touches flat entity paths is refused with a clear message.
+- `gitRevert` of a commit from before the reshard that touches flat entity paths is refused with a clear message. *(Built; `gitRevert` was removed in Story 35.11 as unused.)*
 - The SPEC.md layout section is updated.
 - No data moves in this story; the move is 26.7 stage C.
 
@@ -2364,6 +2364,13 @@ As the owner, I want `staging/` to hold only open proposals, so that it stays sm
 - The index keeps decided rows; a full rebuild recovers them from git history.
 - **Test:** delete the index, rebuild, and get identical staged-writes rows (open and decided).
 - Rebuild time on the real archive is measured. If it exceeds the PRD's index-rebuild budget, stop and take ADR-P2's fallback (per-batch archive files) to the owner.
+
+### Story 26.10: Data-repo history rewrite (split from 26.7 T11, 2026-12-31)
+Rewrite the data repo's history without the binaries into a new GitHub repo, following
+`docs/operating/migration-26-7.md` (spec §9): a `--with-blobs` export first, `git filter-repo` on a fresh
+mirror, `migrate:verify-rewrite` (all checks), then push to a new repo, and only then switch every clone:
+the Mac checkout, the Unraid box's `/data`, and the remote for GitHub sync (32.8). The old repo stays
+untouched as the fallback. Expected: `.git` about 2.8 GB → about 50 MB. A session with the owner at the keyboard.
 
 ## Epic 27: Identity & Access (v1.5 phase B; 27.6 and 27.8 in phase C)
 
@@ -2544,8 +2551,73 @@ As the owner, I want every passing change published as an image that Unraid can 
 - Docs: `ci-cd.md` (pipeline, tags, red builds); `unraid.md` (template install, update badge, `:dev` builds, rollback to a `sha-` tag); ADR-P5 and the deployment spec amended.
 - Acceptance with the owner: install from the template, a merged change shows as *update ready* on Unraid and updates without data loss, a rollback to a `sha-` tag.
 
-- **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.
+- **Epic 29: Git Snapshots, Branches & Merge** — see the full section below (ADR-P6, Story 29.1).
 - **Epic 30: Remote access and cloud hosting** *(deferred; SCP 2026-12-25)* — reach the server from outside the home: remote access (Tailscale Serve, or a reverse proxy with TLS and `ANCESTRY_TRUST_PROXY`/`ANCESTRY_PUBLIC_ORIGIN`), optional cloud hosting (the 2026-12-22 Vercel/Hetzner/Fly/Railway comparison, with the 120 s rewrite limit and egress-IP findings of 2026-12-25), NFR31 monthly cost check, nightly export to a second provider. Share links (27.5, 27.6) and MCP OAuth (27.8) follow it. *(GHCR image builds moved to Story 28.8 on 2026-12-28.)*
+
+## Epic 29: Git Snapshots, Branches & Merge (v1.5 phases C–D)
+
+Snapshots of the research, branches that open beside main (for an agent's import, a hypothesis, a family member's workspace), a per-entity diff, and a merge into main that records each entity's decision and reasoning, reviewed in the same queue as proposals. Contract: ADR-P6 in `architecture.md` and `docs/design/git-refs-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P6 is Accepted (Story 29.1). **Order:** 29.1 → 29.4 → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 → 29.8 → 29.9 (the branch model comes first, because snapshots and diffs read through it). *Changed from SCP 2026-12-22 by ADR-P6:* main stays the checkout and other branches open as worktrees; the 31.2 switcher is rebuilt on that model and works in server mode; staging stays main's inbox while a branch is reviewed as a whole; discarded and merged tips are tags; branches and snapshots are pushed; a merge is one single-parent commit on main. Overlaps Story 10.4 (merging two entities): both use §9.4's graph validation and the decision lines.
+
+### Story 29.1: Git refs ADR and routing rule
+ADR-P6, `docs/design/git-refs-spec.md`, this section, FR77–FR79 and NFR28's reading in the PRD, the UX and operating-doc notes. Owner decisions recorded in the ADR. Story file: `implementation-artifacts/29-1-git-refs-adr-and-routing-rule.md`.
+
+### Story 29.4: Branch model — worktrees, branch context, the switcher rebuilt (spec §3, §5, §12)
+As the owner, I want to open any branch beside main, so that people and agents can work on different branches at the same time, on the Mac and on the server.
+- Core: `openBranchContext` (worktree under `stateDir/worktrees/<key>`, index seeded from main's and caught up), the pool (8 open, 30 min idle, LRU, never closes a dirty worktree, an open batch or a merge), lock per worktree root.
+- Server: `resolveBranchContext` from `X-Rootline-Branch` / the MCP `branch` argument (default main); every route and tool uses the context; errors `branch_not_found`, `invalid_branch`, `branch_pool_full`, `read_only_ref`.
+- Start-up: HEAD off main → main if clean, else refuse; `refs/discarded/*` → `refs/tags/discarded/*`.
+- Live events carry `branch`; the web keys queries by branch; `branch` URL state through `useUrlState`, carried by internal links.
+- The 31.2 switcher sets the viewed branch (no HEAD move), in server mode too within permissions; `switch` route removed; `reset` becomes `discard` (tag the tip, delete the branch). `running-natively.md` "Working on a branch" rewritten; `docs/ui/ui-rules.md` §1.6 (switcher "local mode only") updated.
+
+### Story 29.3: Diff per entity (spec §8)
+As a reviewer, I want to see what changed in each person, source or record between any two points, so that I can judge a branch or a snapshot field by field.
+- Core `diffRefs` (summary from one `git diff --name-status`, pages parsed on demand; both layouts by id; arrays by id or as sets; body hunks; attachments by sha256; names).
+- `GET /api/diff`, `diff_entity`; `get_branch_changes` summary and pages.
+- Web `EntityDiff`, generalised from `ProposedDiff` and used by the staged-write detail too.
+
+### Story 29.2: Snapshots (spec §7)
+As the owner, I want to name the state of my research ("before the DNA results") and look at the tree as it was then, so that I can always see what I knew and when.
+- `create_snapshot`, `list_snapshots` (annotated `snap/` tags with reasoning and provenance; never moved; deleted by the owner only, web only).
+- Viewing a snapshot opens a read-only context; every write answers `read_only_ref`.
+- Compare an entity with a snapshot (29.3). A snapshots list screen (mockup first).
+
+### Story 29.5: AI works on a branch (spec §4, §6)
+As an agent working with the owner, I want to do a bulk import on my own branch and ask for review when done, so that the owner reviews one coherent piece of work instead of hundreds of proposals.
+- `open_branch` (agents only under `ai/<principal>/…`; the open commit with title and purpose), `request_branch_review`, `discard_branch`, `list_branches`.
+- Writes on a branch apply at once with full provenance; staging stays on main; existing branch proposals stay decidable and block a merge until decided.
+- `start_batch { branch }`; `processed_requests` gains `branch` (a reuse across branches is refused).
+- MCP instructions: when to open a branch.
+- *Built 2027-01-01 (review):* as-built notes in spec §4 "As built (29.5)". Batched writes on a branch commit per write (not on flush); review and discard routes take the name in the body; discard needs `write` on your own branch or `approve`; History shows title, purpose, whose branch, review request and waiting proposals.
+
+### Story 29.6: Merge per entity with recorded reasoning (spec §9)
+As the owner, I want to merge a branch into main entity by entity, with conflicts shown per field and my reasoning kept, so that nothing reaches main unreviewed and every decision stays in the history.
+- Three-way field merge (base, main, branch); conflicts need a resolution; approve or reject per entity or all.
+- Graph validation before the commit (ids exist, symmetric relations, at most two parents, no cycles, schema).
+- One single-parent commit on main with `merged_from`, `merge_base`, `merge_decisions_json`, `decided_by`; the tip kept as `merged/…`; the branch deleted unless kept.
+- Revert of the merge commit; "Undo this entity's merge"; `update_branch_from_main` (a two-parent commit on the branch only).
+- *Built 2027-01-01 (review):* as-built notes in spec §9 "As built (29.6)". Routes take the name in the body (`POST /api/branches/merge|update|undo-merge`, `GET /api/branches/merges`); MCP `merge_branch`, `update_branch_from_main`, `undo_merge`, `list_merges` (71 tools); a dry run answers the plan and `tip` refuses a moved branch; translation files travel with their attachment; an all-rejected merge still commits its decisions; the web merges only branches without conflicts (per-field decisions come with 29.7) and lists merges on main's page with undo and revert.
+
+### Story 29.7: One review surface (spec §11)
+As a reviewer, I want branches waiting for review in the same queue as proposals, so that I review everything in one place with the same keys and reasoning dialog.
+- Branch items after `request_branch_review`; summary by type; per-entity approve or reject with conflicts inline; approve-all with reasoning; j/k, a/r; agents may merge (`approve`).
+- *Built 2027-01-01 (review):* as-built notes in spec §11 "As built (29.7)". A *Branches waiting for review* section on `/review-queue` and a review item at `/review-queue/branch?name=` (summary by type, records with their diff, `MergeConflictField` main / branch / edit for text, a/r with the queue's reasoning dialog, `Shift+A` approve all, the merge through `merge_branch` with `decisions`, `all`, `tip`, `main`); the bell counts waiting branches; `list_branches { review_requested }` for agents; History's merge dialog links conflicts to the queue.
+
+### Story 29.10: Push branches and snapshots; GC keeps their blobs (spec §10)
+As the owner, I want every branch and snapshot backed up to GitHub and their files kept in the blob store, so that losing a disk never loses an agent's work or a snapshot.
+- `syncWithRemote` pushes non-main branches with a lease, the `snap/`, `discarded/` and `merged/` tags, and deletes remote branches deleted here; a non-main failure never blocks main; server scheduler unchanged otherwise.
+- Blob GC keeps blobs referenced at the tip of any persistent ref.
+- Backup guide corrected (refs in an export).
+- *Built 2027-01-01 (review):* as-built notes in spec §10 "As built (29.10)". `core/src/git/sync-refs.ts` after main's successful sync; what this copy pushed is kept in `<state>/pushed-refs.json` (the lease and the only refs it ever forces or deletes); a branch it never pushed goes without force; a remote branch is deleted only when its tip is kept there by a pushed `discarded/`/`merged/` tag or main; snapshots fetched from the remote unless deleted here; tags never deleted remotely; `refs_failed` with its own back-off; blob GC reads every branch and kept tip plus open worktrees, and branches no longer block a delete.
+
+### Story 29.8: Hypothesis trees (spec §11)
+As a researcher, I want to try a hypothesis ("Johann's father is the Bremen Johann") on its own branch, compare a person side by side and then promote or abandon it with my reasoning, so that alternatives never pollute main.
+- `hypo/` branches; side-by-side compare of a person (29.3); promote = merge, abandon = discard with reasoning in the tag.
+- *Built 2027-01-01 (review):* as-built notes in spec §11 "As built (29.8)". People open `kind: hypo` (`hypo/<slug>`; `hypo/` names are for hypotheses; agents still open only `ai/`); History has a *Hypotheses* group (open and abandoned), *New hypothesis*, a hypothesis page with *Compare a person* (main beside the hypothesis), *Promote into main…* (the 29.6 merge, branch closed) and *Abandon hypothesis…* (discard with the reason; the tag also records title and kind); `GET /api/branches/discarded` lists discarded tips with their reasoning (HTTP only, `read`); the banner names a branch by title and offers *Compare with main* on every branch's record pages; 29.10 pushes and GC cover `hypo/` (tests).
+
+### Story 29.9: Per-person workspaces (spec §11)
+As the owner, I want a family member's edits to go to their own branch by default, so that I review their work before it reaches main.
+- Per-user `default_branch` (off by default, owner-managed); `work/<user>/…` writable by that user and the owner only (`not_your_branch`); reviewed like any branch.
+- *Built 2027-01-01 (review, unattended):* as-built notes in spec §11 "As built (29.9)". `users.default_branch` (auth.db migration 3; editors only; a *Workspace* switch on Users and activity, audited); the web opens `work/<username>/main` after sign-in (`POST /api/branches/workspace`) and views it by default (main is `?branch=main`); main is closed to a workspace user's direct changes (`403 workspace_only`: writes, approvals, to-dos, merges, undos; MCP writes on main still stage); `work/<user>/…` belongs to that user and the owner (`not_your_branch`), merged by the owner (never by its own user); `kind: work` for people in server mode; History has a *Workspaces* group; 71 MCP tools (instructions updated); 29.10 push and GC cover `work/` (tests).
 
 ## Epic 31: Collections & People on Documents (owner request 2026-12-29)
 
@@ -2641,3 +2713,550 @@ year, range taken from the title; five and "Show N more" past six, three on phon
 descriptions with short names (`ui/short-name.ts`); a collection lists its sources (and those inside
 it) by year; reader in place with Earlier / Later; filter (period, people, kind, files, needs work).
 The old role filter and "include sub-collections" switch are gone (sub-collections always count).
+
+### Story 32.11: Source page editing (gap found 2026-12-31)
+Stories 3.3 and 3.4 built `SourceMetadataEditor`, `AttachmentEditor`, `RegionList`, `use-create-evidence`
+and the `update_source_metadata` operation (4fba9f6), all tested, but the source page never renders
+them: in the web app a source's title, author, repository, tags, surety and "retained without
+transcription" can't be edited (only document date and people, in the People and collections panel),
+and a drawn region can't get a transcription, claim or note. Put an edit control on the source page's
+metadata card that opens the editor (inline on wide screens, full-screen on phones; direct writes), a
+region list beside the scan whose rows open the attachment editor, and attachment-kind indicators on
+the region overlays (Material Symbols, not emoji). Retire the "Retained" filter chip from 3.4 AC9 if
+the All Sources filter covers it. Follows docs/ui/ui-rules.md.
+
+## Epic 33: Otlet Claude plugin: MCP wiring and research skills (owner request 2026-12-31)
+
+One install gives Claude a connection to the user's Otlet server and the know-how to research in it
+correctly. That know-how is currently spread across the MCP server's instructions
+(`packages/server/src/mcp-text-format.ts`), `docs/operating/mcp-over-http.md`, the Path B prompts and a
+personal person-review skill. The plugin lives in this repo (`plugins/otlet/`, with a marketplace file at
+`.claude-plugin/marketplace.json`) and is versioned with the app. It targets any Otlet user, through Claude
+Code first and then Claude Desktop and claude.ai.
+
+Decisions (owner, 2026-12-31): MCP over HTTP with a URL and bearer token the user supplies at install (the
+token stored as sensitive). Writes stay staged, and the agent approves or rejects only when the user asks it to
+in the session. A CI test keeps the skills in step with the server's tool list.
+
+Cross-cutting ACs, every story:
+- The root `README.md` section "Agentic research with Claude" stays current.
+- No real family data in skills, examples or fixtures (invented names only), and no personal paths or ids.
+- Skills treat the AI as a research peer (project-context). Each SKILL.md stays short, with details in
+  `references/`.
+- Every tool a skill names exists on the server (drift-guard test, 33.1).
+
+### Story 33.0: Rename the app to Otlet: surface, repo and tools (before 33.1; owner 2026-12-31)
+The product is called **Otlet** (owner, 2026-12-31; replaces the earlier plan to rename to Rootline, see
+`research/reports/Product name options round 2.md`). Rename everything a user, operator or agent sees, before the
+plugin (33) and the docs site (34) build the name into install commands and links:
+- **App:** brand in the header, drawer, tree, About and upload dialog; browser tab title; logo wordmark; README, banner and screenshots.
+- **Repo and image:** GitHub repo `ancestry-manager` to `otlet`. GitHub redirects git and web URLs; **GHCR does not**, so CI
+  publishes `ghcr.io/joezilla/otlet` and the old image name for at least two releases. Unraid template becomes
+  `docker/unraid/otlet.xml`; the old XML stays as a pointer.
+- **Tools:** MCP server name and instructions, the client snippets in Settings, GEDCOM source name, export file names, CLI and log messages.
+- **Design system and docs:** theme, shell and CSS alias names, `docs/operating/*`, `docs/ui/*`, CLAUDE.md, BMAD overrides.
+Kept on purpose: `ANCESTRY_*` env vars, `.ancestry-manager-state/`, `.ancestry-manager.toml`, the backup format id, `amt_`
+tokens and cookie, the `@ancestry-manager/*` package scope, the `https://ancestry-manager.dev/` schema and error ids, the
+`-archive` repo, the data repos. Never create a new repo under the old name (that breaks the redirect).
+Domain: getotlet.com (owner registers it at Namecheap; used by 34.1). Full inventory and tasks:
+`implementation-artifacts/33-0-rename-to-otlet.md`.
+
+### Story 33.1: Plugin skeleton, MCP wiring, core research skill
+`plugins/otlet/.claude-plugin/plugin.json`, a root `.claude-plugin/marketplace.json`, and
+`plugins/otlet/.mcp.json` for HTTP `${url}/mcp` with `Authorization: Bearer ${token}` from plugin user
+config (check the userConfig syntax against the current Claude Code plugin docs). Skill
+`otlet-research` covers the method: evidence vs conclusion, conservative surety, no silent
+autocorrect, provenance, `_request_id` per logical write, batches, people approved before their
+relations, the idempotent answers `unchanged`/`exists`/`already_proposed`, a to-do instead of a guess,
+and approving only when asked. A drift-guard vitest pulls the tool names out of every skill and checks them
+against the server's tool list (the one `server.integration.test.ts` pins), and runs in CI. The plugin
+README covers install (`/plugin marketplace add joezilla/otlet`) and token setup (Settings → MCP over
+HTTP). The **root README** gets a setup item, "Agentic research with Claude": turn on MCP and generate a
+token, add the marketplace, install the plugin, enter the URL and token, try a first prompt ("what should
+I fix first?"). It links to `docs/operating/claude-plugin.md`.
+
+### Story 33.2: Records skills: documents, photos, collections
+`document-to-evidence`: upload → attachment → transcription and translation on the attachment → source →
+evidence → citation on the fact. `photos-and-collections`: photo backs (back_untranscribed, back_text,
+people_add, events), albums, collections, document_date, and the writer/recipient/mentioned roles. Draws on the Path B
+prompts and the server instructions.
+
+### Story 33.3: Tree-health skills: person review, maintenance, branches and review
+`person-review`, generalized from the owner's personal skill: no direct data-repo reads and no audit
+script; it uses `get_tree_quality` (person_id), `get_entity` and `list_todos`, with the same audit codes and
+core-record to-dos. `tree-maintenance` covers the quality worklist, duplicates and placeholders, delete
+only with the user's OK, and the route to a clean tree. `branches-and-review` covers knowing the branch
+(health), staged writes, batches and the review queue, approving or rejecting only on request, and keeping
+experiments on a branch.
+
+### Story 33.4: Claude Desktop and claude.ai packaging
+A script under `scripts/` zips each skill for upload. A new doc, `docs/operating/claude-plugin.md`, covers
+Claude Code install, the Claude Desktop config (local) and the claude.ai custom connector. The connector needs a
+reachable HTTPS URL, so it depends on Epic 30 remote access or a tunnel the user runs; the doc says so. The
+root README section gains the Desktop and claude.ai steps.
+
+## Epic 34: Documentation website (planned 2026-12-31; 34.1–34.4 now, 34.5–34.6 after Epic 33)
+
+A public docs site on its own domain (getotlet.com) is the main home for Otlet's documentation, for search,
+credibility and a stable place for the app, the plugin (Epic 33) and agents to link to. The source is Markdown in
+this repo, built as a static site and deployed by CI. The app doesn't hold a copy; it links into the site by
+context. There are four entry points: **Use** (family historians), **Self-host** (operators), **AI & MCP**
+(integrators) and **Contribute**.
+
+Cross-cutting ACs, every story:
+- No real family data anywhere. Screenshots and examples come only from the demo archive (34.2).
+- Docs voice follows `docs/ui/voice-and-iconography.md`.
+- From 34.1 on, every epic's stories add or update their docs pages (add this rule to `_bmad-output/project-context.md`).
+
+### Story 34.1: Site skeleton and deploy
+Astro Starlight (static, built-in search, good for SEO) in its own package. Information architecture with the
+four sections, a landing page, a CI build on every PR and a deploy on release tags (GitHub Pages or Vercel),
+the custom domain getotlet.com (owner, 2026-12-31; registered at Namecheap), sitemap, OpenGraph,
+`llms.txt`, and the raw Markdown served so agents can read it. Move `docs/operating/*` and
+`docs/how-it-works.md` in, leaving redirect stubs. Internal specs and ADRs stay out, or go under Contribute.
+
+### Story 34.2: Demo archive
+A public demo data repo (or a fixture folder in this repo) with invented families covering every record
+type, photos and backs, collections, a branch and staged writes. A script seeds a local instance with it,
+and Playwright captures docs screenshots from it at desktop and phone widths. It also serves the e2e tests and
+a later hosted demo (Epic 30).
+
+### Story 34.3: Generated reference
+Scripts build the MCP tool pages from the operations registry (`packages/server/src/operations/`), the record-type
+pages from `packages/schema/spec/json-schema` and `SPEC.md`, and the HTTP API reference from an OpenAPI
+document (add `@fastify/swagger` and fill in the missing route schemas). CI fails when the generated pages are stale.
+
+### Story 34.4: In-app help links
+A map from route to docs URL, a "?" icon button in each page header (Material Symbols, `docs/ui/ui-rules.md`),
+Help in the user menu, and a docs base URL that can be configured.
+
+### Story 34.5: Write the guides (after Epic 33)
+Use: first steps, people, sources and evidence, photos, collections, tree, review queue, branches and merge
+(Epic 29). Self-host: Docker, Unraid, blob store/R2, backup and restore, auth and tokens, upgrades. AI &
+MCP: the Claude plugin (Epic 33), tokens, the research method. Contribute: architecture, how changes are
+made. Screenshots from 34.2 only.
+Epic 29 must-cover list (owner, 2027-01-01): the kinds of branch and how they differ — plain branch,
+AI branch (`ai/…`), hypothesis (`hypo/…`: promote vs merge, abandon with a required reason, the abandoned
+page and why ruled-out lines stay visible, compare a person), workspace (`work/<user>/main`: owner-only
+merge, main read-only for its user), snapshot (`snap/…`, read-only); Update from main (and how to settle
+conflicts); merge per record and undo; the review queue for branches; what sync pushes to GitHub
+(branches and tags, when, conflicts) and the sync schedule (server vs local mode); storage clean-up and
+branches.
+
+### Story 34.6: Launch
+Domain live, README trimmed to a pitch plus links, repo homepage and topics on GitHub, sitemap submitted
+to search consoles, CHANGELOG linked, announcement post.
+
+## Epic 35: Harden and simplify (planned 2027-01-01, from the architecture review)
+
+Source: `_bmad-output/implementation-artifacts/architecture-review-2027-01-01.md` (Winston, dev @ c9c3327).
+The foundations stay; this epic closes the security and race findings, removes drift between copies of the
+same rule, and pays down the complexity Epic 29 added. Each story cites the review's finding ids (I-n, C-n,
+Top 10 #n); the review's evidence and file:line references are the starting point. Stories 35.1–35.7 are the
+must set. No new features; behaviour changes only where a finding says the current behaviour is wrong.
+
+### Story 35.1: Local-mode Host/Origin guard
+One global check in local mode refuses requests whose Host or Origin is not the app's own (DNS rebinding,
+cross-site multipart uploads), with tests for both attacks and for the normal browser and MCP clients.
+(Top 10 #1, I-1)
+
+### Story 35.2: Token direct-write policy
+Owner decision (2027-01-01): no new setting. A token's existing `approve` capability is the switch: a token
+with `write` + `approve` may write straight to main (`direct_execute`), as today; a token with `write` but no
+`approve` has its direct writes staged for review, exactly like its MCP writes. One rule for HTTP and MCP.
+Every token write is attributed to the token, never recorded as a person. The token screen says "Tokens that
+can approve may also change main directly"; tokens affected by the change (write without approve) are marked
+once in the tokens list. Document in ADR-P4, IA §6 and CLAUDE.md. (#2, I-2)
+
+### Story 35.3: One branch-write policy
+A single policy function (ai/ ownership by `opened_by_id`, workspace users, read-only refs) used by the HTTP
+write wrapper, the direct routes and the MCP dispatcher; `mcpToolGate` deny-by-default. (#3, I-3, I-17, C-1)
+
+### Story 35.4: Git ref and ledger races
+Sync records the pushed sha, `update_branch_from_main` records its ledger row after the commit, discard blocks
+writes before reading the tip; each with a regression test. (#4, I-4, I-5, I-6)
+
+### Story 35.5: Artifact `AR-` prefix
+New artifacts get `AR-` ids; a check finds and reports (or migrates) `A-` files created since 13.2. (#5, I-10)
+
+### Story 35.6: Log and error redaction
+No query strings in request logs, generic 500 bodies, a git error redactor, validated branch names in bodies.
+(#6, I-7, I-16)
+
+### Story 35.7: `update_staged_payload` through `withTransaction`
+The staging file edit is committed like every other write, so main is never left dirty. (#7, I-8)
+
+### Story 35.8: PDF text index rebuild
+`attachment_text` is rebuilt and backfilled from attachments by the index rebuild. (I-9)
+
+### Story 35.9: Web fixes on the Epic 29 screens
+History cache drop after Update from main, review-queue shortcuts while a dialog is open, focus ring token,
+`apiGetText` auth handling. (#8, I-19, I-20)
+
+### Story 35.10: One direct-write path, dead code out
+create-person and attach-portrait move onto `registerWriteRoute({ allowDirect })`; dead code in core, server and
+web is deleted. (#10)
+
+### Story 35.11: Core git utilities
+One module for the git helpers repeated across `packages/core/src/git/`; `merge.ts` split; "Review 29.x" comment
+archaeology removed repo-wide. (C-3, C-4)
+
+### Story 35.12: MCP tool table
+`mcp-tools/register.ts` becomes a tool table plus a shared problem mapper. (C-2)
+
+### Story 35.13: Shared web building blocks
+Shared reason/confirm/merge dialogs, `relativeTime`, panel toggle; cross-feature components move to `ui/`;
+review-queue URL state through `useUrlState`. (C-5)
+
+### Story 35.14: Smaller web bundle
+Code-split routes, lazy PDF viewer, no source maps in the production image. (C-6)
+
+### Story 35.15: Test reliability
+`vi.waitFor` for the blob-maintenance flake and similar races, fake timers for debounces, unique e2e names per
+retry, an isolated `serve.mjs` environment, a 360 px Playwright project, the unvisited routes, no fixed waits.
+(#9, Tests 1 and 5)
+
+### Story 35.16: Test speed and shape
+Template-repo fixtures, plumbing commits, injectable bulk chunk size; a shared web render helper, typed fetch
+handlers and a few client/server contract tests; tests for `upstream.ts`, `remote-tips.ts`, `gitEnv`.
+(Tests 2–4)
+
+### Story 35.17: Sync and index performance
+`index-head` advances on the app's own commits; branch-list git calls are batched; the blob audit is bounded.
+(I-13, I-14)
+
+### Story 35.18: Documentation refresh
+CLAUDE.md MCP staging wording, the branch-context "as built", architecture.md source tree + write pipeline +
+ADR-P3, project-context stack and paths, spec path fixes, PLAN.md marked historical. (Architecture drift)
+
+### Story 35.19: Dependency hygiene
+Drop `fluent-ffmpeg`, glob/minimatch overrides, Dependabot (npm, Docker, Actions), SHA-pinned third-party actions,
+optional base-image digest pin. (CVEs and dependencies)
+
+### Story 35.20: Fixture surname (owner) — closed 2027-01-01
+The fixture surname "Reppot" is an invented stand-in the owner approved for fixtures; not a real family name.
+Nothing to change. (I-21)
+
+## Epic 36: Branch change markers (planned 2027-01-01, owner request; build after Epic 35)
+
+While you view a branch, a hypothesis or a workspace, every screen shows what that branch did: which records are
+new, which it changed and which it deleted, in place and in one "Changed on this branch" view per library. One status
+map per branch drives all of it. Source: Sally's proposal `_bmad-output/planning-artifacts/ux-branch-record-markers.md`
+(recommendation, `ChangeMark`, per-surface table, words, data, branch kinds) with its "Owner decisions (2027-01-01)";
+mockups: the "Branch change markers" canvas. Extends FR78 (work on a branch) and FR79 (review before merge): the
+reviewer sees a branch's work where they are looking, not only in History.
+
+**Dependencies:** Epic 29 built (branches, `diffBranch` / `diffDiscarded`, `GET /api/branches/changes`, CompareDialog,
+BranchBanner, hypotheses, workspaces). **Build after Epic 35**, and reuse Story 35.13's shared web building blocks
+where they apply (shared confirm dialog, side-panel toggle, cross-feature components moved to `ui/`, including the
+Main / Branch compare dialog, and URL state only through `useUrlState`).
+
+**Owner decisions (2027-01-01):** no markers on snapshots in v1; no chip on tree person cards, the tree shows
+outlines only (dashed for new, solid accent for changed); a "Show branch markers" preference, on by default, that
+hides chips, outlines and badges but keeps the banner count line and the Changed views; build after Epic 35.
+
+Cross-cutting ACs, every story:
+- `docs/ui/ui-rules.md`: works from 360 px; URL state only through `useUrlState` (push when moving to a different
+  thing, replace for refinements), with Back cases tested; tokens and Material Symbols only; names first, IDs behind
+  `IdCopy`. Lint clean.
+- Sally's sizes stand: the chip is 20 px tall, fully rounded, 11 px / 600 text, a 14 px filled icon, 4 / 7 px padding;
+  links and touch targets at least 40 px; the photo-wall badge keeps the existing 24 px `Badge`.
+- Colour is never alone: icon shape (`add_circle`, `edit`, `remove_circle`) plus the word, or the word in
+  `aria-label` and tooltip where space is short. Amber stays reserved for "off main".
+- Words follow the branch kind: "on this branch" (`ai/…` and plain), "on this hypothesis" (`hypo/…`), "in your
+  workspace" / "in this workspace" (`work/<user>/main`). "Moved" is never shown.
+- On main and on a snapshot nothing changes and no status request is made.
+- Playwright at 390, 768 and 1280 px on a scratch data repo with invented names and a branch holding each kind
+  (new, changed, deleted): no sideways overflow, markers where the story says, Back cases.
+- No real family data in fixtures, screenshots or logs.
+- The docs site page on branches (Story 34.5) gains the markers, the Changed view and the preference once they ship.
+
+### Story 36.1: Branch status map, banner count, `ChangeMark` and the preference
+
+As the owner viewing a branch,
+I want the banner to tell me how many records this branch added, changed and deleted, and a marker component and
+preference the other screens can use,
+So that I know at once what the branch did, and can turn the markers off when nearly everything is new.
+
+**Before building:** Sally updates the "Branch change markers" mockups to the owner's decisions (no tree chips, the
+outline treatment, the "Show branch markers" preference) and the owner approves them. This gates 36.1–36.3.
+
+**Acceptance Criteria:**
+
+**Given** a branch with added, modified, deleted and moved records
+**When** the first page of `GET /api/branches/changes?name=` or MCP `get_branch_changes` is requested
+**Then** `summary` gains `status: Record<id, 'added' | 'modified' | 'deleted'>`, built in core `diffCommits` from the
+same raw entries as `counts` (so `diffBranch` and `diffDiscarded` both carry it), with `moved` entries left out
+**And** `total`, `counts` and `ids` are unchanged, no route or tool is added (the 71-tool pin and
+`local-mode-routes.txt` stay), and later pages (with `cursor`) still carry no summary
+**And** core and route tests cover each kind, a moved-only file, a change to `updated` only (counted as modified),
+a `types=` filter (the summary covers the filtered types only) and a `discarded/…` name over HTTP.
+
+**Given** the page and tool take `name`, `types`, `cursor` and `limit`
+**When** an optional `kinds` argument (`added`, `modified`, `deleted`, comma list) is given
+**Then** the changes are filtered by kind like `types` (core `DiffRefsOptions.kinds`), a bad value is a 400 naming
+the allowed values, and the MCP tool's description says so (for 36.3's deleted group).
+
+**Given** the web is viewing a non-main branch, hypothesis or workspace
+**When** any screen renders
+**Then** `useBranchStatus()` fetches the first page once with `limit=1` and no filter, keyed by the viewed branch,
+and passes the map down by context
+**And** it refetches on the live `changed` event whose `branch` is the viewed branch (and after Update from main)
+**And** on main or a snapshot it makes no request and the map is empty.
+
+**Given** the status map
+**When** the `BranchBanner` renders off main
+**Then** it shows a second line "12 records changed here: **3 new**, **8 changed**, **1 deleted**." counted from the
+map (moved left out), or "No records changed yet." when the map is empty
+**And** each count is a text link at least 40 px tall to History's branch item filtered to that kind (History gains
+`?kind=` through `useUrlState`: push from the banner, replace when changed on History itself)
+**And** at 390 px the line wraps under the banner text without overflow, and Back from History returns to the page.
+
+**Given** a record id and the map
+**When** `ChangeMark` renders (in `ui/`, per Story 35.13)
+**Then** it shows the kind's Material Symbol and word (New / Changed / Deleted) in the token pairs `--success-container`
+/ `--accent`, `--info-container` / `--info`, `--error-container` / `--error` at Sally's sizes, passing 4.5:1 in light
+and dark (unit test over the token values)
+**And** an icon-only variant keeps `role="img"` with the full phrase for the branch kind ("New on this hypothesis")
+as `aria-label` and tooltip
+**And** it renders nothing for an id not in the map, on main, or while the preference is off.
+
+**Given** the avatar menu
+**When** the person opens it
+**Then** a "Show branch markers" switch sits under Dark mode, **on by default**
+**And** it is saved on the server, per person, so it follows them across devices (owner decision 2027-01-01): a new
+`user_preferences` table in `auth.db` (additive migration, one row per user, a JSON object of known keys validated on
+write), `GET /api/me/preferences` and `PATCH /api/me/preferences` (session and the person's own tokens; listed in
+`permissions.ts` and `local-mode-routes.txt`; no MCP tool); in local mode (no users) the same routes keep one shared
+record in the app's local state, so the switch behaves the same; not URL state
+**And** Dark mode moves to the same store (`color_mode`), so both preferences follow the person; the browser's
+`localStorage` value is kept only as a first-paint cache and is migrated to the server once on first load when the
+server has no value yet
+**And** the web reads preferences once after sign-in (a small store, refreshed on change) and saves with an optimistic
+update that rolls back with a message on failure
+**And** when it is off, chips, tree outlines and photo-wall badges are hidden everywhere, while the banner count line
+and the "Changed on this branch" views stay
+**And** the switch is reachable from the phone menu drawer at 390 px.
+
+### Story 36.2: Markers in place
+
+As the owner reviewing a branch,
+I want new and changed records marked where I already look (the tree, lists, the photo wall, record pages and
+search),
+So that I can see the branch's work without opening History.
+
+**Acceptance Criteria:**
+
+**Given** the tree on a branch with the preference on
+**When** a person card (`x4-card`) renders
+**Then** there is **no chip on the card** (the `.x4-tag` corner tag stays for candidate and adoptive only)
+**And** a new person gets a dashed outline and a changed person a solid accent outline, both token colours that meet
+3:1 non-text contrast against the tree canvas in light and dark
+**And** the card's `aria-label` ends ", new on this branch" / ", changed on this branch" (wording by branch kind) and
+its tooltip says "New on this branch" / "Changed on this branch", so the signal is never line or colour alone
+**And** the outlines fit the 184 px card at 390 px and don't shift the layout
+**And** deleted people do not appear; the banner's deleted count and 36.3's Changed view reach them.
+
+**Given** source rows (`SourceRow`), artifact rows and People list rows
+**When** a row's record is in the map
+**Then** the ChangeMark comes first in the right-hand status area, before `attach_file`
+**And** below 600 px, where the status area is hidden, the chip starts the row's second line ("New · Dear Anna, the
+ship…").
+
+**Given** the photo wall (`PhotoWall`)
+**When** a tile's photo is in the map
+**Then** the ChangeMark joins the top-right badge row first, in the existing 24 px `Badge` look (`--surface` ground)
+with the kind's ink, icon and word, and keeps its `aria-label` when icon-only.
+
+**Given** a record page (person, source, photo, album) on a branch
+**When** the record is in the map
+**Then** a ChangeMark follows the title and `IdCopy` (wrapping under the title on phones)
+**And** for *Changed*, the banner's *Compare with main* becomes its main action, "See what changed"
+**And** for *New*, the page says "Only on this branch. It reaches main when the branch is merged."
+
+**Given** search results (`SearchResultItem`, ⌘K)
+**When** a result's record is in the map
+**Then** the ChangeMark sits at the right of the result, icon-only below 600 px
+**And** deleted records are not found (they are not in the branch index), as expected.
+
+**Given** the preference is off, or the app is on main or a snapshot
+**When** any of these surfaces render
+**Then** none of the chips, outlines or badges appear, and no layout space is reserved for them.
+
+**Given** the Playwright scratch repo with a branch holding a new, a changed and a deleted record of each library type
+**When** the suite runs at 390, 768 and 1280 px
+**Then** each surface shows its marker, the tree shows both outlines and no chip, nothing overflows sideways, and
+turning the preference off hides them all.
+
+### Story 36.3: "Changed on this branch" views and deleted records
+
+As the owner reviewing a branch,
+I want one view per library that lists only what the branch touched, deleted records included, and a page for a
+record the branch deleted,
+So that a branch with hundreds of changes stays reviewable and nothing it removed is invisible.
+
+**Acceptance Criteria:**
+
+**Given** Sources or Albums off main
+**When** the Library column renders
+**Then** a "Changed on this branch" row (`difference` tile, count "12 records", words by branch kind: "Changed on this
+hypothesis", "Changed in your workspace") sits under *Needs a date*, and is absent on main and snapshots
+**And** selecting it opens the year list or wall limited to the branch's records, as URL state through `useUrlState`
+like the other library jobs (push), with Back returning to the previous view
+**And** it shows regardless of the "Show branch markers" preference
+**And** an empty view says "This branch hasn't changed any sources." / "…any photos."
+
+**Given** the Changed view
+**When** the branch deleted records of that library
+**Then** they are listed last under "Deleted on this branch" in `--fg-3`, as rows (or wall tiles at 45 % opacity) with
+the Deleted chip, named from `GET /api/branches/changes?kinds=deleted&types=<library types>&limit=200`
+**And** more than 200 shows "Showing 200 of 340 · see all in History"
+**And** a click opens the Main / Branch compare dialog (the shared one from 35.13).
+
+**Given** album and collection rows off main with the preference on
+**When** the branch added records to them
+**Then** their count line adds "· 2 new".
+
+**Given** the URL of a record the status map marks `deleted`
+**When** it is opened on the branch
+**Then** instead of "not found" the page says "<Name> was deleted on this branch." (invented example: "Anna Keller was
+deleted on this branch."), the name from `GET /api/diff?id=&from=<from_sha>&to=<branch>` where `from_sha` is the merge
+base from the changes response, with *Compare with main* and *Open it on main* (push, `?branch=` dropped), as a
+full-width stack at 390 px
+**And** a record missing on the branch but **not** in the map (main added it after the branch left; `from=main`
+alone would also answer `deleted`) says "Added on main after this branch started." with *Open it on main*
+**And** a truly unknown id still shows "not found".
+
+**Given** a branch that deleted a source, a photo and a person
+**When** the owner starts from any library or from the tree
+**Then** each deleted record is reachable in two taps (library: Changed view, then the row; tree: the banner's
+"deleted" link, then the row), tested in Playwright at 390, 768 and 1280 px with the Back cases.
+
+**Given** an abandoned hypothesis's page in History
+**When** its changed list renders
+**Then** it uses the same status (`discarded/…` over HTTP) and chips, and no markers appear elsewhere for it.
+
+## Epic 37: Big imports stay fast (planned 2027-01-02, owner request; build after Story 33.0)
+
+A bulk photo import over MCP (about 330 `upload_attachment` calls in 10 minutes, `:dev` image on the Unraid box,
+R2 blob store) slowed `upload_attachment` from about 100 ms to 4.5 s on average (19.7 s worst) and one R2 put timed
+out; web thumbnails averaged 1.8 s (worst 20 s) meanwhile. CPU and memory were idle: the home uplink to R2 was the
+bottleneck, and every upload waited for its own R2 put inside the request (`CachedBlobStore.put` awaits the upload
+from the outbox copy), while thumbnails of new photos waited for R2 round trips (`getDerived` / `putDerived`).
+
+**Owner-approved direction (2027-01-02):** an upload is stored locally (outbox, verified and fsynced) and answered at
+once; the existing outbox drainer sends it to the remote store in the background with bounded concurrency;
+thumbnails and serving read the local copy while it is pending. Nothing may be lost.
+
+**Why a new epic:** Epic 25 (performance under MCP load) was closed by the owner on 2026-12-23, and Epic 26 (blob
+storage) is complete except the data-repo history rewrite (26.10); this is follow-up work on the 26.3 outbox that
+deserves its own small scope and room for follow-ups found on the box.
+
+**Dependencies:** Story 33.0 (rename to Otlet) lands first: package names are `@otlet/*`, the state folder is
+`.otlet-state/`, and any new setting uses an `OTLET_*` name.
+
+Cross-cutting ACs, every story:
+- Nothing queued is ever deleted before the remote store has it; GC never deletes a pending or referenced blob
+  (`blobGcGate`, upload ledger and outbox references, all branches).
+- Local-driver mode (no R2) behaves as today.
+- No real family data in fixtures, logs or test names; invented names only.
+
+### Story 37.1: Uploads answer from the local outbox; the remote store fills in the background
+
+As the owner running a big import with an AI peer,
+I want `upload_attachment` to answer as soon as the file is safely on this machine, and browsing to keep using the
+local copy while it is sent to R2 in the background,
+So that imports and the web app stay fast on a slow uplink, with nothing lost.
+
+**Acceptance Criteria (summary; full list in the story file):**
+- With a remote test double whose puts stall, `upload_attachment` (HTTP and MCP) p95 stays under 300 ms over 50
+  uploads, and no upload request waits on the remote store.
+- The drainer sends at most `OTLET_BLOB_UPLOAD_CONCURRENCY` (default 2) blobs at once, oldest first, with
+  per-blob retry and backoff; a single timeout does not stall the whole queue for minutes.
+- Thumbnails and file serving of a pending blob make no remote call.
+- Restart mid-backlog resumes every pending upload; sha256 is checked on queue, on send and on promote.
+- GC, the upload ledger and `blobGcGate` guarantees hold; `backup:export --with-blobs` includes pending blobs.
+- `/api/health`, `/api/blob_queue`, the header chip and Settings / Storage show the backlog, in-flight and stuck
+  uploads; disk full answers a clear 507; permanently failing uploads are surfaced, never dropped.
+- Local-driver mode is unchanged.
+
+Story file: `_bmad-output/implementation-artifacts/37-1-uploads-answer-from-local-outbox.md`.
+
+## Epic 38: Otlet Companion for Mac (DRAFT, brainstormed 2027-01-02 with the owner; not ready for dev)
+
+A small Mac menu-bar app that gets photos into Otlet without prompting an agent for every file, then hands the new
+batch to Claude for the metadata work. It works **alongside Lightroom**: Lightroom stays where photos are imported,
+culled, starred and edited; Otlet receives the keepers.
+
+**Why (owner, 2027-01-02):** the last photo upload went through Claude. The metadata help was the best part; the
+slowness and having to prompt it for every step were the worst. The owner also wants to use Otlet for today's family
+photos (the children), not only for ancestry, and uses the Lightroom Mac and iOS apps daily.
+
+**Owner decisions (2027-01-02):**
+- **Export folder, not a Lightroom plugin or API** (option 3 of three discussed): the owner saves a Lightroom export
+  preset that writes to an inbox folder, e.g. `~/Pictures/Otlet Inbox/<album name>/`. Works with any tool (Photos,
+  a scanner, a relative's USB stick), not only Lightroom.
+- **The companion imports; Claude describes.** The app does the mechanical part fast (new files only, upload, what
+  the file already knows) and then offers to pass the batch to Claude (Epic 33 plugin) for people, events and captions.
+- **Stars**: a photo can carry a 1–5 rating (from the file's XMP rating, editable in Otlet) to pick out the best.
+- **Servers**: the Unraid box on the local network now; a public Otlet server later. Token sign-in, HTTPS when remote.
+- **Lightroom-style SD-card/USB import** (grid, culling, stars in the companion itself) is a later story, not v1.
+
+**Open questions (to settle before stories are created):**
+1. **Scale** (Winston): a family photo library adds thousands of photos a year; every photo is a Markdown record in
+   git. Check git, the index, sync and the web app at 10k / 50k photos, and decide whether photos need a lighter
+   record shape. Gate for the epic.
+2. **Which photos go in**: everything, or only picks (e.g. 4★ and up, or an export)? Drives the scale answer.
+3. **Formats**: HEIC and Live Photos, video, camera RAW? (The server already probes audio/video with ffprobe.)
+4. **Re-edits**: a re-exported photo has a new sha256. Keep a stable origin id (Lightroom's photo id from XMP, or
+   file name + capture time) so a re-edit becomes a new version of the same photo, not a duplicate?
+5. **App technology**: native Swift/SwiftUI (menu bar, folder watching, notifications, keychain) is the natural fit;
+   it would be the first non-TypeScript package. Decide where it lives (this repo under `apps/mac`, or its own repo)
+   and how it is signed and distributed (unsigned for personal use first).
+6. **Who else uploads**: only the owner in v1; relatives through accounts/workspaces later?
+
+**Dependencies:** Epic 33 (Claude plugin) for the hand-off; Story 37.1 (uploads answer from the local outbox), so big
+batches stay fast.
+
+Cross-cutting ACs, every story:
+- Nothing is uploaded twice: files are recognised by sha256, and the server is asked which ones it already has.
+- Nothing is lost: an upload interrupted by sleep, network loss or quitting resumes; the inbox file is only marked
+  done (moved to `Imported/` or left with a marker, to decide) after the server confirms the photo record.
+- The token lives in the macOS keychain, never in a file.
+- No real family data in fixtures, logs, screenshots or test names; invented names only.
+
+### Story 38.1 (draft): Scale check for a family photo library
+As the owner, I want to know Otlet stays fast with tens of thousands of photos, so that I can use it for today's
+family photos too. Winston measures git, the index, sync, the album and photo-wall screens and backups with generated
+photo records (10k, 50k), and proposes changes (record shape, pagination, index) or limits. Outcome: go / go with
+changes / no-go for the epic.
+
+### Story 38.2 (draft): Server support for the companion
+As the companion app, I want to ask the server which files it already has and to create photos with what the file
+knows, so that uploads are fast and never duplicated.
+- A batch "which of these sha256 do you have?" call (HTTP, token with write), answering known/unknown per hash.
+- Photo schema: optional `rating` (integer 1–5, no `default`), and an optional origin id for re-edits (open question 4).
+- Creating a photo fills date (EXIF capture time), place (GPS, matched or suggested, never a silent new place),
+  camera, and caption/keywords from XMP as suggestions; the album comes from the inbox sub-folder name.
+- Ratings show and can be edited in the web app (photo wall filter "★★★★ and up").
+
+### Story 38.3 (draft): Mac menu-bar app: watch the inbox, upload what is new
+As the owner, I want photos I export from Lightroom into the inbox folder to appear in the right Otlet album on
+their own, so that I never upload by hand or prompt an agent per file.
+- Menu-bar app; first run asks for the server address and a token (keychain), and the inbox folder.
+- Watches the inbox; each sub-folder is an album (created if missing, after a confirmation the first time).
+- Fingerprints new files, asks the server which are new, uploads only those, with progress, pause and resume.
+- Notification when a batch is done: "48 photos added to Summer 2027".
+- Works offline: queues until the server is reachable.
+
+### Story 38.4 (draft): Hand the batch to Claude
+As the owner, I want to pass a finished batch to Claude with one click, so that it suggests people, events and
+captions without me writing the prompt.
+- The notification and the app offer "Ask Claude to describe these"; it opens Claude with a prepared prompt naming
+  the album and the new photo ids.
+- An Otlet plugin skill (Epic 33) "describe new photos": reads each photo, uses the file's date and place, proposes
+  people (existing people first), events and a caption, as staged writes in one batch; approves nothing unless asked.
+
+### Story 38.5 (later): Import from SD cards and USB sticks
+A Lightroom-style import window in the companion: detects a card or stick, shows only what Otlet doesn't have, grid
+with stars and reject, album picker, front/back pairing for scans, then the same upload and hand-off as 38.3/38.4.

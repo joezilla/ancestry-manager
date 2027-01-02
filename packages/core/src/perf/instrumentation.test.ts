@@ -120,7 +120,7 @@ describe('perf instrumentation (Story 25.1)', () => {
       'tx.total',
       'git.add',
       'git.commit',
-      'git.rev-parse',
+      'git.log', // the commit's sha, parent and changed paths in one call (35.17 review)
     ]) {
       expect(names, n).toContain(n);
     }
@@ -130,7 +130,7 @@ describe('perf instrumentation (Story 25.1)', () => {
     setPerfEnabledForTests(true);
     await writeFile(path.join(dataRoot, 'note.txt'), 'x\n');
     await writeFile(path.join(dataRoot, '.git', 'index.lock'), '');
-    await expect(gitAdd(dataRoot, ['note.txt'])).rejects.toThrow(/^git add -- note\.txt failed \(exit/);
+    await expect(gitAdd(dataRoot, ['note.txt'])).rejects.toThrow(/^git add failed \(exit/);
     const counts = events.filter((e) => e.kind === 'count' && e.name === 'git.lock_conflict');
     expect(counts).toHaveLength(1);
     const errSpan = events.find(

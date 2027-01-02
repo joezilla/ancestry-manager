@@ -4,7 +4,7 @@ import { fail, openAuthStore, say } from './shared.js';
 
 const USAGE = 'usage: auth:revoke-token --repo <data repo> --id TK-…';
 
-/** Story 27.4 — revoke a personal token now. */
+/** Revoke a personal token now. */
 export async function main(argv: readonly string[]): Promise<void> {
   try {
     const { values } = parseFlags(argv, { values: ['repo', 'id'] });

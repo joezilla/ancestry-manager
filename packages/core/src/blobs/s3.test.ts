@@ -23,24 +23,24 @@ import { createS3BlobStore, inlineDisposition } from './s3.js';
 /**
  * Story 26.2 — the S3 driver against a REAL MinIO (never mocked).
  *
- * Runs when ANCESTRY_TEST_MINIO=1 (a throwaway MinIO container is started
+ * Runs when OTLET_TEST_MINIO=1 (a throwaway MinIO container is started
  * with testcontainers; Docker must be running) or when
- * ANCESTRY_TEST_MINIO_ENDPOINT points at a running MinIO
- * (with ANCESTRY_TEST_MINIO_USER / ANCESTRY_TEST_MINIO_PASSWORD).
+ * OTLET_TEST_MINIO_ENDPOINT points at a running MinIO
+ * (with OTLET_TEST_MINIO_USER / OTLET_TEST_MINIO_PASSWORD).
  * Otherwise the suite is reported as skipped — never silently passed.
  */
 
-const external = process.env.ANCESTRY_TEST_MINIO_ENDPOINT;
-const enabled = process.env.ANCESTRY_TEST_MINIO === '1' || Boolean(external);
+const external = process.env.OTLET_TEST_MINIO_ENDPOINT;
+const enabled = process.env.OTLET_TEST_MINIO === '1' || Boolean(external);
 // MinIO stopped publishing its free Docker images in October 2025; Chainguard publishes a
 // free, maintained MinIO build (free tier: the `latest` tag only). Override with
-// ANCESTRY_TEST_MINIO_IMAGE to pin another image.
-const MINIO_IMAGE = process.env.ANCESTRY_TEST_MINIO_IMAGE ?? 'cgr.dev/chainguard/minio:latest';
+// OTLET_TEST_MINIO_IMAGE to pin another image.
+const MINIO_IMAGE = process.env.OTLET_TEST_MINIO_IMAGE ?? 'cgr.dev/chainguard/minio:latest';
 const PART = 5 * 1024 * 1024; // S3's minimum part size; the multipart threshold for these tests
 
 let endpoint = external ?? '';
-let accessKeyId = process.env.ANCESTRY_TEST_MINIO_USER ?? 'minioadmin';
-let secretAccessKey = process.env.ANCESTRY_TEST_MINIO_PASSWORD ?? 'minioadmin';
+let accessKeyId = process.env.OTLET_TEST_MINIO_USER ?? 'minioadmin';
+let secretAccessKey = process.env.OTLET_TEST_MINIO_PASSWORD ?? 'minioadmin';
 let stopContainer: (() => Promise<unknown>) | undefined;
 
 beforeAll(async () => {
@@ -80,7 +80,7 @@ async function freshBucket(): Promise<{ bucket: string; drop: () => Promise<void
 
 blobStoreConformance({
   name: 'S3 driver (MinIO)',
-  skipReason: enabled ? undefined : 'set ANCESTRY_TEST_MINIO=1 (Docker running) or ANCESTRY_TEST_MINIO_ENDPOINT',
+  skipReason: enabled ? undefined : 'set OTLET_TEST_MINIO=1 (Docker running) or OTLET_TEST_MINIO_ENDPOINT',
   largeBytes: PART,
   make: async () => {
     const { bucket, drop } = await freshBucket();
@@ -101,7 +101,7 @@ blobStoreConformance({
 // Story 26.3 — the cache + outbox around the real S3 driver.
 blobStoreConformance({
   name: 'cached store over S3 (MinIO)',
-  skipReason: enabled ? undefined : 'set ANCESTRY_TEST_MINIO=1 (Docker running) or ANCESTRY_TEST_MINIO_ENDPOINT',
+  skipReason: enabled ? undefined : 'set OTLET_TEST_MINIO=1 (Docker running) or OTLET_TEST_MINIO_ENDPOINT',
   largeBytes: PART,
   signedUrls: true,
   make: async () => {

@@ -11,7 +11,7 @@ export interface UsePlaceDetailResult {
 }
 
 /**
- * Story 8.4 — Place detail page data.
+ * Place detail page data.
  *
  * Two parallel queries (mirrors useSourceDetail + usePersonDetail):
  *   - `get_entity` for the Place frontmatter (name history, hierarchy,

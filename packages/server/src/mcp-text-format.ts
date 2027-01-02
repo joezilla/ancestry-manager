@@ -14,10 +14,10 @@ export const MARKDOWN_SUPPORT =
 
 /** The server-level MCP instructions (sent in the initialize result). */
 export const MCP_SERVER_INSTRUCTIONS = [
-  'ancestry-manager: a personal genealogy archive (people, relationships, sources with evidence, places, events, ' +
+  'Otlet: a personal genealogy archive (people, relationships, sources with evidence, places, events, ' +
     'artifacts, attachments) kept as plain-text files in a git repository. You work in it as a research peer.',
   'Read tools (get_entity, query, search, list_staged_writes, list_batches) return records directly. ' +
-    'Write tools propose changes: each is staged for the researcher to approve or reject in the app\'s Review queue, ' +
+    'Write tools propose changes: on main each is staged for the researcher to approve or reject in the app\'s Review queue, ' +
     'and every write carries a _provenance envelope (model, version, prompt_template_id). Group related writes with ' +
     'start_batch / end_batch. You may also approve: approve_staged_write for one write, bulk_approve_staged_writes ' +
     'for a whole batch (batch_id) or a list of ids; bulk_reject_staged_writes likewise. A write can only reference ' +
@@ -47,12 +47,32 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'To-dos: when you find something missing, inconsistent, duplicated or unsourced about a record, flag it with add_todo ' +
     '(check list_todos first to avoid duplicates) and close it with update_todo (status done + resolution) once fixed. ' +
     'To-dos are written directly, not staged.',
-  'Branches: the app works on one branch of the archive at a time, chosen by the researcher in Settings (main holds ' +
-    'the research; a branch such as dev keeps experiments apart and may be reset to main, discarding its changes). Your ' +
-    'writes land on that branch; /api/health reports it as branch.',
+  'Branches: the archive has a main branch (the research) and may have others for experiments and imports. Every ' +
+    'tool takes an optional branch; without it you work on main, where your writes are staged for review as described ' +
+    'above. For bulk or coherent work (an import, a family line, more than about 20 writes), open a branch first ' +
+    '(`open_branch`), pass `branch` on every call, and call `request_branch_review` when done. Your branch is named ' +
+    'ai/<you>/<title>; on it your writes apply at once (status "applied", nothing is staged), main stays untouched, ' +
+    'and the researcher reviews and merges it record by record. start_batch with the same branch groups the work; ' +
+    'discard_branch throws one of your branches away (its last state is kept as a tag). list_branches lists them, ' +
+    'with who opened each and whether review was requested; branches waiting for review appear in the researcher\'s review queue ' +
+    'beside proposals, and list_branches with review_requested: true lists them. get_branch_changes shows what a branch ' +
+    'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit). ' +
+    'The owner (or an agent that may approve) merges a branch into main record by record with merge_branch: first ' +
+    'dry_run: true for the plan and its conflicts, then the dry run\'s tip, a decision per record (or all: "approve" for ' +
+    'those without conflicts) with reasoning, and resolutions per conflict path. update_branch_from_main brings main\'s newer changes into your branch; ' +
+    'list_merges lists the merges and undo_merge puts one back (or one record of it). ' +
+    'A hypothesis branch (hypo/<slug>, opened by the researcher to try one alternative) takes writes like any branch when ' +
+    'you are asked to work on it; compare a person with diff_entity from main to it; it is promoted with merge_branch or ' +
+    'abandoned with discard_branch and the reasons. ' +
+    'A branch named work/<user>/… is that person\'s workspace: only they (and their own tokens) and the owner write on it ' +
+    '(anyone else gets 403 not_your_branch); only the owner reviews and merges it into main. A person with a workspace ' +
+    'can\'t change main directly: their writes there stay proposals, and approving, merging and to-dos on main are refused ' +
+    '(403 workspace_only). ' +
+    'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +
+    'risky change; list_snapshots lists them; pass branch: "snap/<slug>" to read the archive as it was then (read-only).',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +
-    'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments ' +
-    'is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +
+    'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments, ' +
+    'or on another branch, is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +
     'for the same purpose.',
   `Text formatting for notes (create_note body), artifact descriptions and entity bodies: ${MARKDOWN_SUPPORT} ` +
     'In create_note, do not start a line with "## Note (": that header is reserved for the note sections the server writes.',

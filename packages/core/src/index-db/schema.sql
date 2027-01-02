@@ -1,7 +1,7 @@
--- ancestry_manager derived index schema (SQLite + FTS5).
+-- Otlet derived index schema (SQLite + FTS5).
 --
 -- This index is REBUILDABLE from the canonical markdown files (NFR8, NFR10).
--- It lives at `.ancestry-manager-state/index.db` in the data repo and is
+-- It lives at `.otlet-state/index.db` in the data repo and is
 -- gitignored. Loss of the index file is recoverable; never treat it as
 -- canonical.
 --
@@ -10,14 +10,14 @@
 --   - entity_tags: many-to-many tag mapping
 --   - entity_backlinks: precomputed graph of cross-references
 --   - entity_fts: full-text search index (FTS5 virtual table)
---   - processed_requests: idempotency table for withTransaction (Story 1.6)
---   - staged_writes: AI-peer staging mirror (Story 1.8)
---   - batches: AI-peer batch tracking (Story 7.1)
+--   - processed_requests: idempotency table for withTransaction
+--   - staged_writes: AI-peer staging mirror
+--   - batches: AI-peer batch tracking
 --
 -- Stories 1.5 (this) populates entities/entity_tags/entity_backlinks/entity_fts.
 -- Later stories add and use the remaining tables.
 
--- === Story 1.5 tables ===
+-- === Entities, tags, links, full-text search ===
 
 CREATE TABLE IF NOT EXISTS entities (
   id TEXT PRIMARY KEY,                    -- ULID with type prefix (P-..., S-..., etc.)
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS entities (
   updated_by_agent TEXT,
   ancestry_record_id TEXT,                -- Original Ancestry @I...@ for re-reconciliation (FR31)
   file_path TEXT NOT NULL,                -- Relative to data repo root
-  -- Story 3.1: per-type denormalized column. Only populated when type='source'
+  -- Per-type denormalized column. Only populated when type='source'
   -- (Source.frontmatter.source_type). Nullable because non-Source entities and
   -- legacy Sources without the field both legitimately have no value here.
   source_type TEXT
@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_entities_type ON entities (type);
 CREATE INDEX IF NOT EXISTS idx_entities_updated ON entities (updated DESC);
 CREATE INDEX IF NOT EXISTS idx_entities_ancestry ON entities (ancestry_record_id)
   WHERE ancestry_record_id IS NOT NULL;
--- Story 2.3: supports the People List page's default sort by display_name.
+-- Supports the People List page's default sort by display_name.
 -- COLLATE NOCASE matches the ORDER BY clause in `queryEntities`'s
 -- display_name_asc / display_name_desc variants so the index is actually hit.
 CREATE INDEX IF NOT EXISTS idx_entities_display_name_nocase
@@ -74,10 +74,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entity_fts USING fts5 (
   tokenize = "porter unicode61"
 );
 
--- Story 14.3: FTS5 virtual table for text extracted from Attachment bytes
--- (initially PDFs via `unpdf`; Story 14.6 extends to plain-text transcripts).
+-- FTS5 virtual table for text extracted from Attachment bytes
+-- (PDFs via `unpdf`, and plain-text transcripts).
 -- One row per page so search results can deep-link to the matching page in
--- `<AttachmentPDFViewer>` (Story 14.1). `attachment_id` joins back to the
+-- `<AttachmentPDFViewer>`. `attachment_id` joins back to the
 -- Attachment entity's `id` field; `sha256_of_content` joins to the entity's
 -- `extracted_text_sha256` frontmatter field.
 --
@@ -91,7 +91,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS attachment_text USING fts5 (
   tokenize = "porter unicode61"
 );
 
--- Story 14.6: parent-entity → Attachment binding table. Populated by
+-- The attachments whose record carries `extracted_text_sha256`
+-- (their text should be in `attachment_text`). Filled by `upsertEntity`,
+-- cleared by `rebuildIndex`, which then restores `attachment_text` from the
+-- text cache in the state folder (`index-db/attachment-text.ts`); the server
+-- reads only the PDFs still missing. `restore_failed` holds the error code of
+-- a text the server could not read again (not retried at every start);
+-- `restore_attempts` counts failures that may be passing (a timeout, an
+-- unknown error), recorded in `restore_failed` after a few starts.
+-- `attachment_text` itself is never cleared by a rebuild: rows of attachments
+-- still indexed are kept, rows of attachments that are gone are dropped.
+CREATE TABLE IF NOT EXISTS attachment_text_sources (
+  attachment_id TEXT PRIMARY KEY,
+  extracted_text_sha256 TEXT NOT NULL,
+  restore_failed TEXT,
+  restore_attempts INTEGER NOT NULL DEFAULT 0
+);
+
+-- Parent-entity → Attachment binding table. Populated by
 -- `upsertEntity` from `frontmatter.attachments[]` (Source/Artifact/Person/
 -- Event). Queried by `findAttachmentParents(attachment_id)` so search-result
 -- enrichment can attribute each AttachmentHit to its parent entity for the
@@ -108,16 +125,16 @@ CREATE TABLE IF NOT EXISTS entity_attachment_refs (
 CREATE INDEX IF NOT EXISTS idx_entity_attachment_refs_att
   ON entity_attachment_refs (attachment_id);
 
--- === Story 1.6 reservation ===
 
 CREATE TABLE IF NOT EXISTS processed_requests (
   request_id TEXT PRIMARY KEY,
   processed_at TEXT NOT NULL,             -- ISO 8601
-  result_json TEXT NOT NULL               -- Original response, returned on duplicate
+  result_json TEXT NOT NULL,              -- Original response, returned on duplicate
+  branch TEXT NOT NULL DEFAULT 'main'     -- The branch the request ran on (one ledger in main's index)
 );
 CREATE INDEX IF NOT EXISTS idx_processed_requests_age ON processed_requests (processed_at);
 
--- === Story 1.8 reservation (staging) ===
+-- === staging ===
 
 CREATE TABLE IF NOT EXISTS staged_writes (
   request_id TEXT PRIMARY KEY,
@@ -128,7 +145,7 @@ CREATE TABLE IF NOT EXISTS staged_writes (
   target_entity TEXT,
   operation TEXT NOT NULL,
   file_path TEXT NOT NULL,                -- Path to the staging file in the data repo
-  -- Story 7.3: denormalized surety column for review-queue filter. Populated
+  -- Denormalized surety column for review-queue filter. Populated
   -- from `payload.surety` at stage time when the op carries one (create_evidence,
   -- update_conclusion). NULL for ops that don't have a surety field. Avoids
   -- O(N) staging-file reads when the review queue filters by surety.
@@ -139,12 +156,12 @@ CREATE INDEX IF NOT EXISTS idx_staged_writes_batch ON staged_writes (batch_id)
   WHERE batch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_staged_writes_target ON staged_writes (target_entity)
   WHERE target_entity IS NOT NULL;
--- Story 7.3: partial index for the surety filter on the review queue.
+-- Partial index for the surety filter on the review queue.
 -- Created by applyAdditiveMigrations (database.ts) AFTER the column is
 -- guaranteed to exist; schema.sql can't reference the column before the
 -- migration has had a chance to add it on pre-7.3 DBs.
 
--- === Story 7.1 reservation (batches) ===
+-- === batches ===
 
 CREATE TABLE IF NOT EXISTS batches (
   batch_id TEXT PRIMARY KEY,
@@ -155,7 +172,7 @@ CREATE TABLE IF NOT EXISTS batches (
   total_writes INTEGER NOT NULL DEFAULT 0
 );
 
--- === Story 22.1 — research to-dos (derived from todos/TD-*.md) ===
+-- === research to-dos (derived from todos/TD-*.md) ===
 
 CREATE TABLE IF NOT EXISTS todos (
   id TEXT PRIMARY KEY,
@@ -172,7 +189,7 @@ CREATE TABLE IF NOT EXISTS todos (
 CREATE INDEX IF NOT EXISTS idx_todos_subject ON todos (subject_id, status);
 CREATE INDEX IF NOT EXISTS idx_todos_status ON todos (status, priority);
 
--- === Story 24.1 — photo albums (derived from albums/AL-*.md, photos/PH-*.md) ===
+-- === photo albums (derived from albums/AL-*.md, photos/PH-*.md) ===
 
 CREATE TABLE IF NOT EXISTS album_items (
   album_id TEXT NOT NULL,

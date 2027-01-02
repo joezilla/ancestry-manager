@@ -9,7 +9,7 @@ import { dataSyncKey, getSyncStatus, syncOutcomeText, syncWithGitHub, type DataS
 /** Where this copy stands against GitHub, in one sentence. */
 export function syncStanding(s: DataSyncStatus): string {
   if (!s.has_remote) return 'This copy has no GitHub remote.';
-  if (!s.on_main) return `The data repo is on the working branch “${s.branch ?? '?'}”. Switch back to main to sync.`;
+  if (!s.on_main) return `The data repo’s checkout is on “${s.branch ?? '?'}”, not main. Sync works on main only; check out main in the data folder.`;
   if (s.ahead === null || s.behind === null) return 'Not checked yet.';
   if (s.ahead === 0 && s.behind === 0) return 'Up to date with GitHub.';
   const parts: string[] = [];
@@ -31,7 +31,7 @@ export function useSyncNow() {
 }
 
 /**
- * Story 32.8 — Settings → GitHub sync (local mode; the Docker server has its
+ * Settings → GitHub sync (local mode; the Docker server has its
  * own panel under Settings → Server). One button: get GitHub's changes and
  * send this copy's, the same sync the server runs on a schedule.
  */

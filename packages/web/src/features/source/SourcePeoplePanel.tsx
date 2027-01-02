@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { DateValueEditor, EntityLink, Icon, PersonPicker, SectionHeading, formatDateText } from '../../ui';
 import {
   ROLE_LABEL,

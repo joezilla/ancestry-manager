@@ -1,8 +1,8 @@
 /**
- * Story 5.3 — Web-side shim for `slugifyDisplayName`.
+ * Web-side shim for `slugifyDisplayName`.
  *
  * The architecture rule (project-context.md) is that the `web` package has
- * NO runtime dep on `@ancestry-manager/core`. The disambiguation surface
+ * NO runtime dep on `@otlet/core`. The disambiguation surface
  * needs slugification on both sides (server filters `/api/query?slug=...`
  * via core's helper; the SPA renders the "X others share this name" chip
  * via the same algorithm).

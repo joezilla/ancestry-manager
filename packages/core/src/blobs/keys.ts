@@ -1,4 +1,4 @@
-/** Story 26.2 — blob-store keys (spec §1; ADR-P1 b). */
+/** Blob-store keys (spec §1; ADR-P1 b). */
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const VARIANT = /^[a-z0-9][a-z0-9.-]{0,40}$/;

@@ -16,7 +16,7 @@ export interface UseSourcesListResult {
 }
 
 /**
- * Story 3.1 — Sources list page data.
+ * Sources list page data.
  *
  * Mirrors usePeopleList: stateless data fetcher; pagination lives on the
  * caller (route component reads ?page=N from useSearchParams so the URL

@@ -13,7 +13,7 @@ import type { InboxItem } from './use-inbox-upload-queue';
 import { Icon } from '../../ui';
 
 /**
- * Story 6.3 — toolbar that appears above the inbox queue when ≥1 row is
+ * Toolbar that appears above the inbox queue when ≥1 row is
  * selected. Lets the user queue tag additions / removals (each in a small
  * popover), then commits the batch via `onApply`.
  *

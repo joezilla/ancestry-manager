@@ -8,7 +8,7 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import { NavLink } from 'react-router';
+import { NavLink } from '../../ui/Link';
 import { useCategories } from './use-categories';
 import { Icon } from '../../ui';
 
@@ -26,7 +26,7 @@ function aggregateTopLevels(
 ): TopLevelCategory[] {
   const buckets = new Map<string, TopLevelCategory>();
   for (const row of rows) {
-    // P-HIGH-4 review patch: `''.split('/')[0]` returns `''` (not undefined),
+    // `''.split('/')[0]` returns `''` (not undefined),
     // so the previous `?? row.label` fallback was dead code. Skip rows whose
     // top-level segment is empty — they represent malformed tags
     // (`'category:'` or `'category:/foo'`) and would render as invisible-but-
@@ -42,7 +42,7 @@ function aggregateTopLevels(
       buckets.set(topLabel, { label: topLabel, tag: topTag, count: row.count });
     }
   }
-  // P-LOW review patch: drop `localeCompare` — server already returns rows
+  // Drop `localeCompare` — server already returns rows
   // sorted by binary `tag ASC`; aggregation preserves that order. Re-sorting
   // by `localeCompare` here introduces sidebar-vs-index inconsistency for
   // mixed-case or non-ASCII labels.
@@ -50,7 +50,7 @@ function aggregateTopLevels(
 }
 
 /**
- * Story 8.3 AC6 — left-rail "Categories" section. Top-level categories only;
+ * Left-rail "Categories" section. Top-level categories only;
  * descendant browse via the `/categories/:tag` page's breadcrumb.
  */
 export function CategorySidebar() {

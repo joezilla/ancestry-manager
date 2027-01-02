@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 /**
  * Attach the MCP server to stdio for native run.
  *
- * Streamable HTTP transport (Docker mode) is deferred to Story 11.4.
+ * Streamable HTTP transport (Docker and network mode) is transport/streamable-http.ts.
  */
 export async function attachStdioTransport(server: Server): Promise<void> {
   const transport = new StdioServerTransport();

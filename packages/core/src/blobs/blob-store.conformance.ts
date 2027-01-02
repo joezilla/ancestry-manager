@@ -1,5 +1,5 @@
 /**
- * Story 26.2 — the conformance suite every BlobStore driver must pass
+ * The conformance suite every BlobStore driver must pass
  * (spec `docs/design/blob-storage-spec.md` §2, tests 1–11). One suite, run
  * by each driver's test file against a real backend (a temp folder for the
  * local driver, a real MinIO for S3 — never a mock).
@@ -183,7 +183,7 @@ export function blobStoreConformance(target: ConformanceTarget): void {
       // A failed put must not leave anything that list() reports.
       await store.put({ sha256: sha(a), size: 999 }, Readable.from([a])).catch(() => undefined);
       const raw = await collect(store.list());
-      // Story 26.4 — each entry may carry when it was stored (ISO), used by GC's grace period.
+      // Each entry may carry when it was stored (ISO), used by GC's grace period.
       for (const e of raw) if (e.modified !== undefined) expect(Number.isNaN(Date.parse(e.modified))).toBe(false);
       expect(raw.every((e) => e.modified !== undefined)).toBe(true);
       const listed = raw.map(({ sha256, size }) => ({ sha256, size })).sort((x, y) => (x.sha256 < y.sha256 ? -1 : 1));

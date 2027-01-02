@@ -1,9 +1,10 @@
 import type { Provenance } from '../types/frontmatter.js';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { git } from './exec.js';
-import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from './identity.js';
+import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
+import { withMessageFile } from './refs-util.js';
+import { headCommit, headWithParents, type AppCommit } from './index-head.js';
 
 /**
  * Structured commit message inputs. The commit message body encodes:
@@ -32,7 +33,7 @@ export interface CommitMeta {
   /** Optional reasoning note. Markdown allowed. */
   reasoning?: string;
   /**
-   * Story 26.9 — machine-readable `key: value` lines, written after
+   * Machine-readable `key: value` lines, written after
    * `provenance:` and before `reasoning:`. Keys are `[a-z_]+`; values are a
    * single line (a newline would let a value forge another trailer).
    */
@@ -107,7 +108,7 @@ export async function gitAdd(cwd: string, paths: readonly string[]): Promise<voi
 }
 
 /**
- * Story 25.2 review: up to this many paths go on the command line; longer
+ * Up to this many paths go on the command line; longer
  * lists go through stdin (`--pathspec-from-file=- --pathspec-file-nul`),
  * which has no size limit.
  */
@@ -126,7 +127,7 @@ function pathspecInput(paths: readonly string[]): { input?: string } {
  *
  * The author/committer identity defaults to environment-configured git
  * settings unless overridden via `identity`. Production callers may pass a
- * deterministic identity (e.g., from .ancestry-manager.toml) so commits are
+ * deterministic identity (e.g., from .otlet.toml) so commits are
  * attributable to the user's git config rather than the host's.
  */
 export async function gitCommit(
@@ -134,12 +135,36 @@ export async function gitCommit(
   meta: CommitMeta,
   identity?: CommitIdentity,
   /**
-   * Story 25.2 — commit ONLY these paths (`git commit -- <paths>`), never
+   * Commit ONLY these paths (`git commit -- <paths>`), never
    * whatever else happens to be staged (another writer's files). Omit only
    * where the caller owns the whole index (migrations).
    */
   paths?: readonly string[],
 ): Promise<string> {
+  return (await commitWith(cwd, meta, identity, paths, headWithParents)).sha;
+}
+
+/**
+ * {@link gitCommit}, also returning the new commit's parents and changed paths
+ * with their blob ids (same number of git calls: one `log --raw` in place of
+ * the sha read), for an index-head advance (I-13).
+ */
+export async function gitCommitDetailed(
+  cwd: string,
+  meta: CommitMeta,
+  identity?: CommitIdentity,
+  paths?: readonly string[],
+): Promise<AppCommit> {
+  return commitWith(cwd, meta, identity, paths, headCommit);
+}
+
+async function commitWith<R>(
+  cwd: string,
+  meta: CommitMeta,
+  identity: CommitIdentity | undefined,
+  paths: readonly string[] | undefined,
+  readHead: (cwd: string) => Promise<R>,
+): Promise<R> {
   const message = formatCommitMessage(meta);
   return withCommitMessageFile(message, async (messageArgs) => {
     const args = [...identityConfigArgs(identity), 'commit', ...messageArgs, ...viaTokenTrailerArgs(identity)];
@@ -151,38 +176,42 @@ export async function gitCommit(
     }
     await git(cwd, args, paths !== undefined ? pathspecInput(paths) : {});
 
-    const sha = await git(cwd, ['rev-parse', 'HEAD']);
-    return sha;
+    return readHead(cwd);
   });
 }
 
 /**
- * Story 26.9 review — pass a commit message as a file (`-F <file>`), never as
+ * A commit that changes no file (an all-rejected merge: the
+ * decisions are history): `commit-tree` with HEAD's tree on top of HEAD, then
+ * the checked-out branch moves from HEAD only (never a forced move). Nothing
+ * staged by another writer can slip in, unlike `git commit --allow-empty`.
+ */
+export async function gitCommitEmpty(cwd: string, meta: CommitMeta, identity?: CommitIdentity): Promise<string> {
+  return (await gitCommitEmptyDetailed(cwd, meta, identity)).sha;
+}
+
+/** {@link gitCommitEmpty}, also returning the new commit's parent and (no) changes. */
+export async function gitCommitEmptyDetailed(cwd: string, meta: CommitMeta, identity?: CommitIdentity): Promise<AppCommit> {
+  const ref = (await git(cwd, ['symbolic-ref', '-q', 'HEAD'])).trim();
+  const head = (await git(cwd, ['rev-parse', 'HEAD'])).trim();
+  const via = viaTokenTrailerLine(identity);
+  const message = formatCommitMessage(meta) + (via ? `\n\n${via}` : '');
+  return withCommitMessageFile(message, async (messageArgs) => {
+    const sha = (await git(cwd, [...identityConfigArgs(identity), 'commit-tree', `${head}^{tree}`, '-p', head, ...messageArgs])).trim();
+    await git(cwd, ['update-ref', ref, sha, head]);
+    // Built on HEAD's own tree with HEAD as its one parent (the update-ref checks HEAD did not move): nothing changed.
+    return { sha, parents: [head], changes: [] };
+  });
+}
+
+/**
+ * Pass a commit message as a file (`-F <file>`), never as
  * one `-m` argument: a long message (an edited payload in a decision trailer)
  * would exceed the per-argument limit on Linux (E2BIG, ~128 KiB). The file
  * lives in a private temp folder and is removed afterwards.
  */
-export async function withCommitMessageFile<T>(message: string, fn: (messageArgs: string[]) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-commit-'));
-  const file = path.join(dir, 'message.txt');
-  try {
-    await writeFile(file, message, { encoding: 'utf8', mode: 0o600 });
-    return await fn(['-F', file]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-/**
- * Hard-reset working tree to HEAD (rollback uncommitted changes).
- *
- * Story 25.2: only for callers that own the whole working tree (forward-only
- * migrations at boot). Everything else uses `gitRestorePaths`, because a
- * hard reset also deletes other writers' uncommitted files (e.g. a batch's
- * staging files waiting for their chunk commit).
- */
-export async function gitResetHard(cwd: string): Promise<void> {
-  await git(cwd, ['reset', '--hard', 'HEAD']);
+export function withCommitMessageFile<T>(message: string, fn: (messageArgs: string[]) => Promise<T>): Promise<T> {
+  return withMessageFile(message, (file) => fn(['-F', file]));
 }
 
 /**
@@ -203,7 +232,7 @@ export async function gitStatus(cwd: string): Promise<Array<{ status: string; pa
 }
 
 /**
- * Story 25.2 review — of `paths`, those git can add and commit: the ones that
+ * Of `paths`, those git can add and commit: the ones that
  * exist on disk or are tracked in the index. A path that was deleted but
  * never tracked (e.g. clearing a translation that was never written) has
  * nothing to commit, and `git add` / `git commit --` would fail on it.
@@ -224,7 +253,7 @@ export async function committablePaths(cwd: string, paths: readonly string[]): P
     }),
   );
   if (missing.length === 0) return unique;
-  // Story 26.7: `git ls-files` has no --pathspec-from-file, so the paths go
+  // `git ls-files` has no --pathspec-from-file, so the paths go
   // on argv in slices (a long list used to make git exit and Node crash).
   const tracked = new Set<string>();
   for (let i = 0; i < missing.length; i += ARGV_PATH_LIMIT) {
@@ -238,7 +267,7 @@ export async function committablePaths(cwd: string, paths: readonly string[]): P
 export type PathSnapshot = Map<string, Buffer | null>;
 
 /**
- * Story 25.2 review — record what each path holds before a write, so a
+ * Record what each path holds before a write, so a
  * rollback can put back exactly that. (Restoring "to HEAD" deleted files
  * another writer had not committed yet, and lost earlier uncommitted edits.)
  */
@@ -258,7 +287,7 @@ export async function snapshotPaths(cwd: string, paths: readonly string[]): Prom
 }
 
 /**
- * Story 25.2 review — roll back to a snapshot: rewrite each path's previous
+ * Roll back to a snapshot: rewrite each path's previous
  * contents (or delete it if it did not exist), then unstage those paths.
  * Every step runs even if another fails; all failures are reported together.
  * No other file is touched.

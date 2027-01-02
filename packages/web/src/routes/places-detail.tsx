@@ -3,7 +3,7 @@ import { Typography } from '@mui/material';
 import { PlaceView } from '../features/place/PlaceView';
 
 /**
- * Story 5.1 — Place detail route. Replaces the Story 2.1 placeholder.
+ * Place detail route.
  */
 export default function PlacesDetail() {
   const { id } = useParams<{ id: string }>();

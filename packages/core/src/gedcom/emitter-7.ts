@@ -38,7 +38,7 @@ export interface EmitOptions {
   identity?: { name: string; email: string };
   /** Deterministic clock for tests. */
   now?: () => string;
-  /** Optional caller-supplied output path *inside* the data repo (under exports/). Defaults to exports/ancestry-manager-<ts>.ged. */
+  /** Optional caller-supplied output path *inside* the data repo (under exports/). Defaults to exports/otlet-<ts>.ged. */
   outputRelativePath?: string;
 }
 
@@ -55,12 +55,12 @@ export interface EmitResult {
   replayed?: boolean | undefined;
   /**
    * Full FidelityRecord set produced by this export, surfaced so callers can
-   * compute aggregate metrics (e.g., Story 1.10's material-loss roundtrip
+   * compute aggregate metrics (e.g., the material-loss roundtrip
    * report). Identical to the records written into the export fidelity report.
    */
   fidelityRecords: FidelityRecord[];
   /**
-   * Story 7.7 — entity counts walked by this export, by type. Surfaced so
+   * Entity counts walked by this export, by type. Surfaced so
    * server callers can return them to clients without re-walking the
    * filesystem. Always present (zero for types with no entities).
    */
@@ -73,7 +73,7 @@ export interface EmitResult {
   };
 }
 
-const AM_SOFTWARE_NAME = 'ancestry_manager';
+const AM_SOFTWARE_NAME = 'Otlet';
 const AM_SOFTWARE_VERSION = '2.0.2';
 
 /** Map canonical Person.sex → GEDCOM 7 SEX value. */
@@ -106,12 +106,12 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
   const slug = timestamp.replace(/[:.]/g, '-');
   const fidelityReportPath = path.posix.join('reports', `gedcom-export-${slug}.md`);
   const gedcomFilePath =
-    opts.outputRelativePath ?? path.posix.join('exports', `ancestry-manager-${slug}.ged`);
+    opts.outputRelativePath ?? path.posix.join('exports', `otlet-${slug}.ged`);
 
   const fidelity: FidelityRecord[] = [];
 
   // Load all entities by type.
-  // Story 8.2 AC24: Smart Groups are user-config (saved searches), not
+  // Smart Groups are user-config (saved searches), not
   // genealogy data — they are intentionally excluded from GEDCOM export.
   // The structural exclusion is by absence from this load list, NOT by a
   // filter; future top-level entity types must opt in explicitly here.
@@ -354,7 +354,7 @@ async function loadEntitiesOfType(
   dataRepoRoot: string,
   type: EntityType,
 ): Promise<EntityFile[]> {
-  // Story 26.6: both folder layouts, through the resolver.
+  // Both folder layouts, through the resolver.
   const out: EntityFile[] = [];
   for await (const { id } of listEntityFiles(dataRepoRoot, type)) {
     try {

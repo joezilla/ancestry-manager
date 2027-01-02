@@ -1,9 +1,10 @@
 import path from 'node:path';
+import { branchOfRoot } from '../config/branch-roots.js';
 import type { EntityType } from '../types/id.js';
 import type { Provenance } from '../types/frontmatter.js';
 
 /**
- * Story 21.1 — one signal after every successful canonical-store write.
+ * One signal after every successful canonical-store write.
  *
  * `withTransaction` calls the listeners registered for its data repo once
  * the files, the index and (unless deferred) the git commit have all
@@ -35,6 +36,8 @@ export interface CommitInfo {
   requestId: string;
   provenance: Provenance;
   commitSha?: string;
+  /** The branch the write landed on; absent means main. */
+  branch?: string;
 }
 
 export type CommitListener = (info: CommitInfo) => void;
@@ -66,7 +69,9 @@ export function onCommitted(dataRepoRoot: string, listener: CommitListener): () 
  * doesn't go through `withTransaction` (e.g. editing a staged payload).
  */
 export function notifyCommitted(dataRepoRoot: string, info: CommitInfo): void {
-  const set = listeners.get(keyOf(dataRepoRoot));
+  const branchOf = branchOfRoot(dataRepoRoot);
+  if (branchOf) info = { ...info, branch: branchOf.branch };
+  const set = listeners.get(branchOf ? branchOf.mainRoot : keyOf(dataRepoRoot));
   if (!set || set.size === 0) return;
   for (const l of [...set]) {
     try {
@@ -76,3 +81,45 @@ export function notifyCommitted(dataRepoRoot: string, info: CommitInfo): void {
     }
   }
 }
+
+/**
+ * A signal that branches or tags changed without a
+ * transaction commit (a branch opened, created or discarded, a review asked
+ * on a branch, a snapshot taken), so the sync scheduler backs them up soon.
+ * Separate from `onCommitted`: no entity changed, so nothing is refreshed.
+ */
+export type RefsListener = () => void;
+
+const refsListeners = new Map<string, Set<RefsListener>>();
+
+export function onRefsChanged(dataRepoRoot: string, listener: RefsListener): () => void {
+  const key = keyOf(dataRepoRoot);
+  let set = refsListeners.get(key);
+  if (!set) {
+    set = new Set();
+    refsListeners.set(key, set);
+  }
+  set.add(listener);
+  return () => {
+    const s = refsListeners.get(key);
+    if (!s) return;
+    s.delete(listener);
+    if (s.size === 0) refsListeners.delete(key);
+  };
+}
+
+/** Tell the listeners of the data repo (main's root, also when given a branch worktree) that refs changed. Never throws. */
+export function notifyRefsChanged(dataRepoRoot: string): void {
+  const branchOf = branchOfRoot(dataRepoRoot);
+  const set = refsListeners.get(branchOf ? branchOf.mainRoot : keyOf(dataRepoRoot));
+  if (!set || set.size === 0) return;
+  for (const l of [...set]) {
+    try {
+      l();
+    } catch {
+      // Observability must never break a write.
+    }
+  }
+}
+
+export { registerBranchRoot, unregisterBranchRoot } from '../config/branch-roots.js';

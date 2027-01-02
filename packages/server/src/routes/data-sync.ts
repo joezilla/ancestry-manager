@@ -1,6 +1,6 @@
 /**
- * Story 32.8 — sync this copy of the data repo with GitHub from the app, in
- * local mode too (server mode already syncs on a schedule, Story 28.5).
+ * Sync this copy of the data repo with GitHub from the app, in
+ * local mode too (server mode already syncs on a schedule).
  *
  *   GET  /api/sync/status[?check=true]  → where this copy stands against GitHub.
  *        `check=true` fetches first (network); without it, the last fetched refs.
@@ -12,7 +12,7 @@
  * Both are owner-only (capability `settings`).
  */
 import type { FastifyInstance } from 'fastify';
-import { aheadBehind, currentBranch, MAIN_BRANCH, syncWithRemote, upstreamName, upstreamStatus, UpstreamFetchError, type SyncResult } from '@ancestry-manager/core';
+import { aheadBehind, currentBranch, MAIN_BRANCH, syncWithRemote, upstreamName, upstreamStatus, UpstreamFetchError, safeErrorSummary, type SyncResult } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -33,7 +33,8 @@ export interface DataSyncStatus {
   checked_at: string | null;
   check_error: string | null;
   running: boolean;
-  last_sync: { at: string; outcome: SyncResult['outcome']; pulled: number; pushed: boolean; error?: string } | null;
+  /** `refs` (local mode): the branches and tags step of that sync, when it ran. */
+  last_sync: { at: string; outcome: SyncResult['outcome']; pulled: number; pushed: boolean; error?: string; refs?: NonNullable<SyncResult['refs']> } | null;
 }
 
 interface LocalState {
@@ -70,7 +71,8 @@ async function localStatus(ctx: ServerContext, check: boolean, now: () => string
       st.checkError = null;
       if (s.upstream !== null) return { ...withRemote, ahead: s.ahead, behind: s.behind, checked_at: st.checkedAt, check_error: null };
     } catch (err) {
-      st.checkError = err instanceof UpstreamFetchError ? 'GitHub could not be reached; the counts are from the last check' : (err as Error).message;
+      // A one-line, redacted summary (never git argv or raw stderr).
+      st.checkError = err instanceof UpstreamFetchError ? 'GitHub could not be reached; the counts are from the last check' : safeErrorSummary(err);
     }
   }
   const counts = await aheadBehind(ctx.dataRepoRoot, name.upstream).catch(() => null);
@@ -109,7 +111,7 @@ export function registerDataSyncRoutes(app: FastifyInstance, ctx: ServerContext)
         sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title: 'Conflict', status: 409, detail: 'a sync is already running', requestId: request.requestId }));
         return reply;
       }
-      await ctx.gitSync.runNow();
+      await ctx.gitSync.runNow({ manual: true });
       return serverStatus(ctx);
     }
     const st = stateFor(ctx.dataRepoRoot);
@@ -122,16 +124,16 @@ export function registerDataSyncRoutes(app: FastifyInstance, ctx: ServerContext)
     try {
       result = await st.running;
     } catch (err) {
-      result = { outcome: 'blocked', ahead: 0, behind: 0, pulled: 0, pushed: false, error: (err as Error).message };
+      result = { outcome: 'blocked', ahead: 0, behind: 0, pulled: 0, pushed: false, error: safeErrorSummary(err) };
     } finally {
       st.running = null;
     }
-    st.last = { at: now(), outcome: result.outcome, pulled: result.pulled, pushed: result.pushed, ...(result.error ? { error: result.error } : {}) };
+    st.last = { at: now(), outcome: result.outcome, pulled: result.pulled, pushed: result.pushed, ...(result.error ? { error: result.error } : {}), ...(result.refs ? { refs: result.refs } : {}) };
     if (!result.error) {
       st.checkedAt = st.last.at;
       st.checkError = null;
     }
-    request.log.info({ request_id: request.requestId, outcome: result.outcome, pulled: result.pulled, pushed: result.pushed }, 'data repo synced with GitHub from the app');
+    request.log.info({ request_id: request.requestId, outcome: result.outcome, pulled: result.pulled, pushed: result.pushed, ...(result.refs ? { refs_pushed: result.refs.pushed, refs_deleted: result.refs.deleted, refs_fetched: result.refs.fetched, refs_failed: result.refs.failed } : {}) }, 'data repo synced with GitHub from the app');
     return localStatus(ctx, false, now);
   });
 }

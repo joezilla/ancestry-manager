@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { usePersonDetail } from './use-person-detail';
 import { newRequestId } from '../../api/types';
@@ -84,9 +84,13 @@ describe('usePersonDetail', () => {
   });
 
   it('disables both queries when id is undefined', async () => {
-    renderHook(() => usePersonDetail(undefined), { wrapper: makeWrapper() });
-    // Give microtasks a chance to flush.
-    await new Promise((r) => setTimeout(r, 30));
+    const { result } = renderHook(() => usePersonDetail(undefined), { wrapper: makeWrapper() });
+    // Story 35.15 — the queries say they are disabled (idle, never started), so no fetch can follow
+    // (was: a 30 ms sleep before checking the spy).
+    await act(async () => {});
+    expect(result.current.entityQuery.fetchStatus).toBe('idle');
+    expect(result.current.backlinksQuery.fetchStatus).toBe('idle');
+    expect(result.current.entityQuery.isPending).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

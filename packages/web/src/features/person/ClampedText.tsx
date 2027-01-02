@@ -2,7 +2,7 @@ import { Box, ButtonBase, Typography } from '@mui/material';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 /**
- * Story 21.5 — long fact text (a description), clamped to a few lines with
+ * Long fact text (a description), clamped to a few lines with
  * "Show more" when it overflows. Paragraph breaks are kept.
  */
 export function ClampedText({ text, lines = 3 }: { text: string; lines?: number }) {

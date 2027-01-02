@@ -1,63 +1,41 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
-import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme as theme } from '../theme/rootlineTheme';
+import { describe, it, expect } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
 import { PlacePill } from './PlacePill';
+import type { PlaceResponse } from '../features/person/types';
+import { mockFetch, problem, reply } from '../test-utils/fetch';
+import { renderWithProviders } from '../test-utils/render';
 
-vi.mock('../api/entities', () => ({
-  getPlaceById: vi.fn(),
-}));
+// The real API client runs against a stubbed fetch (no vi.mock of api/entities); mockFetch
+// restores fetch itself and fails a test that asked a route it has no handler for.
 
-import { getPlaceById } from '../api/entities';
-
-function freshClient() {
-  return new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: 0 } },
-  });
-}
-
-function renderWith(ui: React.ReactElement) {
-  return render(
-    <MemoryRouter>
-      <ThemeProvider theme={theme}>
-        <QueryClientProvider client={freshClient()}>{ui}</QueryClientProvider>
-      </ThemeProvider>
-    </MemoryRouter>,
-  );
-}
-
-beforeEach(() => {
-  (getPlaceById as unknown as ReturnType<typeof vi.fn>).mockReset();
-});
+const skibbereen: PlaceResponse = {
+  frontmatter: {
+    id: 'PL-X',
+    type: 'place',
+    display_name: 'Skibbereen, Co. Cork, Ireland',
+    names: [
+      {
+        name: 'Skibbereen, Cork, UKGBI',
+        from: { precision: 'exact', value: '1801', surety: 'medium' },
+        to: { precision: 'exact', value: '1922', surety: 'medium' },
+      },
+    ],
+  } as PlaceResponse['frontmatter'],
+  body: '',
+};
 
 describe('PlacePill', () => {
-  it('renders nothing when placeId is undefined', () => {
-    const { container } = renderWith(<PlacePill placeId={undefined} year="1894" />);
+  it('renders nothing when placeId is undefined (and asks nothing)', () => {
+    const api = mockFetch();
+    const { container } = renderWithProviders(<PlacePill placeId={undefined} year="1894" />);
     expect(container.textContent).toBe('');
+    expect(api.calls).toEqual([]);
   });
 
   it('renders the historical name and year tag when a names[] entry matches', async () => {
-    (getPlaceById as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: {
-        frontmatter: {
-          id: 'PL-X',
-          type: 'place',
-          display_name: 'Skibbereen, Co. Cork, Ireland',
-          names: [
-            {
-              name: 'Skibbereen, Cork, UKGBI',
-              from: { precision: 'exact', value: '1801', surety: 'medium' },
-              to: { precision: 'exact', value: '1922', surety: 'medium' },
-            },
-          ],
-        },
-      },
-      requestId: 'req',
-    });
+    const api = mockFetch({ 'GET /api/get_entity': () => reply<PlaceResponse>(skibbereen) });
 
-    renderWith(<PlacePill placeId="PL-X" year="1894" />);
+    renderWithProviders(<PlacePill placeId="PL-X" year="1894" />);
     await waitFor(() => {
       expect(screen.getByText('Skibbereen, Cork, UKGBI')).toBeInTheDocument();
     });
@@ -65,5 +43,16 @@ describe('PlacePill', () => {
     // Anchor element points at the place detail route.
     const anchor = screen.getByRole('link');
     expect(anchor.getAttribute('href')).toBe('/places/PL-X');
+    expect(api.callsTo('GET /api/get_entity').map((c) => c.query.get('id'))).toEqual(['PL-X']);
+  });
+
+  it('renders nothing when the place cannot be loaded', async () => {
+    const api = mockFetch({ 'GET /api/get_entity': () => problem(404, 'Not found') });
+    const { container } = renderWithProviders(<PlacePill placeId="PL-GONE" year="1894" />);
+    await waitFor(() => expect(api.calls).toHaveLength(1));
+    // The 404 came from the place route itself, not from a route nobody answers.
+    expect(api.callsTo('GET /api/get_entity').map((c) => c.query.get('id'))).toEqual(['PL-GONE']);
+    await waitFor(() => expect(screen.queryByTestId('place-pill-skeleton')).toBeNull());
+    expect(container.textContent).toBe('');
   });
 });

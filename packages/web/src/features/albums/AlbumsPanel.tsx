@@ -1,10 +1,12 @@
-import { Box, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material';
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Box, IconButton, Tooltip, Typography } from '@mui/material';
+import { useEffect, useState, type DragEvent } from 'react';
+import { LibIcon, PanelRow } from '../../ui/PanelRow';
 import { Icon } from '../../ui';
 import type { AlbumNode, LibraryPhoto } from '../../api/photos';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { useCan } from '../../auth/use-can';
+import { BranchCountSuffix, ChangedTile } from '../../branch/ChangedParts';
+import { changedTitle, libraryCount, useLibraryChanges } from '../../branch/changed-view';
 import { ALBUM_DRAG_TYPE, descendants } from './album-tree';
 import { albumCount, countLabel, coverPhotos, isFiltered, matches, NEEDS, photoCount, type Library, type PhotoFilter } from './library';
 
@@ -15,7 +17,7 @@ import { albumCount, countLabel, coverPhotos, isFiltered, matches, NEEDS, photoC
  * inside, or onto a heading to move it up.
  */
 
-export type AlbumsView = { kind: 'gallery' } | { kind: 'photos' } | { kind: 'album'; albumId: string };
+export type AlbumsView = { kind: 'gallery' } | { kind: 'photos' } | { kind: 'changed' } | { kind: 'album'; albumId: string };
 
 export const PANEL_WIDTH = 280;
 
@@ -44,6 +46,7 @@ export function AlbumsPanel({
   fullWidth?: boolean | undefined;
 }) {
   const canWrite = useCan('write');
+  const changed = useLibraryChanges('photo');
   const byId = new Map(albums.map((a) => [a.album_id, a]));
   const selected = view.kind === 'album' ? view.albumId : null;
   // The panel shows the albums inside the open album, or beside it when it has none.
@@ -80,6 +83,9 @@ export function AlbumsPanel({
   const needsDateOnly = view.kind === 'photos' && filter.needs.length === 1 && filter.needs[0] === 'date' && !filter.people.length && !filter.places.length && !filter.from && !filter.to;
   const withSearch = (path: string) => (search ? `${path}?${search}` : path);
   const photosSearch = new URLSearchParams(search);
+  // The Changed view keeps the filter, like All photos (not the Needs a date job's).
+  const changedSearch = new URLSearchParams(needsDateOnly ? '' : search);
+  changedSearch.set('view', 'changed');
   photosSearch.set('view', 'photos');
 
   const albumRow = (a: AlbumNode, name?: string, drill = true) => {
@@ -96,13 +102,23 @@ export function AlbumsPanel({
         dim={filtered && n === 0}
         thumb={<Thumb photo={cover} />}
         title={name ?? a.title}
-        sub={filtered && n === 0 ? 'No matches' : countLabel(photos, filter) + (more && !filtered ? ` · ${albumCount(subs)}` : '')}
+        sub={
+          filtered && n === 0 ? (
+            'No matches'
+          ) : (
+            <>
+              {countLabel(photos, filter) + (more && !filtered ? ` · ${albumCount(subs)}` : '')}
+              <BranchCountSuffix ids={photos.map((p) => p.id)} />
+            </>
+          )
+        }
         chevron={more}
         onClick={() => {
           if (more) setFolder(a.album_id);
           onNavigate?.(more);
         }}
         testId={name ? `album-row-all-${a.album_id}` : `album-row-${a.album_id}`}
+        mark={a.album_id}
         drag={
           canWrite && !name
             ? {
@@ -147,6 +163,9 @@ export function AlbumsPanel({
             onClick={() => onNavigate?.(false)}
             testId="library-needs-date"
           />
+          {changed.active && (
+            <PanelRow to={`/albums?${changedSearch.toString()}`} selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.failed ? 'Couldn’t be loaded' : changed.loaded ? libraryCount(changed.changes.total, 'photo') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
+          )}
           <Box
             {...dropProps(null, '__root')}
             sx={{ display: 'flex', alignItems: 'center', mt: 2, pl: 1.25, borderRadius: 'var(--radius-md)', outline: over === '__root' ? '2px dashed var(--secondary-50)' : 'none' }}
@@ -200,81 +219,6 @@ export function AlbumsPanel({
           Drop on an album to move it inside, or on the heading to move it up.
         </Typography>
       )}
-    </Box>
-  );
-}
-
-export function PanelRow({
-  to,
-  selected,
-  dim,
-  thumb,
-  title,
-  sub,
-  chevron,
-  onClick,
-  testId,
-  drag,
-  dropping,
-  dropProps,
-}: {
-  to: string;
-  selected: boolean;
-  dim?: boolean | undefined;
-  thumb: ReactNode;
-  title: string;
-  sub: string;
-  chevron?: boolean | undefined;
-  onClick?: (() => void) | undefined;
-  testId?: string | undefined;
-  drag?: { onDragStart: (e: DragEvent) => void; onDragEnd: () => void } | undefined;
-  dropping?: boolean | undefined;
-  dropProps?: object | undefined;
-}) {
-  return (
-    <ButtonBase
-      component={Link}
-      to={to}
-      onClick={onClick}
-      aria-current={selected ? 'page' : undefined}
-      data-testid={testId}
-      draggable={!!drag}
-      {...(drag ?? {})}
-      {...(dropProps ?? {})}
-      sx={{
-        width: '100%',
-        minHeight: 56,
-        px: 1.25,
-        py: 0.75,
-        gap: 1.5,
-        justifyContent: 'flex-start',
-        textAlign: 'left',
-        borderRadius: 'var(--radius-md)',
-        color: 'var(--fg-1)',
-        backgroundColor: selected ? 'var(--accent-bg)' : dropping ? 'var(--secondary-95)' : 'transparent',
-        outline: dropping ? '2px dashed var(--secondary-50)' : 'none',
-        '&:hover': { backgroundColor: selected ? 'var(--accent-bg)' : 'var(--neutral-96)' },
-        '&.Mui-focusVisible': { outline: '2px solid var(--ring)', outlineOffset: -2 },
-      }}
-    >
-      <Box sx={{ width: 40, height: 40, flexShrink: 0, borderRadius: 'var(--radius-sm)', overflow: 'hidden', opacity: dim ? 0.35 : 1 }}>{thumb}</Box>
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <Typography noWrap sx={{ fontSize: 14, fontWeight: selected ? 600 : 500, lineHeight: 1.4, color: selected ? 'var(--accent)' : 'var(--fg-1)' }}>
-          {title}
-        </Typography>
-        <Typography noWrap sx={{ fontSize: 12, lineHeight: 1.4, color: 'var(--fg-3)' }}>
-          {sub}
-        </Typography>
-      </Box>
-      {chevron && <Icon name="chevron_right" style={{ color: 'var(--fg-3)' }} />}
-    </ButtonBase>
-  );
-}
-
-export function LibIcon({ name, on }: { name: string; on: boolean }) {
-  return (
-    <Box sx={{ width: '100%', height: '100%', backgroundColor: 'var(--surface-variant)', display: 'grid', placeItems: 'center' }}>
-      <Icon name={name} style={{ color: on ? 'var(--accent)' : 'var(--fg-2)' }} />
     </Box>
   );
 }

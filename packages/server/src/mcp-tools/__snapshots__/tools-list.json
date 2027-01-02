@@ -1,0 +1,4906 @@
+[
+  {
+    "name": "get_entity",
+    "description": "Fetch an entity by its stable ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(P|S|A|AR|E|PL|SG|AT|TD)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "query",
+    "description": "Structured query over the entity index (filter by type, tags, dates, etc.).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "person",
+            "source",
+            "artifact",
+            "place",
+            "event",
+            "smart_group"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_since": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ancestry_record_id": {
+          "type": "string"
+        },
+        "category_prefix": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200,
+          "pattern": "^category:[^\\x00-\\x1f\\\\]+$",
+          "description": "Match entities tagged with this `category:`-prefixed tag (exact or nested via `/`). E.g., 'category:family' matches 'category:family' AND 'category:family/reppot'."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "order_by": {
+          "type": "string",
+          "enum": [
+            "updated_desc",
+            "updated_asc",
+            "created_desc",
+            "created_asc",
+            "id"
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "search",
+    "description": "Full-text search over entity bodies and display names (FTS5).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_staged_writes",
+    "description": "List staged AI-peer writes (review queue feed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "rejected"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "proposed",
+                  "approved",
+                  "rejected"
+                ]
+              }
+            }
+          ]
+        },
+        "batch_id": {
+          "type": "string"
+        },
+        "target_entity": {
+          "type": "string"
+        },
+        "proposed_by_agent": {
+          "type": "string",
+          "description": "Substring match on the proposed_by_agent string."
+        },
+        "entity_type": {
+          "type": "string",
+          "enum": [
+            "person",
+            "source",
+            "artifact",
+            "place",
+            "event"
+          ],
+          "description": "Filters by target_entity ID prefix."
+        },
+        "surety": {
+          "type": "string",
+          "enum": [
+            "negligible",
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Exact match on the denormalized surety column. Only matches rows whose payload had a surety field."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_batches",
+    "description": "List AI-peer batches. Filter by status (open / closed / all). Returns paginated batch metadata for the review queue UI.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "all"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_source",
+    "description": "Propose a new Source entity (image, document, citation).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_image_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "image_local_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ancestry_source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "exif": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 200
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_evidence",
+    "description": "Propose new Evidence on an existing Source. AI-originated Evidence defaults to surety: medium (Top 10 Rule 6). Cite the scans it was read from with attachment_ids (Attachments of that Source). To mark where on a scan, add a region with update_source_regions (attachment_id + page, and a claim pointing at this evidence_id).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subject_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "default": []
+        },
+        "surety": {
+          "type": "string",
+          "enum": [
+            "negligible",
+            "low",
+            "medium",
+            "high",
+            "certain"
+          ]
+        },
+        "reasoning_note": {
+          "type": "string"
+        },
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^EV-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "attachment_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 50,
+          "description": "Story 20.5 — the scans/files (AT- ids) this Evidence was read from. Each must already be attached to the Source (its attachments[]) or be attached to it by an attach_to_entity staged in the same _batch_id."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "target_source_id",
+        "statement",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_note",
+    "description": "Propose a Note appended to an entity (staged for the researcher's review). The note is appended to the entity's Markdown body as its own \"## Note (timestamp, author)\" section and shown on the entity's Notes tab, rendered as GitHub-flavored Markdown with [[type:ID|text]] citations as links (see the body field).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_id": {
+          "type": "string",
+          "pattern": "^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The note text. Rendered as GitHub-flavored Markdown: headings, **bold**, *italic*, ~~strikethrough~~, lists, task lists (- [ ] / - [x]), tables, blockquotes, `code` and fenced code blocks, [links](https://…). A single line break is kept as a line break. Raw HTML is not rendered. Cite archive records inline with [[person:P-…]], [[source:S-…]], [[source:S-…#EV-…]] (an Evidence item) or [[place:PL-…]]; add |Text to set the link text, e.g. [[person:P-…|Otto]]. Citations become links in the app (not inside code spans or code blocks). Don't start a line with \"## Note (\" (reserved section header)."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "target_id",
+        "body",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "attach_to_entity",
+    "description": "Story 13.5 — Bind an existing Attachment entity (created via `POST /api/upload_attachment` + `create_attachment`) to a parent entity (Person / Source / Artifact / Event / Place) by stable ID. Appends to the parent's `attachments[]` frontmatter array.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_entity": {
+          "type": "string",
+          "pattern": "^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "primary_scan",
+            "supporting_scan",
+            "transcript",
+            "audio_clip",
+            "video_clip",
+            "gedcom_export",
+            "portrait",
+            "other"
+          ]
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "target_entity",
+        "attachment_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_conclusion",
+    "description": "Update a Person Conclusion (a fact): reasoning, preferred flag, its value (value_patch: shallow merge, null removes a key — e.g. add a description or title), its media (attachment_ids) and its citations (evidence_refs). Per FR60, writes are staged; approve via approve_staged_write. When preferred:true, atomically demotes sibling conclusions on the same fact to preferred:false in the same write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "conclusion_id": {
+          "type": "string",
+          "pattern": "^CO-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "preferred": {
+          "type": "boolean"
+        },
+        "value_patch": {
+          "type": "object",
+          "description": "Shallow merge into the fact's value object: keys are set, a key set to null is removed. Common keys: date, place_text, place_ref (PL-…), title (custom event name), description (the fact's text), value (plain text), spouse, spouse_ref (P-…).",
+          "additionalProperties": true
+        },
+        "attachment_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 50,
+          "description": "Media on this fact (AT- ids of existing Attachments, or created in the same _batch_id). Replaces the list; [] clears it."
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 100,
+          "description": "Evidence citations (S-…#EV-…). Replaces the list."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "entity_id",
+        "conclusion_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "delete_conclusion",
+    "description": "Delete a Person Conclusion (a fact) outright. Per FR60 the delete is staged; approve via approve_staged_write. Media records the fact linked are kept. If it was the preferred fact, no sibling is promoted. Git history keeps the old version. Give `reason` to say why (e.g. duplicate, wrong person).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "conclusion_id": {
+          "type": "string",
+          "pattern": "^CO-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Why the fact is removed, e.g. \"duplicate of CO-…\" or \"belongs to a different person\"."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "entity_id",
+        "conclusion_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_source_regions",
+    "description": "Replace a Source's regions[] array (send the full list, existing regions included: read them with get_entity) with normalized-coordinate rectangles. Each region names the scan it is drawn on (attachment_id, one of the Source's attachments) and, for a multi-page PDF, the page. A region's `attachment` field is its annotation (transcription / claim → evidence_id / note), not a file. Writes are staged per FR60.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "regions": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^REG-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "shape": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "rectangle"
+                  },
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "w": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "h": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x",
+                  "y",
+                  "w",
+                  "h"
+                ],
+                "additionalProperties": false
+              },
+              "attachment_id": {
+                "type": "string",
+                "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "Story 20.5 — the scan/file this region is drawn on: one of the Source's attachments[] (or attached in the same _batch_id). Omit only for a Source with a single image."
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Story 20.5 — 1-based page of a multi-page attachment (PDF). Requires attachment_id."
+              },
+              "attachment": {
+                "description": "The region's annotation (NOT a file): a transcription, a claim pointing at an Evidence id, or a note. The file is attachment_id.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "transcription"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "language": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "claim"
+                      },
+                      "evidence_id": {
+                        "type": "string",
+                        "pattern": "^EV-[0-9A-HJKMNP-TV-Z]{26}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "evidence_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "note"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "created": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "created_by": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "shape",
+              "created",
+              "created_by"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "entity_id",
+        "regions",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_source_metadata",
+    "description": "Update a Source's editable metadata fields (title, author, date_published, document_date, repository, tags, visibility, source_type, external_image_url, retained_without_transcription). document_date is when the document itself was written (a letter's date; collections sort by it), a DateValue such as {precision: \"exact\", value: \"1923-04-12\", surety: \"high\"}; null clears it. Per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "frontmatter": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "source_id",
+        "frontmatter",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_place_metadata",
+    "description": "Update a Place's editable metadata fields (display_name, names, hierarchy, coordinates, tags, visibility). Per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "place_id": {
+          "type": "string",
+          "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "frontmatter": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "place_id",
+        "frontmatter",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "mark_disambiguation_relation",
+    "description": "Record a disambiguation relation between two Persons sharing a display name. Either \"different\" (skip from merge-suggester) or \"candidate_same\" (queue for merge consideration with a reasoning note). Per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity_id_a": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "entity_id_b": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "relation": {
+          "type": "string",
+          "enum": [
+            "different",
+            "candidate_same"
+          ]
+        },
+        "reasoning": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "entity_id_a",
+        "entity_id_b",
+        "relation",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_artifact",
+    "description": "Propose a new Artifact entity (medal, bible, photograph, letter, etc.). Mints an AR-<ULID> accession id; per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the object is and its story; becomes the artifact's body. Rendered as GitHub-flavored Markdown: headings, **bold**, *italic*, ~~strikethrough~~, lists, task lists (- [ ] / - [x]), tables, blockquotes, `code` and fenced code blocks, [links](https://…). A single line break is kept as a line break. Raw HTML is not rendered. Cite archive records inline with [[person:P-…]], [[source:S-…]], [[source:S-…#EV-…]] (an Evidence item) or [[place:PL-…]]; add |Text to set the link text, e.g. [[person:P-…|Otto]]. Citations become links in the app (not inside code spans or code blocks)."
+        },
+        "current_custodian_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact_type": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "private",
+            "family_only",
+            "public"
+          ]
+        },
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "description",
+        "current_custodian_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_artifact_metadata",
+    "description": "Update an Artifact's editable metadata fields (display_name, description, current_custodian_id, artifact_type, tags, visibility, condition_notes, custody_chain, acquisition_records). Per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "frontmatter": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "artifact_id",
+        "frontmatter",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_person",
+    "description": "Propose a new Person entity. Initial conclusions[] and relations[] are empty.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sex": {
+          "type": "string",
+          "enum": [
+            "male",
+            "female",
+            "unknown",
+            "other"
+          ]
+        },
+        "ancestry_record_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "private",
+            "family_only",
+            "public"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 200
+        },
+        "living": {
+          "type": "boolean"
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "display_name",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_person_metadata",
+    "description": "Update a Person's editable metadata fields (display_name, sex, ancestry_record_id, visibility, tags, living). Per FR60 the write is staged. Portrait attachment uses attach_portrait_to_person, not this op.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "frontmatter": {
+          "type": "object",
+          "properties": {
+            "display_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "sex": {
+              "type": "string",
+              "enum": [
+                "male",
+                "female",
+                "unknown",
+                "other"
+              ]
+            },
+            "ancestry_record_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "visibility": {
+              "type": "string",
+              "enum": [
+                "private",
+                "family_only",
+                "public"
+              ]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "maxItems": 200
+            },
+            "living": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "entity_id",
+        "frontmatter",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_conclusion",
+    "description": "Append a new Conclusion to a Person's conclusions[]. Atomically demotes sibling conclusions on the same fact to preferred:false when preferred:true. Per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target_entity": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "fact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "value": {},
+        "surety": {
+          "type": "string",
+          "enum": [
+            "negligible",
+            "low",
+            "medium",
+            "high",
+            "certain"
+          ]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 100
+        },
+        "reasoning": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "qualifiers": {
+          "type": "object",
+          "properties": {
+            "start_time": {
+              "type": "string"
+            },
+            "end_time": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "preferred": {
+          "type": "boolean"
+        },
+        "attachment_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "uniqueItems": true,
+          "maxItems": 50,
+          "description": "Story 21.5 — media on this fact (AT- ids of existing Attachments, or created in the same _batch_id)."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "target_entity",
+        "fact",
+        "value",
+        "surety",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_person_relations",
+    "description": "Add / update / delete a relation in Person.relations[]. Optional auto_mirror (default ON) queues a paired write on the other person in the same transaction.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "add",
+            "update",
+            "delete"
+          ]
+        },
+        "auto_mirror": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "parent",
+            "child",
+            "spouse",
+            "partner",
+            "sibling",
+            "guardian",
+            "ward",
+            "godparent",
+            "godchild"
+          ]
+        },
+        "other_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "surety": {
+          "type": "string",
+          "enum": [
+            "negligible",
+            "low",
+            "medium",
+            "high",
+            "certain"
+          ]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "qualifiers": {
+          "type": "object",
+          "properties": {
+            "start_time": {
+              "type": "string"
+            },
+            "end_time": {
+              "type": "string"
+            },
+            "end_reason": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "reasoning": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "pedigree": {
+          "type": "string",
+          "enum": [
+            "birth",
+            "adoptive",
+            "candidate"
+          ]
+        },
+        "relation_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "patch": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "entity_id",
+        "action",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "attach_portrait_to_person",
+    "description": "Validate an image attachment (jpg/png/heic/tiff, ≤25 MB) under attachments/img/ and set it as the Person.portrait_attachment_id. Per FR60 the write is staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "person_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "attachment_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "person_id",
+        "attachment_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_attachment",
+    "description": "Story 13.4 — Register an already-uploaded binary as a first-class Attachment entity. Pair with `POST /api/upload_attachment` (HTTP side-channel for the binary). `target_entity` chaining lands in Story 13.6.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "img",
+            "doc",
+            "audio",
+            "video",
+            "text",
+            "gedcom",
+            "bin"
+          ]
+        },
+        "mime": {
+          "type": "string",
+          "minLength": 1
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "blob",
+            "git"
+          ],
+          "description": "Story 26.4 — from upload_attachment: blob (no local_path) or git (with local_path). Defaults to blob when local_path is absent."
+        },
+        "local_path": {
+          "type": "string",
+          "pattern": "^attachments\\/(img|doc|audio|video|text|gedcom|bin)\\/[A-Za-z0-9._-]+\\.[A-Za-z0-9]+$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "original_filename": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width_px": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height_px": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "extracted_text_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "attachment_id",
+        "kind",
+        "mime",
+        "sha256",
+        "size_bytes",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_person_attachments",
+    "description": "Edit a person's gallery entries (their attachments[]): set or clear a caption (null clears), change the role (portrait, primary_scan, supporting_scan, other), or remove an entry from the person. Removing only unlinks it; the Attachment record stays (facts may still use it). To add media use upload_attachment → create_attachment → attach_to_entity; to put media on a fact use update_conclusion attachment_ids; to set the profile photo use attach_portrait_to_person. Staged; approve via approve_staged_write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "person_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "edits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "attachment_id": {
+                "type": "string",
+                "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 500,
+                "description": "New caption; null removes it."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "portrait",
+                  "primary_scan",
+                  "supporting_scan",
+                  "other"
+                ]
+              },
+              "remove": {
+                "const": true,
+                "description": "Take the entry off the person (the Attachment record stays)."
+              }
+            },
+            "required": [
+              "attachment_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "person_id",
+        "edits",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_album",
+    "description": "Create a photo album, optionally inside another album (parent_id). Albums hold photos in order; a photo can be in several albums. Staged; approve via approve_staged_write. Returns the new album id in the staged payload.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "family-history",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown."
+        },
+        "date_range": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Free text, e.g. '1920s–1950s'."
+        },
+        "original_artifact_id": {
+          "type": "string",
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The physical album, if recorded as an Artifact."
+        },
+        "parent_id": {
+          "type": "string",
+          "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "title",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_album",
+    "description": "Rename, move (parent_id; null makes it top-level; an album cannot move into itself or its own sub-albums), describe, or set the cover of a photo album. Fields set to null are cleared. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "album_id": {
+          "type": "string",
+          "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "family-history",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown."
+        },
+        "date_range": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "original_artifact_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "cover_photo_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Must be one of the album’s photos."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "album_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_album_items",
+    "description": "Add photos to an album (at position, default the end), remove them (the photo itself stays), or set the full order. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "album_id": {
+          "type": "string",
+          "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 5000
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "album_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_photo",
+    "description": "Create a photo from an uploaded image (front_attachment_id; upload with upload_attachment + create_attachment first), optionally with the back of the print, details, people (person_id or a label, with an optional face box) and the albums to add it to. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "front_attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "back_attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "album_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 20
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "When it was taken, as written: '12 May 1921', 'abt. 1925', 'summer 1938'."
+        },
+        "place_ref": {
+          "type": "string",
+          "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "place_text": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown notes about the picture."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(P-[0-9A-HJKMNP-TV-Z]{26}#CO-[0-9A-HJKMNP-TV-Z]{26}|E-[0-9A-HJKMNP-TV-Z]{26})$"
+          },
+          "maxItems": 50,
+          "description": "What it shows: a person’s fact (P-…#CO-…, e.g. their marriage) or an Event (E-…). Replaces the list."
+        },
+        "back_text": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 10000,
+              "description": "What is written on the back, as written (keep spelling and line breaks)."
+            },
+            "language": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "translation": {
+              "type": "string",
+              "maxLength": 10000
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "original_artifact_id": {
+          "type": "string",
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The physical print, if recorded as an Artifact."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 50
+        },
+        "people": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "region": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "w": {
+                    "type": "number"
+                  },
+                  "h": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "w",
+                  "h"
+                ],
+                "additionalProperties": false,
+                "description": "Face box on the front, as fractions of the width/height (0..1)."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "front_attachment_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_photo",
+    "description": "Edit a photo: title, date, place, notes, events (replaces the list), the back image and its transcription (back_text: what is written, its language and a translation — when you transcribe a back, quote the handwriting in your reasoning), and the people in it: people_add (person_id or a label for someone unknown, optional face box), people_update (by face id; null clears a field), people_remove. Fields set to null are cleared. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "photo_id": {
+          "type": "string",
+          "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "When it was taken, as written: '12 May 1921', 'abt. 1925', 'summer 1938'."
+        },
+        "place_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "place_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown notes about the picture."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(P-[0-9A-HJKMNP-TV-Z]{26}#CO-[0-9A-HJKMNP-TV-Z]{26}|E-[0-9A-HJKMNP-TV-Z]{26})$"
+          },
+          "maxItems": 50,
+          "description": "What it shows: a person’s fact (P-…#CO-…, e.g. their marriage) or an Event (E-…). Replaces the list."
+        },
+        "back_text": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "description": "What is written on the back, as written (keep spelling and line breaks)."
+                },
+                "language": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "translation": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "original_artifact_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The physical print, if recorded as an Artifact."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 50
+        },
+        "front_attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "back_attachment_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "people_add": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "region": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "w": {
+                    "type": "number"
+                  },
+                  "h": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "w",
+                  "h"
+                ],
+                "additionalProperties": false,
+                "description": "Face box on the front, as fractions of the width/height (0..1)."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "people_update": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^FACE-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "person_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 200
+              },
+              "region": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Face box on the front, as fractions of the width/height (0..1)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "people_remove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^FACE-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 200
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "photo_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_collection",
+    "description": "Create a collection: a titled, described set of sources (e.g. a family's letters), optionally inside another collection (parent_id) and with its first sources. Adding a source never changes or re-uploads it. Titles are unique among siblings (case-insensitive): if one with this title already sits under the same parent, nothing is created and the answer is {status: \"exists\", collection_id}; if the same create is already waiting for review, {status: \"already_proposed\"}. New collections are private. Staged; approve via approve_staged_write. The new id is collection_id in the staged payload.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown."
+        },
+        "parent_id": {
+          "type": "string",
+          "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The collection to create it in; omit for a top-level collection."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000,
+          "description": "Sources to put in it straight away."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "title",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_collection",
+    "description": "Rename, describe or move a collection (parent_id; null makes it top-level; a collection cannot move into itself or its own sub-collections, and titles stay unique among siblings). Answers {status: \"unchanged\"} when it already looks like that. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "collection_id": {
+          "type": "string",
+          "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown; replaces the description."
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "collection_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_collection_items",
+    "description": "Add sources to a collection or remove them (the source itself is never changed, deleted or re-uploaded), and add or remove sub-collections (adding moves that collection under this one; removing makes it top-level). Items already in place are skipped, so re-running is safe; when nothing would change the answer is {status: \"unchanged\"}. Up to 1000 ids per list. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "collection_id": {
+          "type": "string",
+          "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "add_sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000
+        },
+        "remove_sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000
+        },
+        "add_subcollections": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000
+        },
+        "remove_subcollections": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 1000
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "collection_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_source_people",
+    "description": "Set who wrote a source, who received it and who is mentioned in it: add and remove {person_id, role} entries (role: writer, recipient or mentioned; a source can have several people in each role, and one person can hold several roles), or replace the whole list with set. Separate from evidence: existing evidence and its links are not touched. Entries already in place are skipped; when nothing would change the answer is {status: \"unchanged\"}. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "writer",
+                  "recipient",
+                  "mentioned"
+                ]
+              }
+            },
+            "required": [
+              "person_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "writer",
+                  "recipient",
+                  "mentioned"
+                ]
+              }
+            },
+            "required": [
+              "person_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500
+        },
+        "set": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "writer",
+                  "recipient",
+                  "mentioned"
+                ]
+              }
+            },
+            "required": [
+              "person_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "The complete list; use instead of add/remove. An empty list removes everyone."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "source_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_attachment_transcription",
+    "description": "Set the transcription of a document attachment (PDF, scan, letter image) as Markdown, stored on the Attachment itself — don't upload a transcription as a separate file. Keep the original spelling; note uncertain readings. Optional language. An empty transcription clears it. Staged; approve via approve_staged_write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "transcription": {
+          "type": "string",
+          "maxLength": 500000,
+          "description": "Markdown. '' clears it."
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 60,
+          "description": "e.g. 'nl', 'de', 'Early Modern Dutch'. null clears."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "attachment_id",
+        "transcription",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_attachment_translation",
+    "description": "Add or replace a translation of a document attachment into one language (BCP 47 code: en, de, en-GB), as Markdown. Each translation is its own file; the transcription itself (update_attachment_transcription) stays as written. An empty translation removes it. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "language": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+          "description": "BCP 47 code: en, de, en-GB."
+        },
+        "translation": {
+          "type": "string",
+          "maxLength": 500000,
+          "description": "Markdown. '' removes this translation."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "attachment_id",
+        "language",
+        "translation",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_evidence_attachments",
+    "description": "Set the attachments (scans, PDFs) an evidence item points at: attachment_ids replaces the list; [] clears it. Each attachment must exist. Staged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^EV-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "attachment_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "source_id",
+        "evidence_id",
+        "attachment_ids",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_source_attachments",
+    "description": "Edit a source's attached files (its attachments[]): set or clear a caption (null clears), change the role, or remove an entry from the source. Removing only unlinks it; the Attachment record stays. To change which files an evidence item points at use update_evidence_attachments. Staged; approve via approve_staged_write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "edits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "attachment_id": {
+                "type": "string",
+                "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 500,
+                "description": "New caption; null removes it."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "primary_scan",
+                  "supporting_scan",
+                  "transcript",
+                  "audio_clip",
+                  "video_clip",
+                  "gedcom_export",
+                  "other"
+                ]
+              },
+              "remove": {
+                "const": true,
+                "description": "Take the entry off the source (the Attachment record stays)."
+              }
+            },
+            "required": [
+              "attachment_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "source_id",
+        "edits",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "approve_staged_write",
+    "description": "Approve a staged AI-peer write. Applies the proposed change via the operation registry; produces one git commit with the approval + the canonical write. For retry safety: callers SHOULD supply `approval_request_id` (a fresh ULID); without it, a retry after transport disconnect mints a NEW key and the second call will fail with a terminal-state error even though the first succeeded.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "staged_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "human_reasoning": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approval_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "staged_request_id",
+        "human_reasoning"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "reject_staged_write",
+    "description": "Reject a staged AI-peer write. The canonical store is unchanged; the staging file is flipped to rejected status in a separate commit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "staged_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "human_reasoning": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rejection_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "staged_request_id",
+        "human_reasoning"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bulk_approve_staged_writes",
+    "description": "Approve many staged writes in one call: a whole batch (batch_id) or a list of staged_request_ids. Writes apply in the order they were proposed; within a batch, create_attachment applies before attach_to_entity. Returns counts and a per-item status (approved, failed with a problem, or skipped_terminal if already approved/rejected). A failed item does not stop the others.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$",
+          "description": "Approve every still-proposed write in this batch (the _batch_id / start_batch id they were staged with), in the order they were proposed. Any size; runs in chunks of 500."
+        },
+        "staged_request_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "minItems": 1,
+          "maxItems": 500,
+          "uniqueItems": true,
+          "description": "Or: these staged writes (1–500). Give batch_id or staged_request_ids, not both."
+        },
+        "human_reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Why these writes are being approved; recorded in the commit."
+        },
+        "bulk_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key (fresh ULID) for a staged_request_ids call: a retry with the same key returns the stored result. Not used with batch_id, where a retry simply finds nothing left to do."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "human_reasoning"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bulk_reject_staged_writes",
+    "description": "Reject many staged writes in one call: a whole batch (batch_id) or a list of staged_request_ids. The canonical store is unchanged; rejected create_attachment uploads have their stored binary removed. Returns counts and a per-item status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$",
+          "description": "Reject every still-proposed write in this batch (the _batch_id / start_batch id they were staged with), in the order they were proposed. Any size; runs in chunks of 500."
+        },
+        "staged_request_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "minItems": 1,
+          "maxItems": 500,
+          "uniqueItems": true,
+          "description": "Or: these staged writes (1–500). Give batch_id or staged_request_ids, not both."
+        },
+        "human_reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Why these writes are being rejected; recorded in the commit."
+        },
+        "bulk_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key (fresh ULID) for a staged_request_ids call: a retry with the same key returns the stored result. Not used with batch_id, where a retry simply finds nothing left to do."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "human_reasoning"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "upload_attachment",
+    "description": "Upload a file (scan, photo, PDF, audio, text, GEDCOM) into the archive, up to 25 MB. Send the bytes as base64. The server checks the real file type from its content and stores it: in the blob store when one is configured (storage: blob, no local_path; text files stay in git), else under attachments/<kind>/ (storage: git, with local_path). It returns attachment_id, sha256, kind, mime, size_bytes, storage, local_path (git only), original_filename and batch_id. With file storage (R2/S3) the file is stored on the server at once and sent to file storage in the background: blob_state is queued until it arrives there, then stored; either way it is usable at once. This step is not staged. Next, call create_attachment with those fields verbatim (and the same _batch_id), then attach_to_entity to link it to a Source, Person, etc.; those two are staged and can be approved together. For larger files use the HTTP route POST /api/upload_attachment (multipart).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Original file name with extension, e.g. \"st-marien-1752-p14.jpg\". Sanitized for storage."
+        },
+        "content_base64": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file content, base64 (standard alphabet, padding optional, no data: prefix)."
+        },
+        "mime": {
+          "type": "string",
+          "description": "Optional declared MIME type. When given it must match what the content is; when omitted the detected type is used (text files: from the extension)."
+        },
+        "_batch_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$",
+          "description": "Optional batch to group this upload with its create_attachment / attach_to_entity writes."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "filename",
+        "content_base64"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "add_todo",
+    "description": "Flag an issue to resolve about a record (usually a person): something missing, inconsistent, duplicated, unsourced, or an open question. Written directly (not staged) — to-dos are research notes, not facts. Check list_todos first to avoid duplicates. Returns the to-do.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "string",
+          "pattern": "^(P|S|AR|A|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The record it is about: P-… (person), S-…, AR-… (or an older A-…), PL-…, E-…."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "One line: what is missing or wrong."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "missing",
+            "inconsistent",
+            "duplicate",
+            "unsourced",
+            "question",
+            "other"
+          ],
+          "description": "missing (a source, fact or media that should exist), inconsistent (records disagree), duplicate, unsourced (a claim with no evidence), question (open research question), other."
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown: what you found, where, and what would resolve it."
+        },
+        "refs": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$"
+          },
+          "description": "What it points at: records or parts of them, e.g. P-…#CO-… (a fact), S-…#EV-… (evidence), P-…#REL-… (a relation), AT-… (media)."
+        },
+        "check": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "description": "Optional: the get_tree_quality check id this to-do resolves (e.g. no-birth), so the quality page shows it as handled."
+        },
+        "_provenance": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "prompt_template_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ]
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key (fresh ULID): a retry with the same id returns the original result."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "subject",
+        "title",
+        "kind",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_todo",
+    "description": "Update a to-do: close it (status done, with a resolution saying how), mark it wontfix, reopen it, or edit its title, kind, priority, details or refs. Written directly (not staged).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^TD-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "One line: what is missing or wrong."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "missing",
+            "inconsistent",
+            "duplicate",
+            "unsourced",
+            "question",
+            "other"
+          ],
+          "description": "missing (a source, fact or media that should exist), inconsistent (records disagree), duplicate, unsourced (a claim with no evidence), question (open research question), other."
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Markdown: what you found, where, and what would resolve it."
+        },
+        "refs": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$"
+          },
+          "description": "What it points at: records or parts of them, e.g. P-…#CO-… (a fact), S-…#EV-… (evidence), P-…#REL-… (a relation), AT-… (media)."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "done",
+            "wontfix"
+          ]
+        },
+        "resolution": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "How it was resolved, or why it will not be."
+        },
+        "_provenance": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "prompt_template_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ]
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key (fresh ULID): a retry with the same id returns the original result."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_todos",
+    "description": "List to-dos, highest priority first: for one record (subject) or across the archive. Defaults to open ones. Read the details with get_entity on the TD- id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "string",
+          "pattern": "^(P|S|AR|A|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "wontfix"
+            ]
+          },
+          "description": "Default ['open']."
+        },
+        "kind": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "inconsistent",
+              "duplicate",
+              "unsourced",
+              "question",
+              "other"
+            ]
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_tree_quality",
+    "description": "How solid the tree is, weighted toward the home person's own line (direct ancestors count most). No arguments: the overall score (0–100, red/amber/green), four areas (missing data, inconsistencies, evidence gaps, duplicates) and every check ranked by impact. With check: the people it affects, ancestors first, each with details and refs. With person_id: that person's record score and issues. Use it to choose what to work on; flag what you cannot fix now with add_todo (pass check so it shows as handled).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "check": {
+          "type": "string",
+          "enum": [
+            "no-birth",
+            "no-death",
+            "no-parents",
+            "vague-date",
+            "place-unlinked",
+            "no-sex",
+            "death-before-birth",
+            "lifespan",
+            "parent-age",
+            "born-after-parent-died",
+            "conflicting-facts",
+            "one-sided-relation",
+            "parents-same-sex",
+            "unsourced-fact",
+            "low-surety",
+            "media-not-on-fact",
+            "uncited-evidence",
+            "possible-duplicate"
+          ]
+        },
+        "person_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "home": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Whose line to weight (default: the archive's first person)."
+        },
+        "lineage": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "ancestor",
+              "close",
+              "other"
+            ]
+          },
+          "description": "With check: only these people."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "With check: rows to return (default 50)."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "include_stats": {
+          "type": "boolean",
+          "description": "Also return repository statistics (contents, tree shape, activity, storage)."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "audit_blobs",
+    "description": "Read-only audit of the blob store against the attachment records: records whose file is missing from the store, stored files nothing references, size mismatches and files shared by several records (stored once). Re-hashing every stored file is not offered here (it downloads the whole store); the owner runs blobs:audit --verify for that. Changes nothing. Needs a configured blob store.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_unreferenced_attachments",
+    "description": "Read-only: stored attachment files that no record, open proposal or pending upload references, split into deletable (older than the grace period, default 7 days, and not referenced or uploaded within it), within the grace period, and of unknown age. Deletion is not available to agents; tell the owner to run blobs:gc if clean-up is wanted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "grace_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Grace period in days (default 7)."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_albums",
+    "description": "All photo albums, flat (parent_id gives the nesting), with photo counts and covers.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_album",
+    "description": "One album: title, description, where it sits (breadcrumb), its sub-albums and its photos in order (summaries; use get_photo for details).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "album_id": {
+          "type": "string",
+          "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "album_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_photo",
+    "description": "One photo: front and back image attachment ids (read the images with your attachment tools), date, place, people (face id, person or label, face box), events it shows, the back's transcription, notes, albums, and event_options (facts of the people tagged, to link with update_photo events).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "photo_id": {
+          "type": "string",
+          "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "photo_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_photos",
+    "description": "Find photos: of a person (person_id), at a place (place_ref), showing an event (event: P-…#CO-… fact, E-… event, or a bare P-… for any of their facts), in an album, with nobody tagged (untagged), or with a back image that has not been transcribed yet (back_untranscribed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "person_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "place_ref": {
+          "type": "string",
+          "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "event": {
+          "type": "string"
+        },
+        "album_id": {
+          "type": "string",
+          "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "untagged": {
+          "type": "boolean"
+        },
+        "back_untranscribed": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_collections",
+    "description": "All collections of sources, flat (parent_id gives the nesting), with how many sources and sub-collections each holds.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_collection",
+    "description": "One collection: title, description, breadcrumb, sub-collections, and its sources sorted by document date (the date the document was written, e.g. a letter's date; undated last), each with its people and roles. Filter by person_id (optionally one role: writer, recipient, mentioned) and year; include_subcollections also lists the sources of every collection below it. Also returns the filter options: the people (with counts) and years that occur. Paged with limit (default 200, max 1000) and offset.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "collection_id": {
+          "type": "string",
+          "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "person_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "writer",
+            "recipient",
+            "mentioned"
+          ]
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
+        },
+        "include_subcollections": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "collection_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_source_people",
+    "description": "The people on a source and their roles (writer, recipient, mentioned), the source's document date, and the collections it is in. Change them with update_source_people (and the date with update_source_metadata document_date).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_attachment_translation",
+    "description": "One translation of a document attachment, as Markdown. get_entity on the attachment lists its translations (translations[]: language, path) and holds the transcription as its body.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "language": {
+          "type": "string",
+          "description": "BCP 47 code: en, de, en-GB."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "attachment_id",
+        "language"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "start_batch",
+    "description": "Open a new AI-peer batch. Returns a `batch_id` that subsequent write tool calls can pass as `_batch_id` to group their staged writes together. Close the batch with `end_batch` when done.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "end_batch",
+    "description": "Close an open batch. After end_batch, no further write tool calls may stage against this batch_id (409 if attempted). Returns the final `total_writes` count.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "batch_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "batch_id",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "export_gedcom_7",
+    "description": "Export the canonical archive as GEDCOM 7. Commits a .ged file under exports/ and a markdown fidelity report under reports/ in one atomic git commit. Returns paths + fidelity summary.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "output_relative_path": {
+          "type": "string",
+          "pattern": "^exports/(?:[^/\\0]+/)*[^/\\0]+\\.ged$",
+          "description": "Optional. Path inside the data repo (must start with exports/, basename must be \"<stem>.ged\"). Defaults to exports/otlet-<iso>.ged."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_branches",
+    "description": "List the branches of the archive: main (the research) first, then the others, each with its title, purpose, kind (ai, plain…), who opened it, how many changes it has that main lacks (ahead) and main has that it lacks (behind), whether review was requested, proposals still waiting on it, and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it. review_requested: true lists only the branches waiting for review (they appear in the researcher's review queue beside proposals; decide one record by record with merge_branch).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_requested": {
+          "type": "boolean",
+          "description": "true: only branches whose review was requested and that have not changed since; false: the other branches. Either way main is left out."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "diff_entity",
+    "description": "Compare one record (person, source, place…) between two points of the archive, field by field, with the notes as line changes. `from` and `to` each take main, a branch name, a snapshot tag (snap/…) or a commit SHA. The answer is added, deleted, modified, moved (same content, new folder) or unchanged, with `names` for the records it mentions. The branch argument is not used here; pass refs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Record id, e.g. P-…"
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 250,
+          "description": "main, a branch, snap/<slug>, or a commit SHA."
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 250,
+          "description": "main, a branch, snap/<slug>, or a commit SHA."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_branch_changes",
+    "description": "What a branch changed, compared with where it left main: counts per record type, all changed ids and each record's kind (summary.status: added, modified or deleted; first page), then the changes field by field, a page at a time. Pass the returned next_cursor to get the next page. `kinds` keeps only added, modified or deleted records (e.g. kinds: [\"deleted\"] lists what the branch deleted, with each record's name). The branch argument is not used here; pass the branch as `name`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The branch (not main)."
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "person",
+              "source",
+              "artifact",
+              "place",
+              "event",
+              "smart_group",
+              "attachment",
+              "saved_view",
+              "todo",
+              "album",
+              "photo",
+              "collection"
+            ]
+          },
+          "maxItems": 12,
+          "description": "Only these record types (person, source, place…)."
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "added",
+              "modified",
+              "deleted"
+            ]
+          },
+          "maxItems": 3,
+          "description": "Only these kinds of change: added, modified, deleted."
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "next_cursor from the previous page."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Changes per page (default 50)."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "open_branch",
+    "description": "Open your own branch for bulk or coherent work (an import, a family line, more than about 20 writes). It is named ai/<you>/<title> and starts from main (or from a snapshot, `from: \"snap/<slug>\"`). Then pass its name as `branch` on every call: your writes there apply at once (status \"applied\"), nothing is staged, and main is untouched until the researcher merges the branch. Call request_branch_review when done. Opening the same title again answers status \"exists\" with the same branch.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "One line, e.g. \"Smith letters import\". The branch name is made from it."
+        },
+        "purpose": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "What you will do on the branch and why."
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "main (default) or a snapshot, snap/<slug>."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "title",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "request_branch_review",
+    "description": "Ask the researcher to review a branch you finished: the branch is `name`, else the `branch` you pass. The summary says what it holds (what you added or changed, the sources, anything uncertain). Writing to the branch afterwards withdraws the request until you ask again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The branch (not main). Default: the branch argument."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "summary",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "discard_branch",
+    "description": "Throw away one of your branches, with your reasoning: its changes leave the app (main is not touched) and its last state is kept as a tag (discarded/…), so it can be brought back. Only your own branches, unless you may approve.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "name",
+        "reasoning",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "merge_branch",
+    "description": "Merge a branch into main, record by record, with your reasoning. Call it first with dry_run: true: the answer lists every record the branch changed (added, deleted, modified), whether main changed it too, and its conflicts (field paths such as /display_name, /relations/parent:P-…, body, entity, file:translations/…). Then call it again with tip (required: the tip from the dry run, so a branch that moved since is refused; main likewise refuses a moved main), a decision per record (approve or reject, with reasoning) or all: \"approve\" for every record without conflicts, and resolutions for each conflict you approve (path → \"main\", \"branch\" or {\"value\": …}). The result is one commit on main that records every decision; the branch is deleted (its last state kept as a merged/… tag) unless keep_branch. Refused while the branch has proposals waiting, or when the merged archive would break (a missing or dangling reference, a one-sided relation, more than two birth parents, an ancestry cycle, a schema error). Needs the approve capability; agents that have it may merge.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The branch to merge (not main)."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Only answer the plan; nothing changes."
+        },
+        "decisions": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "reject"
+                ]
+              },
+              "reasoning": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "resolutions": {
+                "type": "object",
+                "description": "Conflict path → \"main\", \"branch\" or {\"value\": …}."
+              }
+            },
+            "required": [
+              "id",
+              "decision"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "all": {
+          "type": "string",
+          "enum": [
+            "approve"
+          ],
+          "description": "Approve every record without conflicts that has no decision."
+        },
+        "reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Why the merge is right (required unless dry_run)."
+        },
+        "keep_branch": {
+          "type": "boolean",
+          "description": "Keep the branch after the merge (default: delete it)."
+        },
+        "tip": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The branch tip the dry run answered (required unless dry_run)."
+        },
+        "main": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Main's tip the dry run answered: a main that moved since is refused (409 main_moved)."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "name",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_branch_from_main",
+    "description": "Bring main's newer changes into a branch (your own, unless you may approve), so it is reviewed against today's main. dry_run: true answers what would come in and the conflicts; give resolutions per record (record id → path → \"main\", \"branch\" or {\"value\": …}). Main is not touched.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The branch (not main). Default: the branch argument."
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "resolutions": {
+          "type": "object",
+          "description": "Record id → { conflict path → \"main\" | \"branch\" | {\"value\": …} }."
+        },
+        "tip": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The branch tip the dry run answered (optional): a branch that moved since is refused (409 branch_moved)."
+        },
+        "main": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Main's tip the dry run answered (optional): a main that moved since is refused (409 main_moved)."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "undo_merge",
+    "description": "Undo a merge on main (see list_merges), or only one record of it (id): each record goes back to its version just before the merge, as a new change on main with your reasoning. Refused for a record changed on main since the merge, or when putting it back would leave a broken reference or a one-sided relation. Needs the approve capability; agents that have it may undo.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 40,
+          "description": "The merge commit (from list_merges)."
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Only this record."
+        },
+        "reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "commit",
+        "reasoning",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_merges",
+    "description": "The merges into main, newest first: the branch, who decided, the reasoning, each record's decision with its reasoning, names, and which records were undone since.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Default 20."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_snapshots",
+    "description": "List the snapshots of the archive, newest first: each a named point of the research with a title, the reasoning, who took it and when. View one read-only by passing its name (snap/<slug>) as `branch` to any read tool; compare a record with it through diff_entity { from: \"snap/<slug>\", to: \"main\" }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_snapshot",
+    "description": "Take a snapshot: name the state of the research now (or of a branch or commit given as `at`), with your reasoning. Take one before a large import or a risky change, so the researcher can always see and compare what was known before. Applied at once (a snapshot changes no record and is never moved). Repeating the same title on the same point answers status \"exists\".",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "One line, e.g. \"Before the DNA results\"."
+        },
+        "reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Why this point matters."
+        },
+        "at": {
+          "type": "string",
+          "maxLength": 250,
+          "description": "main, a branch name or a commit SHA (7–40 hex). Default: the branch you work on (`branch`), else main. Tags are refused."
+        },
+        "_provenance": {
+          "type": "object",
+          "description": "AI provenance envelope (REQUIRED on every write tool). Per project-context Top 10 Rule 2.",
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt_template_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "model",
+            "version",
+            "prompt_template_id"
+          ],
+          "additionalProperties": false
+        },
+        "_request_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy."
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Branch to work on (default main). See list_branches."
+        }
+      },
+      "required": [
+        "title",
+        "reasoning",
+        "_provenance"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

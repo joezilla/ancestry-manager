@@ -1,5 +1,5 @@
 import { Box, Button, Card, Popper, Typography, useTheme } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { useEffect, useMemo, useRef } from 'react';
 import { Icon } from '../../ui';
 import { useEvidenceRefs } from './use-evidence-refs';
@@ -8,10 +8,10 @@ import { evidenceHref } from './evidence-href';
 import { useEvidenceImage } from '../source/use-evidence-image';
 
 /**
- * Story 12.2 — `<EvidencePeek>` floating panel.
+ * `<EvidencePeek>` floating panel.
  *
  * When `refId !== null`, resolves the citation via the existing
- * `useEvidenceRefs` hook (Story 2.5) and renders a fixed top-right
+ * `useEvidenceRefs` hook and renders a fixed top-right
  * card with:
  *   - Source thumbnail (320×180, getAttachmentUrl or external_image_url)
  *   - SVG dashed-rectangle Region overlay (when normalized 0..1 coords
@@ -22,8 +22,8 @@ import { useEvidenceImage } from '../source/use-evidence-image';
  * Dismiss: Escape OR click outside the panel.
  *
  * Schema gap: `Region.shape.kind === 'rectangle'` carries `{x, y, w, h}`
- * but the schema doesn't document units (px vs 0..1 ratio). Story 3.2
- * (Annotorious) writer normalizes to 0..1 in practice. We treat values
+ * but the schema doesn't document units (px vs 0..1 ratio). The
+ * Annotorious writer normalizes to 0..1 in practice. We treat values
  * <= 1 as ratios and >1 as absolute pixels — for absolute pixels we
  * don't know the source image's intrinsic dimensions, so we omit the
  * overlay and document the gap as future work.
@@ -94,14 +94,14 @@ function EvidencePeekCard({
       if (e.key === 'Escape') onDismiss();
     }
     function onMouseDown(e: MouseEvent) {
-      // Story 12.2 P2 (review): only react to primary-button mousedown
+      // Only react to primary-button mousedown
       // — right-click for context menu and middle-click for back-nav
       // shouldn't dismiss the peek.
       if (e.button !== 0) return;
       const target = e.target as Node | null;
       if (!target) return;
       if (panelRef.current && panelRef.current.contains(target)) return;
-      // Story 12.2 P2 (review): walk to nearest Element so the
+      // Walk to nearest Element so the
       // closest() lookup works for Text-node targets (Firefox text
       // selection mousedown can deliver a Text node as e.target).
       // Also switch the selector to the production-stable `data-ref-id`
@@ -131,7 +131,7 @@ function EvidencePeekCard({
 
   // Error state: render a small error card with the bare composite id
   // and a Retry button.
-  // Story 12.2 P2 (review): loose-equals `!= null` catches both null and
+  // Loose-equals `!= null` catches both null and
   // undefined — the prior `!== null` treated `error === undefined` as
   // truthy, briefly flashing the error card during the loading phase.
   if (r.error != null && r.source === null) {
@@ -155,7 +155,7 @@ function EvidencePeekCard({
         <Typography sx={{ mt: 1, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body-sm)' }}>
           {refId}
         </Typography>
-        {/* Story 12.2 P2 (review): retry button per AC6. */}
+        {/* Retry button. */}
         <Box sx={{ mt: 1, textAlign: 'right' }}>
           <Button
             size="small"
@@ -178,7 +178,7 @@ function EvidencePeekCard({
     );
   }
 
-  // Story 12.2 P2 (review): NotFound branch (source loaded, EV-id
+  // NotFound branch (source loaded, EV-id
   // missing). Without this, the loading branch traps the peek
   // forever per the documented broken-composite-ref case in
   // use-evidence-refs.ts:14-15.
@@ -239,7 +239,7 @@ function EvidencePeekCard({
     region.shape.x + region.shape.w <= 1 && region.shape.y + region.shape.h <= 1
       ? region.shape
       : null;
-  // Story 12.2 P-Edge (review): when a Region exists but we can't render the
+  // When a Region exists but we can't render the
   // overlay (polygon shape, pixel-scale or out-of-bounds coords), say so.
   const regionUnsupported = region !== null && overlay === null;
 
@@ -252,7 +252,7 @@ function EvidencePeekCard({
       sx={{
         ...placement,
         width: PEEK_WIDTH,
-        maxHeight: anchored ? 'calc(100vh - 32px)' : 'calc(100vh - 120px)',
+        maxHeight: anchored ? 'calc(100dvh - 32px)' : 'calc(100dvh - 120px)',
         overflow: 'auto',
         background: 'var(--surface)',
         boxShadow: 'var(--elev-4)',
@@ -347,8 +347,8 @@ function EvidencePeekCard({
         >
           “{ev.statement}”
         </Typography>
-        {/* Story 12.2 P-Auditor (review): truncated composite ID per
-            AC6, not the full refId. Reuses CitationPill's truncateRef. */}
+        {/* Truncated composite ID,
+            not the full refId. Reuses CitationPill's truncateRef. */}
         {regionUnsupported && (
           <Typography
             data-testid="evidence-peek-region-unsupported"

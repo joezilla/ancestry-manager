@@ -259,6 +259,25 @@ describe('staging integration: stage → list → approve/reject → rebuild →
     expect(sources.rows[0]?.target_entity).toMatch(/^S-/);
   });
 
+  it('Story 35.5: entityType=artifact matches AR- and legacy A- targets, not AT-', async () => {
+    const targets = ['AR-01HX73ART000000000000000A1', 'A-01HX73ART000000000000000A2', 'AT-01HX73ATT000000000000000A3'];
+    for (const [i, targetEntity] of targets.entries()) {
+      await stage({
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: TEST_IDENTITY,
+        now: () => (i === 0 ? T1 : T2),
+        args: { requestId: newRequestId(), batchId: 'batch-artifact', proposedBy: AGENT, targetEntity, operation: 'update_artifact_metadata', payload: {} },
+      });
+    }
+    const artifacts = list(idx, { entityType: 'artifact' });
+    expect(artifacts.rows.map((r) => r.target_entity).sort()).toEqual([targets[1], targets[0]]);
+    expect(artifacts.total).toBe(2);
+    // Story 35.5 review: the ids are well-formed (26-character ULID bodies), so the match is on real artifact ids.
+    for (const t of targets) expect(t).toMatch(/^(AR|A|AT)-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
   it('Story 7.3: list filters by proposedByAgent (substring match)', async () => {
     const OTHER_AGENT = {
       kind: 'agent' as const,

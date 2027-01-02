@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
-import { BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, initializeDataRepo } from '@ancestry-manager/core';
+import { BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, initializeDataRepo } from '@otlet/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildMcpServer } from './mcp.js';
@@ -54,6 +54,20 @@ describe('MCP text-format guidance', () => {
     expect(text).toContain('GitHub-flavored Markdown');
     expect(text).toContain('[[person:P-…|Otto]]');
     expect(text).toMatch(/"## Note \(".*reserved/);
+  });
+
+  it('Story 29.8: the instructions explain hypothesis branches (work on one, compare a person, promote or abandon)', () => {
+    const text = client.getInstructions() ?? '';
+    expect(text).toContain('A hypothesis branch (hypo/<slug>, opened by the researcher to try one alternative) takes writes like any branch');
+    expect(text).toContain('compare a person with diff_entity from main to it');
+    expect(text).toContain('it is promoted with merge_branch or abandoned with discard_branch and the reasons');
+  });
+
+  it('Story 29.9: the instructions explain workspaces (whose they are, review, a workspace user and main)', () => {
+    const text = client.getInstructions() ?? '';
+    expect(text).toContain("A branch named work/<user>/… is that person's workspace: only they (and their own tokens) and the owner write on it");
+    expect(text).toContain('(anyone else gets 403 not_your_branch); only the owner reviews and merges it into main');
+    expect(text).toContain("A person with a workspace can't change main directly: their writes there stay proposals, and approving, merging and to-dos on main are refused (403 workspace_only)");
   });
 
   it('create_note and create_artifact describe their Markdown fields', async () => {

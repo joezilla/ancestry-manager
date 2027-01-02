@@ -6,14 +6,14 @@ Examples use synthetic IDs and names.
 
 ## 1. The `BlobStore` interface (core, Story 26.2)
 
-Location: `packages/core/src/blobs/`. It is exported from `@ancestry-manager/core`.
+Location: `packages/core/src/blobs/`. It is exported from `@otlet/core`.
 
 ```ts
 /** A blob's identity: lowercase hex SHA-256 of the full content, and its byte count. */
 export interface BlobRef { sha256: string; size: number }
 
 export interface BlobStore extends BlobSource, BlobSink {   // 26.8 contracts (core/backup/blob-io.ts)
-  readonly driver: 'local' | 's3';
+  readonly driver: 'local' | 's3' | 'cached';   // 'cached': the S3 store behind the local read-through cache and outbox (26.3)
   /** Complete and verified copy present (BlobSink.has semantics). */
   has(sha256: string): Promise<boolean>;
   stat(sha256: string): Promise<BlobRef | null>;
@@ -59,17 +59,17 @@ export interface BlobStore extends BlobSource, BlobSink {   // 26.8 contracts (c
 
 | Driver | Storage | Atomic put | Range | `signedUrl` |
 |---|---|---|---|---|
-| `local` | `ANCESTRY_BLOB_DIR/<key>` (must be outside the data repo; checked at startup) | write to `…/.tmp-<random>`, fsync, rename | `createReadStream({start, end})` | `null` |
-| `s3` | bucket `ANCESTRY_S3_BUCKET` at `ANCESTRY_S3_ENDPOINT` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`) | `PutObject` with `If-None-Match: *` and `x-amz-meta-sha256`; above 64 MiB, multipart through `@aws-sdk/lib-storage`, visible only on completion. A 412 means `existed`. | `GetObject` with `Range` | `@aws-sdk/s3-request-presigner`, `expiresIn` ≤ 604,800 s (R2 maximum); `ResponseContentType`, `ResponseContentDisposition` |
+| `local` | `OTLET_BLOB_DIR/<key>` (must be outside the data repo; checked at startup) | write to `…/.tmp-<random>`, fsync, rename | `createReadStream({start, end})` | `null` |
+| `s3` | bucket `OTLET_S3_BUCKET` at `OTLET_S3_ENDPOINT` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`) | `PutObject` with `If-None-Match: *` and `x-amz-meta-sha256`; above 64 MiB, multipart through `@aws-sdk/lib-storage`, visible only on completion. A 412 means `existed`. | `GetObject` with `Range` | `@aws-sdk/s3-request-presigner`, `expiresIn` ≤ 604,800 s (R2 maximum); `ResponseContentType`, `ResponseContentDisposition` |
 
 - The S3 driver verifies bytes with a hashing pass-through **before** sending (single put) or before completing (multipart). A mismatch aborts the upload.
 - `has()` on S3 is `HeadObject`; it requires the `x-amz-meta-sha256` metadata and a matching `ContentLength`.
 
-**Config** (env, or `[blob_store]` in `.ancestry-manager.toml`, env wins):
-- `ANCESTRY_BLOB_DRIVER`, `ANCESTRY_BLOB_DIR`;
-- `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_REGION`, `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`;
-- `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES`;
-- `ANCESTRY_SIGNED_URL_SECONDS` (default 900).
+**Config** (env, or `[blob_store]` in `.otlet.toml`, env wins):
+- `OTLET_BLOB_DRIVER`, `OTLET_BLOB_DIR`;
+- `OTLET_S3_ENDPOINT`, `OTLET_S3_BUCKET`, `OTLET_S3_REGION`, `OTLET_S3_ACCESS_KEY_ID`, `OTLET_S3_SECRET_ACCESS_KEY`;
+- `OTLET_BLOB_CACHE_DIR`, `OTLET_BLOB_CACHE_MAX_BYTES`;
+- `OTLET_SIGNED_URL_SECONDS` (default 900).
 
 Secrets are never logged and never written to the data repo or to exports.
 
@@ -86,7 +86,7 @@ Secrets are never logged and never written to the data repo or to exports.
 10. `signedUrl` (S3): a GET with the URL returns the bytes, honours `Range`, and has the content type and disposition. After expiry it is refused (short expiry in the test).
 11. 26.8 round trip: an export with the store as `BlobSource`, then an import with a fresh store as `BlobSink`.
 
-The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The binary or container is started by the test setup; 26.2 decides between testcontainers and a pinned binary.
+The MinIO tests run in CI and in `pnpm test` when `OTLET_TEST_MINIO=1`. The binary or container is started by the test setup; 26.2 decides between testcontainers and a pinned binary.
 
 ## 3. Cache and outbox (26.3)
 
@@ -97,12 +97,21 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
   - miss: fetch from the remote, stream to a temp file while hashing, then rename into the cache and serve. A mismatch gives `BlobIntegrityError`, and nothing is cached.
 - **Unreachable remote:** a cache hit is served; a miss gives `BlobUnavailableError`.
 - **Eviction:** LRU by last access time (an index file in the cache folder), down to 90 % of `maxBytes`. Outbox entries never count and are never evicted.
-- **Outbox** (`.ancestry-manager-state/blob-outbox/`): `put()` while the remote is unreachable, or failing with a network error, writes the verified blob to the outbox and returns `'stored'`.
+- **Outbox** (`.otlet-state/blob-outbox/`): `put()` while the remote is unreachable, or failing with a network error, writes the verified blob to the outbox and returns `'stored'`.
   - *As built (26.3):* `put()` **always** writes the verified blob to the outbox first, then uploads from that file. A source stream can't be replayed after a failed upload; a file can, so every upload is retryable. On success the file moves into the cache. Only a queued blob whose bytes no longer match its checksum is set aside, in `blob-outbox/failed/` with a reason file; every other failure keeps it queued and retried. The one case where a queued copy is removed: the caller's own `put()` finds the bytes it just verified no longer read back correctly; the caller gets the error and still has the original. A custom cache folder must not overlap the outbox or sit inside the data repo outside the state folder.
   - A drainer retries with backoff (1 s → 5 min); each blob goes up with a conditional put, then moves into the cache.
   - `outboxStatus()` returns `{ pending, bytes, oldest?: ISO, failed, last_error?, next_attempt?: ISO, online }` for the UI and `/api/health` (as built in 26.3).
   - Reachability (`online`) is updated by every remote call; while an outage is known and a retry is scheduled, `put()` queues without trying the remote.
-- **Export source:** `list()` and `open()` cover remote ∪ outbox. *As built (26.3, owner decision):* while the remote is unreachable, `list()` throws `BlobUnavailableError`, so an export refuses rather than writing an incomplete backup.
+- *As built (37.1): background sending.* The server opens the store with `uploadMode: 'background'`: `put()` returns once the verified blob (and its meta file, written first) is in the outbox; the request path makes no remote call at all. A re-upload of a cached blob re-queues it by hard-linking the cache copy into the outbox after checking its sha256 (a local read, no round trip), so the drainer's conditional put checks whether the remote still has it (bucket switches stay safe). When the link fails (another filesystem, link limits, permissions) or the cache copy no longer matches (it is then evicted from the cache and its index), the caller's bytes are stored instead; they are never discarded on a size match alone. Scripts keep `sync` (a put also waits for its first upload). `CachedBlobStore.isQueued(sha)` gives the upload answer's `blob_state` (`queued` / `stored`).
+  - *Drainer:* at most `upload_concurrency` sends at once (`OTLET_BLOB_UPLOAD_CONCURRENCY`, default 2, 1–16), oldest `queuedAt` first (stuck blobs after the rest), from an in-memory queue index kept in send order (loaded from the outbox folder at start, updated on queue, promote and park, and merged with the folder every minute so files another writer queued are found; a merge never clears and rebuilds, and drops an entry only after checking it is really gone; status is computed from it, not from the folder). A wall clock stepped back never delays a due blob by more than the backoff cap. New uploads wake it; a running drainer picks them up at once. Sends read the outbox file through a verifying stream; a mismatch parks the blob in `failed/`. With several sends at once, S3 multipart uploads use 2 parts in flight instead of 4.
+  - *Per-blob backoff:* a failed send backs off that blob only (1 s → 5 min, ±20 % jitter). Only when a reachability probe (`remote.stat` of a random absent key) also fails is the store marked offline and the whole queue paused (the existing global backoff); such an outage does not count against the blobs. Attempts, last error (no URLs or paths) and next attempt are kept in the blob's meta file (written with fsync, as is its folder).
+  - *Stuck:* a permanent refusal that repeats (HTTP 400/403/413, `EntityTooLarge`, `AccessDenied`, `InvalidAccessKeyId`, …, twice in a row) or 10 failures in a row make a blob stuck; codes that clear up on their own (`RequestTimeout`, `RequestTimeTooSkewed`, `ExpiredToken`, throttling) are transient whatever their status. A stuck blob is still queued (served locally, a GC reference), retried at the 5-minute cap, listed with its reason (`outboxStatus().stuck`, `stuck_reason`; `/api/blob_queue` `state: 'stuck'`).
+  - *Derived files local-first:* for a blob in the outbox, `getDerived` answers from the local derived copy only and `putDerived` writes `derived/<sha256>/` in the cache folder and returns; the derived files go to the remote in the background after the blob is promoted (behind blob uploads, never counted as pending). A cached blob's derived file is also written locally first and uploaded in the background. Each waiting derived file has a marker in `blob-outbox/derived-pending/<sha256>/<variant>` (its content type), so a restart or an outage never forgets it; a failed upload backs off and is retried; the local copy is never evicted before the remote has it, and without caching it is removed once sent. A queued blob's cache entry and derived files are never evicted before promotion.
+  - *Promotion:* when the remote answered "already there" without reading the body, the outbox copy's sha256 is checked before it becomes the cache copy (a damaged one is dropped: the remote has good bytes). If the cache can't take a sent blob, its outbox copy is removed instead (the remote has it); only when that fails too does it back off, and it turns stuck after 10 tries.
+  - *Shutdown:* `stop()` starts no new sends, lets those in progress finish within a few seconds, then aborts them (an `AbortSignal` through `BlobStore.put`; the S3 driver passes it to the SDK); they resume on the next start.
+  - *Status:* `outboxStatus()` adds `in_flight` (stuck blobs being retried count as stuck), `stuck`, `retrying`, `stuck_reason?`, `sent_last_10_min` and `free_bytes` (the outbox volume). The upload route refuses with 507 `insufficient_storage` when the volume would keep less than `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` (default 2 GiB) free (unless the bytes are already held locally), or on `ENOSPC` / `EDQUOT`. A volume that reports 0 free bytes (some FUSE, SMB, NFS and virtiofs mounts) counts as unknown, not full.
+  - *Settings change:* the new store opens without its drainer and its startup sweep leaves recent meta files alone; the old store stops sending, the new one takes over, the old one closes (writing its cache index only if it changed it), and the new one merges both folders before it starts. If the new store can't be opened, the old one keeps running.
+- **Export source:** `list()` and `open()` cover remote ∪ outbox. *As built (37.1):* `backup:export --with-blobs` reads the bucket plus the outbox folder read-only (`createOutboxUnionSource`: no drainer, no cache writes, and the state folder is resolved without renaming or recording anything); a blob promoted mid-export, or whose local copy can't be opened, is read from the cache copy or the remote. An outbox folder that is missing or can't be listed fails the export (`OutboxUnreadableError`) unless `--allow-missing-queue` accepts a missing one. *As built (26.3, owner decision):* while the remote is unreachable, `list()` throws `BlobUnavailableError`, so an export refuses rather than writing an incomplete backup.
 - **Local-driver-only mode** uses no `CachedBlobStore`.
 
 ## 4. Attachment record v2 (26.4)
@@ -143,6 +152,7 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 - **`blobs:audit`** (CLI and MCP `audit_blobs`, read-only) reports `{ missing_blobs[], unreferenced_blobs[], size_mismatches[], shared_blobs[] }`.
 - *As built (26.4):*
   - the accessor also offers `readAttachmentBuffer(ctx, fm, { maxBytes })` (PDF text, thumbnails) and `withAttachmentFile(ctx, fm, fn)` (a verified temp copy for tools that need a path: ffprobe, exifr);
+  - *Story 35.8:* PDF text is cached in the state folder (`attachment-text/<aa>/<record's extracted_text_sha256>.json`, 0600) whenever it is indexed, so an index rebuild restores search text without reading blobs; the server reads from the store only PDFs with no cached (or no current) text, at start, one request at a time behind user extractions, with a doubling pause when the store does not answer and the rest of the run left for the next start after the last try; it records a PDF it cannot read for good (at once for a missing or unreadable record, an image-only or corrupt PDF; after three starts for timeouts, unknown errors, a blob not found or damaged) so it is not fetched at every start; the server's start removes cache entries no index (main or any branch) refers to;
   - `BlobStore.list()` entries carry `modified` (ISO), used by the GC grace period;
   - `audit_blobs` takes `verify: true` to re-hash every stored blob (`corrupt_blobs`);
   - open proposals are read from the staging files on disk, not the index;
@@ -155,7 +165,7 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
   - **reject**: blob proposals are never unlinked; bulk reject still unlinks the uploaded file of a **git** proposal (Story 13.6), as before;
   - readers that only build a path for a v1 or git record, or describe fields, stay path-based on purpose: `operations/{approve,create-source}.ts`, `quality/compute.ts`, `schema-validation/dual-write-check.ts`, `attachments/rules.ts`, `routes/create-attachment.ts` (a guard test lists them with a reason each). The path route `routes/attachment.ts` keeps its own containment checks; the accessor has equivalent ones;
   - references are read from the **working tree** (records and staging files on disk), not HEAD: an uncommitted record still protects its blob;
-  - the **grace period protects recent use**, not only the blob's stored age: a blob referenced by a record in the last grace window (git history of `attachment-records/`) or uploaded in it (the upload ledger `.ancestry-manager-state/blob-uploads.log`, deduplicated re-uploads included) is never deletable;
+  - the **grace period protects recent use**, not only the blob's stored age: a blob referenced by a record in the last grace window (git history of `attachment-records/`) or uploaded in it (the upload ledger `.otlet-state/blob-uploads.log`, deduplicated re-uploads included) is never deletable;
   - `verify` is **CLI only** (`blobs:audit --verify`): it reads past the read cache, reports damaged or unreadable blobs one by one, and is not offered over MCP (it downloads the whole store);
   - `blobs:gc --delete` holds the server lock while it runs, refuses unless the clone is level with its upstream (the store may be shared with other clones, whose proposals it can't see), stops at the first failed delete and still commits the report; the commit subject is `maintenance: deleted N unreferenced blobs, reclaimed M MB`.
 - *As built (26.4b, web):*
@@ -171,14 +181,14 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 `GET /api/serve_attachment/:id` (and the path route `GET /api/attachment?path=`):
 1. Load the record, then check read permission (Epic 27 hooks in here).
 2. Then, by where the binary lives:
-   - `storage: blob` with the S3 driver: **302** to `signedUrl(sha256, { expiresSeconds: ANCESTRY_SIGNED_URL_SECONDS, contentType: mime, filename: original_filename })`, with `Cache-Control: private, no-store` on the redirect.
+   - `storage: blob` with the S3 driver: **302** to `signedUrl(sha256, { expiresSeconds: OTLET_SIGNED_URL_SECONDS, contentType: mime, filename: original_filename })`, with `Cache-Control: private, no-store` on the redirect.
    - `storage: blob` with the local driver, or `storage: git`: stream with ETag `"<sha256>"`, `If-None-Match` → 304, and **`Range` → 206 / `Content-Range`**. 416 for an unsatisfiable range. `Content-Type` from `mime`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename*=UTF-8''…`.
 
-**Thumbnails:** `attachment_thumbnail` reads `getDerived(sha256, 'thumb-256.png')` (PDF: `pdf-p1-256.png`). If it's missing, it renders from `openAttachment`, then `putDerived`. The existing `.ancestry-manager-state/thumbs/` cache is retired.
+**Thumbnails:** `attachment_thumbnail` reads `getDerived(sha256, 'thumb-256.png')` (PDF: `pdf-p1-256.png`). If it's missing, it renders from `openAttachment`, then `putDerived`. The existing `.otlet-state/thumbs/` cache is retired.
 
 *As built (26.5):*
 - One serving policy for both routes and thumbnails (`server/src/attachments/serving-policy.ts`): the record's MIME only when it is in its kind's allow-list (else the extension type for git, octet-stream for blob); HTML, SVG and XML are never inline; RFC 6266/5987 disposition (core `contentDisposition`, the same function the S3 driver signs with); `Accept-Ranges`, exact `Content-Length` from `stat` / `store.stat` (never the record); a single `bytes=` range → 206, unsatisfiable → 416 `bytes */size`, multi-range or malformed → 200; `If-Range`; `If-None-Match` lists and weak tags; HEAD without opening the file. `canReadAttachment` is the Epic 27 hook.
-- S3-backed blobs → 302 (`private, no-store`) unless `ANCESTRY_BLOB_REDIRECT=off`, the blob is only in the outbox, or signing fails (then streamed from a local copy, or 503). Whole-blob streams are verified, holding back the last chunk until the hash matches.
+- S3-backed blobs → 302 (`private, no-store`) unless `OTLET_BLOB_REDIRECT=off`, the blob is only in the outbox, or signing fails (then streamed from a local copy, or 503). Whole-blob streams are verified, holding back the last chunk until the hash matches.
 - The cached store reads a range from the remote on a cache miss and fills the cache in the background.
 - Thumbnails: `pdf-p1-320.png` and (images, owner decision) `thumb-320.webp`, kept at 320 px instead of 256; for every record with a sha256 when a store exists, else `thumbs/` as before. They are streamed by the server (small, and cached locally by the cached store) rather than redirected. Derived files of sources that are not cached locally (git records) are read from the remote each time, and a failed `putDerived` still serves the rendered thumbnail.
 - ffprobe reads `localPath` (local driver, outbox or cache copy; a copy that vanishes mid-probe falls back to the verified temporary copy) or a signed URL (media lifetime); the temporary copy is the last resort. Review: `-protocol_whitelist https,tls,tcp` for URLs and `file` for local files, plus `-format_whitelist` (media demuxers only: no playlists or concat lists).
@@ -205,7 +215,7 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 
 - **Every** reader and writer of entity paths uses these: `withTransaction`, `rebuildIndex`, staging (target lookups), migrations, `countAtRev` (26.8, which keeps its rule identical to `listEntityFiles`), quality, export and import.
 - Before stage C, the resolver reads both layouts (flat first, then bucketed); after stage C it writes bucketed only.
-- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message.
+- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message. *(`gitRevert` had no production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`. The rule stands for any revert the app adds later; a revert by hand (`git revert` in the data repo) has none of these checks: stop the server first (the index catches up from `index-head` at the next start) and don't revert a commit from before the reshard.)*
 - **The SPEC.md layout section is updated in 26.6.**
 
 *As built (2026-12-24):*
@@ -219,7 +229,7 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 - **Misplaced files** (wrong bucket) are not entities: not read, indexed or counted, only reported. The blob audit still treats a misplaced attachment record as a reference, so GC never deletes its blob.
 - **Writes:** `withTransaction` removes an entity's copy in the other layout in the same commit (with snapshot and rollback). `deleteEntity` removes both.
 - **Readers moved onto the resolver:** `readEntity`, `rebuildIndex`, GEDCOM export, the blob audit, extraction resume, and the quality and tree loaders. The 2026-05-18 migration refuses a bucketed repo. A guard test forbids hand-built entity paths in core, server and scripts.
-- **`gitRevert`** throws `RevertRefusedError`:
+- **`gitRevert`** (removed in Story 35.11, see above) threw `RevertRefusedError`:
   - `across_reshard`: HEAD's marker is bucketed and the commit touches a flat entity path;
   - `merge_commit`: any merge.
 - **Code review (2026-12-24):**
@@ -232,10 +242,10 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
   - **What counts as an entity file** (owner decision): ID-shaped names only. Symlinks are followed everywhere. Lowercase bucket folders are reported as misplaced.
   - **Warnings, not failures** (owner decision): `rebuildIndex` lists duplicates and misplaced files as `warnings`; backup import shows them and still succeeds.
   - **Blob audit:** it protects the blob of the ignored copy of a duplicate and counts each ID once.
-  - **`gitRevert`** runs under the lock, accepts only hex IDs, and refuses with a reason:
+  - **`gitRevert`** (removed in Story 35.11) ran under the lock, accepted only hex IDs, and refused with a reason:
     - `layout_uncommitted`: the working-tree marker differs from HEAD's;
     - `across_reshard`: entity paths in the layout HEAD doesn't use, in either direction, with an accurate message for pre-reshard commits and for post-reshard commits that removed a flat copy (owner decision: refuse);
-    - it re-reads the layout afterwards.
+    - it re-read the layout afterwards.
   - **`layoutAtRev`:** only a missing marker means flat.
   - **Guard test:** it also catches double quotes, a bare `join(`, `path.posix.join`, string concatenation, and a folder held in a variable. A `path.join(` call split over several lines is still not caught.
 - **Not covered:** per-entity history across layouts (`gitLog({path})` has no caller); Epic 29 will need both pathspecs.

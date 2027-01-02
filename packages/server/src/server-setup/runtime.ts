@@ -1,4 +1,5 @@
 import {
+  registerRedactionRoot,
   catchUpIndex,
   configDir,
   git,
@@ -9,13 +10,13 @@ import {
   resolveGitIdentity,
   resolvePushIntervalMinutes,
   type SettingsSnapshot,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { GitSyncScheduler } from '../git-sync/scheduler.js';
 import { sshCommandFor } from '../git-sync/deploy-key.js';
 
 /**
- * Story 28.6 — what server mode does at start and when the first-run setup
+ * What server mode does at start and when the first-run setup
  * finishes, in one place (ADR-P5 decisions 6–7). Everything here runs in the
  * live process: the setup switches the server to full mode without a restart.
  */
@@ -74,28 +75,39 @@ export function applyIdentity(ctx: ServerContext, snapshot: SettingsSnapshot): v
 
 /**
  * (Re)open the blob store from the current settings and swap it in. Requests
- * read `ctx.blobStore` per call, so the new store takes effect at once; the old
- * cache flushes its index and stops (its outbox keeps anything unsent).
+ * read `ctx.blobStore` per call, so the new store takes effect at once.
+ *
+ * Two stores never work one outbox and cache at the same time: the new one
+ * opens without its drainer (its startup sweep leaves recent files alone),
+ * the old one stops sending (sends in progress finish or are aborted, and
+ * stay queued), the new one takes over, the old one closes, and the new one
+ * merges both folders (uploads that reached the old store during the swap,
+ * cache files it added or evicted) before it starts sending. If the new store
+ * can't be opened, the old one keeps running.
  */
 export async function applyBlobStore(ctx: ServerContext, snapshot: SettingsSnapshot): Promise<{ driver: 'local' | 's3' | null }> {
   const config = loadBlobStoreConfig(process.env, snapshot.tomlText, blobStoreAppLayer(snapshot));
   const old = ctx.blobCache;
-  const configured = await openConfiguredBlobStore({ config, dataRepoRoot: ctx.dataRepoRoot, logger: ctx.logger });
-  if (old) {
-    await old.stop?.();
-    await old.close().catch(() => undefined);
-  }
+  const configured = await openConfiguredBlobStore({ config, dataRepoRoot: ctx.dataRepoRoot, logger: ctx.logger, uploadMode: 'background' });
+  if (old) await old.stop();
   if (!configured) {
     delete ctx.blobStore;
     delete ctx.blobCache;
-    return { driver: null };
+  } else {
+    ctx.blobStore = configured.store;
+    if (configured.cached) ctx.blobCache = configured.cached;
+    else delete ctx.blobCache;
+    if (configured.outboxMinFreeBytes !== undefined) ctx.blobOutboxMinFreeBytes = configured.outboxMinFreeBytes;
+    else delete ctx.blobOutboxMinFreeBytes;
+    ctx.signedUrlSeconds = configured.signedUrlSeconds;
+    ctx.signedUrlMediaSeconds = configured.signedUrlMediaSeconds;
+    ctx.blobRedirect = configured.redirect;
   }
-  ctx.blobStore = configured.store;
-  if (configured.cached) ctx.blobCache = configured.cached;
-  else delete ctx.blobCache;
-  ctx.signedUrlSeconds = configured.signedUrlSeconds;
-  ctx.signedUrlMediaSeconds = configured.signedUrlMediaSeconds;
-  ctx.blobRedirect = configured.redirect;
+  if (old) await old.close().catch((err: unknown) => ctx.logger.warn({ err: (err as Error).message }, 'blob store: the previous store did not close cleanly'));
+  if (!configured) return { driver: null };
+  if (old && configured.cached) {
+    await configured.cached.rescan({ cache: true }).catch((err: unknown) => ctx.logger.warn({ err: (err as Error).message }, 'blob store: could not re-read the upload queue after the switch'));
+  }
   ctx.blobCache?.start();
   ctx.logger.info({ driver: configured.store.driver }, configured.describe);
   return { driver: config?.driver ?? null };
@@ -107,6 +119,8 @@ export async function applyBlobStore(ctx: ServerContext, snapshot: SettingsSnaps
  * setup finish does it at once). Safe to call once per process.
  */
 export async function prepareServerSync(ctx: ServerContext, snapshot: SettingsSnapshot): Promise<GitSyncScheduler> {
+  // The repo exists now (setup may just have created or cloned it): its real path is redacted too.
+  registerRedactionRoot(ctx.dataRepoRoot);
   const caught = await catchUpIndex(ctx.index, ctx.dataRepoRoot);
   if (caught.action !== 'none') ctx.logger.info({ ...caught }, 'index caught up with the checkout');
   if (ctx.gitSync) return ctx.gitSync;

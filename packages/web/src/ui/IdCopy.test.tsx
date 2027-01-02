@@ -6,7 +6,7 @@ import { operationLabel, recordType, unknownLabel } from './record-labels';
 vi.mock('./copy-text', () => ({ copyText: vi.fn(() => Promise.resolve(true)) }));
 import { copyText } from './copy-text';
 
-/** Rootline 2.0, Story 32.4 — the ID one click away, never the label (docs/ui/ui-rules.md §3). */
+/** Otlet 2.0, Story 32.4 — the ID one click away, never the label (docs/ui/ui-rules.md §3). */
 describe('IdCopy', () => {
   it('copies the ID on click, says so, and doesn’t trigger the surrounding link', async () => {
     const onParent = vi.fn();

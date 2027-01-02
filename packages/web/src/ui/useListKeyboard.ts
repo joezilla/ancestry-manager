@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 
 /**
- * Story 3.5.7 — Shared keyboard contract for dense list surfaces.
+ * Shared keyboard contract for dense list surfaces.
  *
- * The Inbox (Story 6.3) and the Review Queue (Story 7.3) are the v0.5
+ * The Inbox and the Review Queue are the v0.5
  * workhorses. Both need keyboard-first navigation with the same key
  * bindings, so this hook ships first to lock the contract:
  *
@@ -44,12 +44,28 @@ export interface UseListKeyboardOptions {
   readonly onToggleExpand?: () => void;
   /** Disable listener entirely. Default true. */
   readonly enabled?: boolean;
+  /**
+   * Also stay inert while focus is inside any dialog (a page
+   * whose list lives outside dialogs; the spot-check modal's list is inside one).
+   */
+  readonly ignoreInDialogs?: boolean;
 }
 
 const NON_DISPATCHING_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+/** Inputs that are chosen, not typed in: they take space (and arrows), never letters. */
+const CHOICE_INPUT_TYPES = new Set(['radio', 'checkbox']);
 
-function isFormInputTarget(target: EventTarget | null): boolean {
+/**
+ * Whether a list key pressed on `target` is left alone: typing, a menu or
+ * listbox (their type-ahead), optionally any dialog. A radio or
+ * checkbox is not typing: letters (j/k/a/r) still work there, only space is
+ * theirs.
+ */
+export function isListKeyInert(target: EventTarget | null, key: string, opts: { ignoreInDialogs?: boolean } = {}): boolean {
   if (!target || !(target instanceof Element)) return false;
+  if (target.closest('[role="menu"], [role="listbox"], .MuiPopover-root')) return true;
+  if (opts.ignoreInDialogs && target.closest('[role="dialog"], [role="alertdialog"]')) return true;
+  if (target.tagName === 'INPUT' && CHOICE_INPUT_TYPES.has((target as HTMLInputElement).type)) return key === ' ';
   if (NON_DISPATCHING_TAGS.has(target.tagName)) return true;
   // contenteditable on the target OR any ancestor counts.
   return target.closest('[contenteditable=""], [contenteditable="true"]') !== null;
@@ -64,6 +80,7 @@ export function useListKeyboard({
   onTag,
   onToggleExpand,
   enabled = true,
+  ignoreInDialogs = false,
 }: UseListKeyboardOptions): void {
   useEffect(() => {
     if (!enabled) return;
@@ -74,7 +91,7 @@ export function useListKeyboard({
       // No modifier combos — let global shortcuts pass through.
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       // Inert while typing.
-      if (isFormInputTarget(e.target)) return;
+      if (isListKeyInert(e.target, e.key, { ignoreInDialogs })) return;
 
       switch (e.key) {
         case 'j':
@@ -111,5 +128,5 @@ export function useListKeyboard({
     // `items` is referenced via `.length` only — depend on the length, not
     // the array identity, so callers that recreate the array every render
     // don't churn the listener.
-  }, [items.length, selectedIndex, onSelect, onApprove, onReject, onTag, onToggleExpand, enabled]);
+  }, [items.length, selectedIndex, onSelect, onApprove, onReject, onTag, onToggleExpand, enabled, ignoreInDialogs]);
 }

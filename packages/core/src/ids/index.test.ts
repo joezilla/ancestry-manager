@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeIdTime,
   entityTypeFromPrefix,
+  ARTIFACT_ID_PREFIXES,
+  ID_PREFIXES,
+  isArtifactId,
   isValidId,
   newAcquisitionRecordId,
   newArtifactId,
@@ -21,6 +24,7 @@ import {
   prefixOf,
   ulidBodyOf,
 } from './index.js';
+import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
 
 describe('ULID stable ID generation', () => {
   it('newPersonId produces P-prefixed ULID', () => {
@@ -33,9 +37,28 @@ describe('ULID stable ID generation', () => {
     expect(id).toMatch(/^S-[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 
-  it('newArtifactId produces A-prefixed ULID', () => {
+  it('newArtifactId produces AR-prefixed ULID (Story 35.5)', () => {
     const id = newArtifactId();
-    expect(id).toMatch(/^A-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(id).toMatch(/^AR-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newEntityId('artifact')).toMatch(/^AR-/);
+  });
+
+  it('Story 35.5: artifact ids with either prefix are artifacts; the legacy A- stays valid', () => {
+    expect(ARTIFACT_ID_PREFIXES).toEqual(['AR', 'A']);
+    expect(isArtifactId('AR-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe(true);
+    expect(isArtifactId('A-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe(true);
+    expect(isArtifactId('AT-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe(false);
+    expect(isArtifactId('AR-short')).toBe(false);
+    expect(entityTypeFromPrefix('AR')).toBe('artifact');
+    expect(entityTypeFromPrefix(prefixOf(newArtifactId()))).toBe('artifact');
+  });
+
+  it('Story 35.5 review: every record type maps back from its prefix; the minted artifact prefix is the first', () => {
+    expect(ID_PREFIXES.artifact).toBe(ARTIFACT_ID_PREFIXES[0]);
+    for (const type of Object.keys(ENTITY_DIRECTORIES) as Array<keyof typeof ENTITY_DIRECTORIES>) {
+      expect(entityTypeFromPrefix(ID_PREFIXES[type]), type).toBe(type);
+    }
+    for (const p of ARTIFACT_ID_PREFIXES) expect(entityTypeFromPrefix(p)).toBe('artifact');
   });
 
   it('newPlaceId produces PL-prefixed ULID', () => {
@@ -97,7 +120,7 @@ describe('ULID stable ID generation', () => {
   it('newEntityId routes to the correct generator by discriminator', () => {
     expect(newEntityId('person')).toMatch(/^P-/);
     expect(newEntityId('source')).toMatch(/^S-/);
-    expect(newEntityId('artifact')).toMatch(/^A-/);
+    expect(newEntityId('artifact')).toMatch(/^AR-/);
     expect(newEntityId('place')).toMatch(/^PL-/);
     expect(newEntityId('event')).toMatch(/^E-/);
   });

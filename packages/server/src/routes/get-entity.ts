@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { readEntity } from '@ancestry-manager/core';
+import { readEntity } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   notFoundProblem,
@@ -28,7 +28,7 @@ export async function executeGetEntity(
   requestId: string,
   input: GetEntityInput,
 ): Promise<{ frontmatter: unknown; body: string } | ReturnType<typeof validationProblem>> {
-  // Story 22.1: to-dos (TD-) are readable here too — only here, so other
+  // To-dos (TD-) are readable here too — only here, so other
   // routes sharing ENTITY_ID_PATTERN can't target them.
   const isTodo = typeof input.id === 'string' && TODO_ID_PATTERN.test(input.id);
   if (typeof input.id !== 'string' || (!isTodo && !ENTITY_ID_PATTERN.test(input.id))) {

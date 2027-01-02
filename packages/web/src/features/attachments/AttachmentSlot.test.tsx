@@ -112,6 +112,7 @@ describe('AttachmentSlot (Story 14.1)', () => {
     await waitFor(() => expect(slot.getAttribute('data-kind')).toBe('audio'));
     expect(await screen.findByTestId('audio-player')).toBeInTheDocument();
     expect(screen.queryByTestId('pdf-viewer')).toBeNull();
+    expect(screen.queryByTestId('pdf-viewer-loading')).toBeNull(); // nor the lazy viewer's placeholder (Story 35.14)
   });
 
   it('Story 14.2: dispatches to <VideoPlayer> when kind === "video"', async () => {
@@ -164,6 +165,7 @@ describe('AttachmentSlot (Story 14.1)', () => {
     await waitFor(() => expect(slot.getAttribute('data-kind')).toBe('gedcom'));
     expect(screen.getByText('tree.ged')).toBeInTheDocument();
     expect(screen.queryByTestId('pdf-viewer')).toBeNull();
+    expect(screen.queryByTestId('pdf-viewer-loading')).toBeNull(); // nor the lazy viewer's placeholder (Story 35.14)
     expect(screen.queryByTestId('audio-player')).toBeNull();
     expect(screen.queryByTestId('video-player')).toBeNull();
     expect(screen.queryByTestId('transcript-viewer')).toBeNull();
@@ -176,6 +178,7 @@ describe('AttachmentSlot (Story 14.1)', () => {
     expect(screen.getByTestId('attachment-slot')).toBeInTheDocument();
     // No PDFViewer, no fallback row content yet.
     expect(screen.queryByTestId('pdf-viewer')).toBeNull();
+    expect(screen.queryByTestId('pdf-viewer-loading')).toBeNull(); // nor the lazy viewer's placeholder (Story 35.14)
   });
 });
 

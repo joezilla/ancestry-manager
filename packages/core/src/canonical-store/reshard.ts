@@ -12,7 +12,7 @@ export interface ReshardPlan {
 }
 
 /**
- * Story 26.7 — the moves that put every flat entity file into its bucket
+ * The moves that put every flat entity file into its bucket
  * (26.6 rule: `<dir>/<last char of the ID>/<ID>.md`). Read-only.
  */
 export async function planReshard(root: string): Promise<ReshardPlan> {
@@ -38,7 +38,7 @@ export async function planReshard(root: string): Promise<ReshardPlan> {
 }
 
 /**
- * Story 26.7 — apply a reshard plan on disk (rename only; content unchanged)
+ * Apply a reshard plan on disk (rename only; content unchanged)
  * and write the `bucketed-v1` marker. The caller commits (stage C commits
  * the moves and the marker together).
  */

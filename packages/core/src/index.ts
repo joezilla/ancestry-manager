@@ -1,4 +1,4 @@
-// @ancestry-manager/core
+// @otlet/core
 //
 // Data-access library for the canonical store. This is the ONLY package that
 // reads or writes the canonical markdown files, the git history, and the
@@ -10,54 +10,54 @@
 //
 // Public surface is fleshed out across Stories 1.3 through 1.8.
 
+// Old `ANCESTRY_*` environment names become `OTLET_*` before any module reads
+// them: this import must stay the first one.
+import './config/apply-env-names.js';
+
 export const CORE_VERSION = '2.0.2' as const;
 
-// === Story 25.1 — perf instrumentation (opt-in, ANCESTRY_PERF=1) ===
+// === perf instrumentation (opt-in, OTLET_PERF=1) ===
 export * from './perf/index.js';
 
-// === Story 1.3 ===
 export * from './ids/index.js';
 export * from './canonical-store/index.js';
 export * from './git/index.js';
+// Kept out of git/index.js: merge.ts uses withTransaction, which imports git/index.js.
+export { planMerge, mergeBranch, updateBranchFromMain, undoMerge, listMerges, parseMergeMessage, decisionTrailers, MergeError, MERGE_REASONING_MAX, MERGE_ENTITY_REASONING_MAX, MERGE_DECISIONS_INLINE_MAX, type MergePlan, type MergePlanEntry, type MergePreview, type MergeResult, type MergeBranchOptions, type MergeDecision, type MergeDecisionLine, type UpdateBranchOptions, type UpdateResult, type UndoMergeOptions, type UndoResult, type ParsedMerge, type MergeInfo } from './git/merge.js';
 
-// === Story 1.4 ===
 export * from './schema-validation/index.js';
 
-// === Story 1.5 ===
 export * from './index-db/index.js';
 
-// === Story 1.6 ===
 export * from './transaction/index.js';
 
-// === Story 1.7 ===
 export * from './gedcom/index.js';
 
-// === Story 1.8 ===
 export * from './staging/index.js';
 
-// === Story 5.3 ===
 export * from './slug/index.js';
 
-// === Story 12.4 ===
 export * from './relations/reciprocal.js';
 
-// Story 20.2 — DateValue boundary validation.
+// DateValue boundary validation.
 export * from './dates/validate-date-value.js';
 
-// === Story 13.1 (Attachments Foundation) ===
+// === Attachments Foundation ===
 export * from './attachments/index.js';
 
-// Story 26.8 — full export and import (verified backup and restore).
+// Full export and import (verified backup and restore).
 export * from './backup/index.js';
 
-// Story 26.2 — blob store (interface, keys, streams, drivers).
+// Blob store (interface, keys, streams, drivers).
 export * from './blobs/index.js';
 
-// Story 27.2 — identity store (auth.db), passwords, and the small TOML table reader.
+// Identity store (auth.db), passwords, and the small TOML table reader.
 export * from './auth/index.js';
 export * from './config/index.js';
-// Story 27.3 — principals (who a request acts as).
+// Principals (who a request acts as).
 export * from './access/index.js';
+// Redaction for logs, 5xx bodies and CLI failure output.
+export * from './redact/index.js';
 export type {
   AttachmentRole,
   AttachmentRef,
@@ -69,7 +69,7 @@ export {
   type DualWriteWarning,
 } from './schema-validation/dual-write-check.js';
 
-// === Story 13.2 (Attachments Migration) ===
+// === Attachments Migration ===
 export type {
   Migration,
   MigrationOptions,
@@ -78,7 +78,7 @@ export type {
   MigrationSkip,
 } from './migrations/index.js';
 export { migration_2026_05_18_attachments_as_entities } from './migrations/index.js';
-// === Story 26.7 (one-time migration to the blob store and buckets) ===
+// === one-time migration to the blob store and buckets ===
 export {
   blobStageA,
   blobStageB,
@@ -107,7 +107,6 @@ export {
   type UndoInterruptedResult,
 } from './migrations/index.js';
 
-// === Story 7.1 ===
 export {
   StagedWritesEventHub,
   type StagedWriteEvent,
@@ -123,7 +122,7 @@ export type {
   AgentProvenance,
   EntityFile,
 } from './types/frontmatter.js';
-// Story 7.5 — ProblemDetails shape carried in bulk-op per-item results.
+// ProblemDetails shape carried in bulk-op per-item results.
 export type { ProblemDetails } from './types/problem-details.js';
 
 export type {

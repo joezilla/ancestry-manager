@@ -4,7 +4,7 @@ import { ERROR_TYPES, problem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 28.5 — the push scheduler's status and controls (server-deployment-spec §7).
+ * The push scheduler's status and controls (server-deployment-spec §7).
  *
  *   GET  /api/server/sync          → status (owner: capability `settings`)
  *   POST /api/server/sync          → 202, runs now (409 while a run is in progress)
@@ -33,7 +33,7 @@ export function registerServerSyncRoutes(app: FastifyInstance, ctx: ServerContex
       sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title: 'Conflict', status: 409, detail: 'a sync is already running', requestId: request.requestId }));
       return reply;
     }
-    void s.runNow().catch(() => undefined);
+    void s.runNow({ manual: true }).catch(() => undefined);
     reply.code(202);
     return s.getStatus();
   });

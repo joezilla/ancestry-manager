@@ -1,5 +1,5 @@
 /**
- * Story 14.1 — PDF.js worker bootstrap (side-effect-only module).
+ * PDF.js worker bootstrap (side-effect-only module).
  *
  * `pdfjs-dist` (the engine `react-pdf` wraps) runs its parser in a Web Worker
  * so the main thread stays responsive while the PDF parses. The worker file
@@ -19,9 +19,10 @@
  *
  * Worker version MUST match `pdfjs-dist`'s main library version exactly.
  * Both come from the same `node_modules/pdfjs-dist` install here, so the
- * version is the same by construction. (Story 14.1 pitfall #2.)
+ * version is the same by construction. (pitfall #2.)
  *
- * Imported from `main.tsx` for its side effect.
+ * Imported for its side effect by `PDFViewer.tsx` (it used to run
+ * at boot from `main.tsx`; now it loads with the lazy viewer chunk).
  */
 import { pdfjs } from 'react-pdf';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';

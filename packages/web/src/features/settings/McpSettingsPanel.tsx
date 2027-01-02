@@ -17,7 +17,6 @@ import {
   Card,
   CardContent,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -30,21 +29,22 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { generateMcpToken, getMcpSettings, removeMcpToken, setMcpEnabled, type McpHttpStatus } from '../../api/settings';
 import { Icon, ProblemDetailsDisplay, copyText } from '../../ui';
 
 const KEY = ['settings', 'mcp'] as const;
 
 export function claudeCodeCommand(url: string, token: string | null): string {
-  return `claude mcp add --transport http ancestry ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
+  return `claude mcp add --transport http otlet ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
 }
 export function claudeDesktopConfig(url: string, token: string | null): string {
   const args = ['-y', 'mcp-remote', url, ...(token ? ['--header', 'Authorization:${AUTH_HEADER}'] : [])];
   const server: Record<string, unknown> = { command: 'npx', args };
   if (token) server.env = { AUTH_HEADER: `Bearer ${token}` };
-  return JSON.stringify({ mcpServers: { ancestry: server } }, null, 2);
+  return JSON.stringify({ mcpServers: { otlet: server } }, null, 2);
 }
 
 function CopyBlock({ label, text }: { label: string; text: string }) {
@@ -109,7 +109,7 @@ export function McpSettingsPanel() {
     return <Alert severity="error">Couldn&apos;t load the MCP settings. Is the server running?</Alert>;
   }
   const s = q.data;
-  // Story 28.6: on a network bind (server mode), the address this browser used is the one to share.
+  // On a network bind (server mode), the address this browser used is the one to share.
   const url = s.http.network_exposed ? `${window.location.origin}${s.http.path}` : `http://127.0.0.1:${s.http.port}${s.http.path}`;
   const tokenForSnippet = freshToken ?? (s.token.configured || s.auth_mode ? '<your token>' : null);
   const envToken = s.token.source === 'environment';
@@ -222,7 +222,7 @@ export function McpSettingsPanel() {
         </Stack>
       </CardContent>
 
-      <Dialog open={confirm !== null} onClose={() => setConfirm(null)}>
+      <AppDialog open={confirm !== null} onClose={() => setConfirm(null)}>
         <DialogTitle>{confirm === 'rotate' ? 'Rotate the token?' : 'Remove the token?'}</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -241,7 +241,7 @@ export function McpSettingsPanel() {
             {confirm === 'rotate' ? 'Rotate' : 'Remove'}
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Card>
   );
 }

@@ -1,9 +1,9 @@
 /**
- * Story 26.8 — `backup:import`: restore a full export into a fresh folder and verify it.
+ * `backup:import`: restore a full export into a fresh folder and verify it.
  *
  *   pnpm backup:import --from <export folder> --to <new folder> [--skip-blobs] [--allow-inside-repo]
  *
- * Story 26.7 T10a — the export's files are written into the blob store
+ * The export's files are written into the blob store
  * configured for THIS system (environment or `[blob_store]`): records name
  * files by sha256 only, so any store works. `--skip-blobs` restores git only.
  *
@@ -13,7 +13,7 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { RestoreVerificationError, importArchive } from '@ancestry-manager/core';
+import { RestoreVerificationError, importArchive } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, assertSafeImportTarget, fail, openConfiguredStore, parseFlags, say } from './cli.js';
 

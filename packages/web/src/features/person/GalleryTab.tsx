@@ -12,7 +12,7 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading, formatDateText } from '../../ui';
 import {
   attachPortraitToPerson,
@@ -39,7 +39,7 @@ import { Can } from '../../auth/Can';
 import { useCan } from '../../auth/use-can';
 
 /**
- * Story 21.6 — the person's Gallery (Ancestry-style): their own media and
+ * The person's Gallery (Ancestry-style): their own media and
  * the media on their facts, plus the scans of the sources that back them.
  * Browse in a viewer; manage the person's own items (caption, profile photo,
  * link to a fact, remove) and upload new ones. Every change is a staged
@@ -322,7 +322,7 @@ function Tile({
   title: string;
   kind: string;
   localPath?: string;
-  /** Story 26.4b — shows "waiting to upload" while the blob is in the outbox. */
+  /** Shows "waiting to upload" while the blob is in the outbox. */
   sha256?: string;
   pages?: number;
   portrait: boolean;
@@ -333,7 +333,7 @@ function Tile({
   // PDF, server error) fall back to the icon.
   const [thumbFailed, setThumbFailed] = useState(false);
   const showPdfThumb = kind === 'doc' && attachmentId !== undefined && !thumbFailed;
-  // Story 26.4b: records by id (blob records have no path); only the legacy profile photo by path.
+  // Records by id (blob records have no path); only the legacy profile photo by path.
   // An image that can't load (store offline, not cached) falls back to the icon.
   const [imgFailed, setImgFailed] = useState(false);
   const imageUrl = imgFailed ? null : attachmentFileUrl({ attachment_id: attachmentId, legacy_path: localPath });
@@ -351,7 +351,7 @@ function Tile({
       <Box sx={{ position: 'relative', aspectRatio: '1', backgroundColor: 'var(--neutral-94)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <UploadPendingBadge sha256={sha256} overlay />
         {kind === 'img' && attachmentId !== undefined && !imgFailed ? (
-          // Story 26.5: the 320 px thumbnail, then the full image, then the icon.
+          // The 320 px thumbnail, then the full image, then the icon.
           <AttachmentThumb
             attachmentId={attachmentId}
             alt=""
@@ -533,10 +533,10 @@ function ItemPanel({
       )}
 
       {item.on_person && canWrite && item.kind === 'img' && !item.is_portrait && (item.storage === 'blob' || !item.local_path ? (
-        // Story 26.4b — a blob image becomes the profile photo by role (it has no
+        // A blob image becomes the profile photo by role (it has no
         // file under attachments/img/ for the filename-based portrait). The
         // server demotes any other portrait entry and clears an older filename
-        // portrait in the same change (owner decision, 26.4b review).
+        // portrait in the same change (owner decision).
         <Button
           size="small"
           variant="outlined"

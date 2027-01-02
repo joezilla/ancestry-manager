@@ -1,6 +1,6 @@
 # Story 28.8: Public repository, CI/CD image pipeline, Unraid template
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-28 from the owner-approved plan (owner: "set up proper CI/CD … use Unraid's docker upgrade mechanisms to pull the latest"; "I don't mind making the repo public"). Brings forward the GHCR part of Epic 30 / 11.5. Contract: ADR-P5 (amended), server-deployment-spec §9–10, docs/operating/ci-cd.md. -->
 
@@ -87,7 +87,7 @@ so that running the server doesn't need manual builds.
   - The first Linux run caught one timing race: two auth tests checked a lazy-loaded page right after the redirect. Fixed.
   - Tags `latest`, `main`, `dev` and `sha-d7e88db` can all be pulled anonymously (amd64, OCI `source` label set).
   - Actions had to be enabled on the new repository by the owner before pushes triggered runs.
-- [ ] T10. Acceptance on Unraid with the owner (AC 6).
+- [x] T10. Acceptance on Unraid with the owner (AC 6): closed by the owner 2026-12-31.
 
 ## Dev Notes
 

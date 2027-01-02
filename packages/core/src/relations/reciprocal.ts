@@ -1,12 +1,12 @@
 /**
- * Story 12.4 — shared RECIPROCAL_KIND map.
+ * Shared RECIPROCAL_KIND map.
  *
  * Genealogy relations come in reciprocal pairs. When the `update_person_relations`
  * operation runs with `auto_mirror: true`, the reciprocal write on the OTHER
  * person needs the reverse-direction kind from this map.
  *
  * The web `useAsymmetricCheck` hook needs the same data — but the package
- * topology forbids the web runtime from importing `@ancestry-manager/core`
+ * topology forbids the web runtime from importing `@otlet/core`
  * directly. Solution: duplicate the constant at
  * `packages/web/src/features/person/reciprocal.ts` and assert deep-equality
  * via the drift test in `entities.test.ts`.

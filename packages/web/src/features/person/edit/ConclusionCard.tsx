@@ -4,7 +4,7 @@ import { Icon, SuretyControl, IdCopy } from '../../../ui';
 import type { Surety } from '../types';
 
 /**
- * Story 12.5 — `<ConclusionCard>`: chrome for every per-Conclusion editor
+ * `<ConclusionCard>`: chrome for every per-Conclusion editor
  * (NameFormCard, VitalConclusionCard, etc.).
  *
  * Per the design package's PersonProfileEdit.jsx ConclusionCard
@@ -88,7 +88,7 @@ export function ConclusionCard({
           borderBottom: '1px solid var(--border-1)',
         }}
       >
-        {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the fact's ID behind the tag icon. */}
+        {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the fact's ID behind the tag icon. */}
         <IdCopy id={conclusionId} />
         <Typography
           variant="overline"
@@ -114,7 +114,7 @@ export function ConclusionCard({
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
-        {/* Review patch (H6) — disable the star-toggle when this is the
+        {/* Disable the star-toggle when this is the
             only conclusion for its fact AND it's already preferred.
             Demoting would leave the fact with zero preferred, violating
             FR12 "exactly one preferred per fact". */}

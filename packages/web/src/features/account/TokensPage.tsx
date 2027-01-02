@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — `/settings/tokens`: personal tokens for MCP and the API.
+ * `/settings/tokens`: personal tokens for MCP and the API.
  * A new token is shown once and held only in this component's state; it is
  * never written to the react-query cache, logs or storage.
  */
@@ -10,7 +10,6 @@ import {
   Button,
   Checkbox,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -23,17 +22,20 @@ import {
   Switch,
   Table,
   TableBody,
+  TableContainer,
   TableCell,
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createToken, listTokens, revokeToken, type Role, type Scope, type TokenRecord } from '../../api/auth';
 import { ApiError } from '../../api/types';
 import { useSession } from '../../auth/session-store';
-import { useCan } from '../../auth/use-can';
+import { effectiveWorkspace, useCan } from '../../auth/use-can';
 import { OneTimeSecret, secretDialogClose } from './OneTimeSecret';
 import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';
 import { NoAccess } from '../../auth/NoAccess';
@@ -49,6 +51,17 @@ const msg = (err: unknown) =>
   err instanceof ApiError && err.problem.detail?.trim() ? err.problem.detail : 'Something went wrong. Try again.';
 const forbidden = (err: unknown) => err instanceof ApiError && err.problem.type === AUTH_ERROR_TYPES.forbidden;
 
+/**
+ * A token's `approve` is the switch for direct writes: an active
+ * token that can write but not approve has its direct writes staged for review.
+ * Marked once per token in the list.
+ */
+export function writesGoToReview(t: TokenRecord): boolean {
+  return state(t).label === 'active' && t.effective_scopes.includes('write') && !t.effective_scopes.includes('approve');
+}
+
+const WRITES_GO_TO_REVIEW_WHY = 'This token can’t approve, so its changes to main wait in the review queue, also when a script asks to write directly, and it can’t delete records.';
+
 function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 'warning' } {
   if (t.revoked_at) return { label: 'revoked', color: 'default' };
   if (t.expires_at && Date.parse(t.expires_at) <= Date.now()) return { label: 'expired', color: 'default' };
@@ -57,6 +70,8 @@ function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 
 
 export function TokensPage() {
   const role = useSession((s) => s.user?.role);
+  // A workspace user's token writes on main are staged.
+  const hasWorkspace = useSession((s) => effectiveWorkspace(s.user) !== null);
   const isOwner = useCan('users');
   const [all, setAll] = useState(false);
   const qc = useQueryClient();
@@ -76,6 +91,14 @@ export function TokensPage() {
       <Typography variant="body2" color="text.secondary">
         A token lets an AI agent or a script use MCP or the API as you, within your role and the scopes you choose. Send it as <code>Authorization: Bearer amt_…</code>.
       </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Tokens that can approve may also change main directly. A token that can only write proposes its changes to main for review and can’t delete records; its to-dos and uploads still apply at once.
+      </Typography>
+      {hasWorkspace ? (
+        <Typography variant="body2" color="text.secondary" data-testid="tokens-workspace-note">
+          You work in your own workspace, so your tokens’ changes to main wait in the review queue too, also when a script asks to write directly.
+        </Typography>
+      ) : null}
       {error ? <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert> : null}
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
         <Button variant="contained" onClick={() => setCreating(true)}>
@@ -84,6 +107,8 @@ export function TokensPage() {
         {isOwner ? <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label="All users" /> : null}
       </Stack>
       {q.isError ? forbidden(q.error) ? <NoAccess /> : <Alert severity="error">{msg(q.error)}</Alert> : null}
+      {/* The table scrolls inside its own frame, never the page (ui-rules 4.1). */}
+      <TableContainer sx={{ overflowX: 'auto' }}>
       <Table size="small" aria-label="Tokens">
         <TableHead>
           <TableRow>
@@ -111,6 +136,12 @@ export function TokensPage() {
                 <TableCell>
                   {t.effective_scopes.join(', ') || 'none'}
                   {narrowed ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>granted: {t.scopes.join(', ')}</Typography> : null}
+                  {writesGoToReview(t) ? (
+                    // The reason also opens on tap and keyboard focus (ui-rules 4.5).
+                    <Tooltip title={WRITES_GO_TO_REVIEW_WHY} describeChild enterTouchDelay={0} leaveTouchDelay={4000}>
+                      <Chip size="small" variant="outlined" color="warning" label="Writes go to review" tabIndex={0} sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }} />
+                    </Tooltip>
+                  ) : null}
                 </TableCell>
                 <TableCell>{new Date(t.created_at).toLocaleDateString()}</TableCell>
                 <TableCell>{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</TableCell>
@@ -125,6 +156,7 @@ export function TokensPage() {
           })}
         </TableBody>
       </Table>
+      </TableContainer>
 
       <CreateTokenDialog
         open={creating}
@@ -137,7 +169,7 @@ export function TokensPage() {
         }}
       />
 
-      <Dialog open={created !== null} onClose={secretDialogClose(() => setCreated(null))} aria-labelledby="token-created-title" fullWidth maxWidth="sm">
+      <AppDialog open={created !== null} onClose={secretDialogClose(() => setCreated(null))} aria-labelledby="token-created-title" fullWidth maxWidth="sm">
         <DialogTitle id="token-created-title">Your new token</DialogTitle>
         <DialogContent>
           {created ? (
@@ -152,9 +184,9 @@ export function TokensPage() {
         <DialogActions>
           <Button variant="contained" onClick={() => setCreated(null)}>Done</Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={revoking !== null} onClose={() => setRevoking(null)} aria-labelledby="revoke-title">
+      <AppDialog open={revoking !== null} onClose={() => setRevoking(null)} aria-labelledby="revoke-title">
         <DialogTitle id="revoke-title">Revoke “{revokeShown?.name ?? ''}”?</DialogTitle>
         <DialogContent>
           <DialogContentText>Anything using it stops working at once. This can’t be undone.</DialogContentText>
@@ -178,7 +210,7 @@ export function TokensPage() {
             Revoke
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Stack>
   );
 }
@@ -213,10 +245,10 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
     }
   };
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={() => {
-        // Review patch 18: once sent, the token exists; it is shown, not lost.
+        // Once sent, the token exists; it is shown, not lost.
         if (busy) return;
         reset();
         onClose();
@@ -265,6 +297,6 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
           {busy ? 'Creating…' : 'Create'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

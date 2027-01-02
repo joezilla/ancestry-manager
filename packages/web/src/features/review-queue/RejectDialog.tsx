@@ -1,29 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  TextField,
-} from '@mui/material';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ulid } from 'ulid';
 import type { ApiError } from '../../api';
 import {
   rejectStagedWrite,
   type StagedWriteDetailDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDialog, ProblemDetailsDisplay } from '../../ui';
 import { stagedWriteQueryKey } from './use-staged-write-detail';
 import { invalidatePersonQueries } from '../person/person-query-keys';
-import { isPersonId } from './is-person-id';
+import { isPersonId } from '../../ui/record-ids';
 
 /**
- * Story 7.4 — Reject dialog (AC10, AC11, AC12).
+ * Reject dialog.
  *
  * Reasoning is REQUIRED — Save is disabled while the field is empty or
  * whitespace-only. Per UX 9.7: "a bulk-reject with reason confirms once
@@ -56,13 +47,11 @@ export function RejectDialog({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const [reasoning, setReasoning] = useState('');
 
   const rejectionRequestIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (open) {
       rejectionRequestIdRef.current = ulid();
-      setReasoning('');
     }
   }, [open]);
 
@@ -102,7 +91,7 @@ export function RejectDialog({
           },
         };
       });
-      // AC11: optimistically flip the matching row in any cached
+      // Optimistically flip the matching row in any cached
       // `['review-queue', ...]` list. Snapshot for rollback.
       const previousLists: Array<[readonly unknown[], unknown]> = [];
       const listEntries = queryClient.getQueriesData({ queryKey: ['review-queue'] });
@@ -134,7 +123,7 @@ export function RejectDialog({
       }
     },
     onSuccess: () => {
-      // AC12: invalidate review queue + this detail. Do NOT invalidate the
+      // Invalidate review queue + this detail. Do NOT invalidate the
       // entity cache (canonical record didn't change). DO still invalidate
       // Person staged-writes panel if target is a Person — the reject is
       // visible there.
@@ -152,60 +141,26 @@ export function RejectDialog({
     },
   });
 
-  const trimmed = reasoning.trim();
-  const canSubmit = trimmed.length > 0 && !mutation.isPending;
-
-  const handleReject = () => {
-    if (rejectionRequestIdRef.current === null || !canSubmit) return;
+  const handleReject = (text: string) => {
+    if (rejectionRequestIdRef.current === null || text.length === 0 || mutation.isPending) return;
     mutation.mutate({
       staged_request_id: stagedRequestId,
-      human_reasoning: trimmed,
+      human_reasoning: text,
       rejection_request_id: rejectionRequestIdRef.current,
     });
   };
 
-  const handleClose = () => {
-    if (mutation.isPending) return;
-    onClose();
-  };
-
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
-      <DialogTitle>Reject staged write</DialogTitle>
-      <DialogContent>
-        <Box sx={{ pt: 1 }}>
-          <TextField
-            label="Reasoning (required)"
-            placeholder="Why are you rejecting this proposal? (required)"
-            value={reasoning}
-            onChange={(e) => setReasoning(e.target.value)}
-            fullWidth
-            multiline
-            minRows={3}
-            disabled={mutation.isPending}
-            required
-          />
-        </Box>
-        {mutation.isError && (
-          <Box sx={{ mt: 2 }}>
-            <ProblemDetailsDisplay error={mutation.error} />
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={handleClose} disabled={mutation.isPending}>
-          Cancel
-        </Button>
-        <Button
-          onClick={handleReject}
-          variant="contained"
-          color="error"
-          disabled={!canSubmit}
-          startIcon={mutation.isPending ? <CircularProgress size={16} /> : undefined}
-        >
-          Reject
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      title="Reject staged write"
+      reason={{ required: true, placeholder: 'Why are you rejecting this proposal? (required)', autoFocus: false }}
+      confirmLabel="Reject"
+      confirmColor="error"
+      busy={mutation.isPending}
+      onClose={onClose}
+      onConfirm={handleReject}
+      after={mutation.isError && <ProblemDetailsDisplay error={mutation.error} />}
+    />
   );
 }

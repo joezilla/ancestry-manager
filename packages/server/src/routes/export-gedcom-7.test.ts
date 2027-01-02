@@ -17,7 +17,7 @@ import {
   newFrontmatterBase,
   writeEntityFile,
   parseGedcomFile,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -157,7 +157,7 @@ describe('POST /api/export_gedcom_7', () => {
     expect(body.entities_emitted.persons).toBe(1);
     expect(body.entities_emitted.sources).toBe(1);
     expect(body.entities_emitted.artifacts).toBe(0);
-    expect(body.gedcom_file_path).toMatch(/^exports\/ancestry-manager-.*\.ged$/);
+    expect(body.gedcom_file_path).toMatch(/^exports\/otlet-.*\.ged$/);
     expect(body.fidelity_report_path).toMatch(/^reports\/gedcom-export-.*\.md$/);
     expect(body.commit_sha).toMatch(/^[0-9a-f]{40}$/);
     expect(body.replayed).toBe(false);
@@ -426,7 +426,7 @@ describe('POST /api/export_gedcom_7', () => {
     // there post-Story-8.2). Using newFrontmatterBase + writeEntityFile is
     // the standard path — same as seedOnePerson.
     const { newSmartGroupId, writeEntityFile, newFrontmatterBase } = await import(
-      '@ancestry-manager/core'
+      '@otlet/core'
     );
     const sgId = newSmartGroupId();
     await writeEntityFile(ctx.dataRepoRoot, 'smart_group', sgId, {

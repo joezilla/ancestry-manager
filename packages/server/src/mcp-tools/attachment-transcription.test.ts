@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { readEntity } from '@ancestry-manager/core';
+import { readEntity } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from './test-harness.js';

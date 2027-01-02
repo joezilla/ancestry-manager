@@ -1,5 +1,5 @@
 /**
- * Story 7.1 — in-process event hub for AI-peer batch lifecycle and
+ * In-process event hub for AI-peer batch lifecycle and
  * staged-write notifications.
  *
  * The hub is the EVENT SOURCE — it knows about three transitions:
@@ -7,9 +7,8 @@
  *   - `batch_finished`: a batch row's finished_at was set.
  *   - `staged`: a write tool produced a new staging row.
  *
- * Story 7.6 will subscribe a `text/event-stream` HTTP endpoint to the hub
- * to deliver these events to the SPA's review queue. For Story 7.1, the
- * hub is built but not yet consumed over the wire.
+ * A `text/event-stream` HTTP endpoint subscribes to the hub to deliver
+ * these events to the SPA's review queue.
  *
  * Design choices:
  *   - Plain `Set<Listener>` (not Node's `EventEmitter`) — fewer leak
@@ -31,12 +30,16 @@ export type StagedWriteEvent =
       started_at: string;
       started_by_agent: string;
       description: string | null;
+      /** The branch; absent means main. */
+      branch?: string;
     }
   | {
       type: 'batch_finished';
       batch_id: string;
       finished_at: string;
       total_writes: number;
+      /** The branch; absent means main. */
+      branch?: string;
     }
   | {
       type: 'staged';
@@ -46,11 +49,13 @@ export type StagedWriteEvent =
       batch_id: string;
       proposed_by_agent: string;
       proposed_at: string;
+      /** The branch; absent means main. */
+      branch?: string;
     }
   | ChangedEvent;
 
 /**
- * Story 21.2 — something in the archive changed (any committed write: a
+ * Something in the archive changed (any committed write: a
  * proposal, an approval, a direct edit, extraction). Ids only, no content.
  * The UI uses it to refresh what's affected.
  */
@@ -64,6 +69,8 @@ export interface ChangedEvent {
   actor: { kind: 'human' | 'agent'; label: string };
   entities: Array<{ type: string; id: string; op: 'upsert' | 'delete' }>;
   staged: Array<{ request_id: string; status: string; target_entity: string | null; operation: string | null }>;
+  /** The branch the write landed on; absent means main. */
+  branch?: string;
 }
 
 export type StagedWriteEventListener = (event: StagedWriteEvent) => void;

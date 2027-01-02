@@ -13,20 +13,21 @@ import { extractSuretyFromPayload } from './stage.js';
 import { forEachDecidedFromHistory, NO_DECISION, readDecidedStagedWrite, STAGING_PATH, type CommitRange, type DecidedFromHistory } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
 import { git } from '../git/exec.js';
+import { gitBlobId, type CommitChange } from '../git/index-head.js';
 
 export interface RebuildResult {
   count: number;
   /** Staging files on disk that could not be loaded. */
   skipped: Array<{ path: string; message: string }>;
   /**
-   * Story 26.9 — staging deletions in history that give no decided row (a
+   * Staging deletions in history that give no decided row (a
    * manual `git rm`, an unreadable old file). Non-fatal.
    */
   historySkipped?: Array<{ path: string; message: string }>;
-  /** Story 26.9 — rows recovered from git history (decided proposals). */
+  /** Rows recovered from git history (decided proposals). */
   fromHistory?: number;
   /**
-   * Story 26.9 review — decided rows recovered from an OLDER deletion because
+   * Decided rows recovered from an OLDER deletion because
    * the newest one recorded no decision (a revert of a revert). Non-fatal.
    */
   historyWarnings?: Array<{ path: string; message: string }>;
@@ -46,7 +47,7 @@ export interface RebuildOptions {
  * re-inserts one row per proposal:
  *   - open proposals (and any decided file not yet archived) from the
  *     markdown files under `staging/`;
- *   - Story 26.9: decided proposals from git history (their file was deleted
+ *   - Decided proposals from git history (their file was deleted
  *     by the decision commit). A file on disk wins over history for its
  *     request_id (a reverted decision reopens the proposal).
  *
@@ -93,7 +94,7 @@ export async function rebuild(
           target_entity: fm.target_entity ?? null,
           operation: fm.operation,
           file_path: relativePath,
-          // Story 7.3: reconstruct surety from the staging file's payload.
+          // Reconstruct surety from the staging file's payload.
           surety: extractSuretyFromPayload(fm.payload),
         });
       } catch (err) {
@@ -104,7 +105,7 @@ export async function rebuild(
     }
   }
 
-  // Story 26.9: decided proposals from history. Any git error throws, before
+  // Decided proposals from history. Any git error throws, before
   // SQLite is touched. Streamed: only the small row is kept per proposal,
   // never its payload (the 2026-12-30 OOM).
   const onDisk = new Set(rows.map((r) => r.request_id));
@@ -152,6 +153,62 @@ export interface RangeRefreshResult {
   deleted: number;
   /** Paths that could not be read or gave no row (repo-relative). */
   skipped: Array<{ path: string; message: string }>;
+}
+
+/**
+ * The staged-write row a re-index takes from a staging file's text (the
+ * range refresh and the index-head check share it), or why it can't.
+ */
+export function stagedRowFromText(raw: string, rel: string): { row: StagedWriteRow } | { error: string } {
+  try {
+    const fm = parseStagingFile(raw).frontmatter;
+    const shapeErr = validateStagedWriteFrontmatter(fm);
+    if (shapeErr) return { error: shapeErr };
+    return {
+      row: {
+        request_id: fm.request_id,
+        batch_id: fm.batch_id,
+        status: fm.status,
+        proposed_by_agent: proposedByAgentString(fm.proposed_by),
+        proposed_at: fm.proposed_at,
+        target_entity: fm.target_entity ?? null,
+        operation: fm.operation,
+        file_path: rel,
+        surety: extractSuretyFromPayload(fm.payload),
+      },
+    };
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+}
+
+const ROW_KEYS = ['request_id', 'batch_id', 'status', 'proposed_by_agent', 'proposed_at', 'target_entity', 'operation', 'file_path', 'surety'] as const;
+
+/**
+ * For a commit of proposals staged earlier (a batch flush, proposals
+ * committed before their decision): true when every change is a proposal
+ * file whose committed blob is the file on disk and whose staged-write row
+ * in `index` is exactly the row a re-index of that commit would write. Any
+ * other path, a missing or different row, or a file changed since, answers
+ * false and index-head stays for the next catch-up (I-13).
+ */
+export async function proposalsCoverCommit(index: IndexDatabase, dataRepoRoot: string, changes: readonly CommitChange[]): Promise<boolean> {
+  for (const c of changes) {
+    if (!STAGING_PATH.test(c.path) || c.status === 'D' || !/^100(644|755)$/.test(c.newMode)) return false;
+    let raw: Buffer;
+    try {
+      raw = await readFile(path.join(dataRepoRoot, c.path));
+    } catch {
+      return false;
+    }
+    if (gitBlobId(raw, c.newBlob) !== c.newBlob) return false;
+    const r = stagedRowFromText(raw.toString('utf8'), c.path);
+    if ('error' in r) return false;
+    const got = getStagedWriteRow(index, r.row.request_id) as Record<string, unknown> | undefined;
+    if (!got) return false;
+    for (const k of ROW_KEYS) if ((got[k] ?? null) !== (r.row[k] ?? null)) return false;
+  }
+  return true;
 }
 
 /**
@@ -208,27 +265,9 @@ export async function refreshStagedWritesForRange(
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
     if (raw !== null) {
-      try {
-        const fm = parseStagingFile(raw).frontmatter;
-        const shapeErr = validateStagedWriteFrontmatter(fm);
-        if (shapeErr) {
-          skipped.push({ path: rel, message: shapeErr });
-          continue;
-        }
-        upserts.push({
-          request_id: fm.request_id,
-          batch_id: fm.batch_id,
-          status: fm.status,
-          proposed_by_agent: proposedByAgentString(fm.proposed_by),
-          proposed_at: fm.proposed_at,
-          target_entity: fm.target_entity ?? null,
-          operation: fm.operation,
-          file_path: rel,
-          surety: extractSuretyFromPayload(fm.payload),
-        });
-      } catch (err) {
-        skipped.push({ path: rel, message: (err as Error).message });
-      }
+      const r = stagedRowFromText(raw, rel);
+      if ('error' in r) skipped.push({ path: rel, message: r.error });
+      else upserts.push(r.row);
       continue;
     }
     const row = decided.get(rel);
@@ -266,7 +305,7 @@ export async function refreshStagedWritesForRange(
 }
 
 /**
- * Story 25.2 — resync only the given staging files' rows (repo-relative
+ * Resync only the given staging files' rows (repo-relative
  * paths) from disk. Recovery paths use this instead of a full `rebuild`:
  * on the real data repo a full rebuild reads ~36k staging files one await at
  * a time, and under concurrent request load that took minutes — the cause of
@@ -305,7 +344,7 @@ export async function resyncStagedWriteRows(
       });
     } catch (err) {
       skipped.push({ path: relativePath, message: (err as Error).message });
-      // Story 25.2 review: a staging file that no longer exists drops its
+      // A staging file that no longer exists drops its
       // row (as a full rebuild would), so no zombie row points at nothing.
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         missingRequestIds.push(path.basename(relativePath, '.md'));
@@ -313,7 +352,7 @@ export async function resyncStagedWriteRows(
       }
     }
   }
-  // Story 26.9 review: a missing file that is still committed at HEAD is an
+  // A missing file that is still committed at HEAD is an
   // open proposal whose working copy is gone (a failed rollback, a crash
   // mid-decision): keep its row; startup recovery restores the file.
   const atHead = await pathsAtHead(dataRepoRoot, missingPaths);
@@ -321,7 +360,7 @@ export async function resyncStagedWriteRows(
   index.transaction(() => {
     for (const row of rows) upsertStagedWriteRow(index, row);
     for (const id of missingIds) {
-      // Story 26.9: a decided proposal's file is gone by design (its
+      // A decided proposal's file is gone by design (its
       // decision commit deleted it); only an open row loses its row.
       const existing = getStagedWriteRow(index, id);
       if (existing === undefined || existing.status === 'proposed') deleteStagedWriteRow(index, id);

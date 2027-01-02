@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { dataSyncKey, getSyncStatus } from '../api/data-sync';
 
 /**
- * Story 32.8 — how many changes GitHub has that this copy hasn't got (local
+ * How many changes GitHub has that this copy hasn't got (local
  * mode, owner only). Asks GitHub every five minutes while the app is open (not
  * in a background tab); 0 when unknown, level, off main or not allowed.
  */

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate as useNavigateForTest } from 'react-router';
 import { ReviewQueueView } from './ReviewQueueView';
-import { useReviewQueueFilterStore } from './use-review-queue-filter-store';
+import { whenQueriesSettle } from '../../test-utils/queries';
 
 /**
  * Story 7.3 — ReviewQueueView happy path + empty state + URL ↔ store sync.
@@ -43,7 +43,7 @@ function renderViewAt(
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const r = render(
     <MemoryRouter initialEntries={[initialUrl]}>
       <QueryClientProvider client={qc}>
         <Routes>
@@ -60,13 +60,10 @@ function renderViewAt(
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...r, qc };
 }
 
 describe('ReviewQueueView (Story 7.3)', () => {
-  beforeEach(() => {
-    useReviewQueueFilterStore.getState().reset();
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -112,15 +109,46 @@ describe('ReviewQueueView (Story 7.3)', () => {
     expect(screen.getByRole('button', { name: /clear all filters/i })).toBeTruthy();
   });
 
-  it('hydrates the filter store from the URL query string on mount', async () => {
-    globalThis.fetch = fetchMockForBody({ rows: [], total: 0 });
+  it('reads the filter from the URL query string on mount', async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(jsonResponse({ rows: [], total: 0 })));
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
     renderViewAt('/review-queue?status=approved&entity_type=source&surety=high');
-    await waitFor(() => {
-      const filter = useReviewQueueFilterStore.getState().filter;
-      expect(filter.status).toEqual(['approved']);
-      expect(filter.entityType).toBe('source');
-      expect(filter.surety).toBe('high');
-    });
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    const url = String(fetchSpy.mock.calls.at(-1)?.[0] ?? '');
+    expect(url).toContain('status=approved');
+    expect(url).toContain('entity_type=source');
+    expect(url).toContain('surety=high');
+    expect(screen.getByRole('button', { name: /toggle approved filter/i }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('story 35.13: Back and Forward rewind the filter (the URL is its only state)', async () => {
+    globalThis.fetch = fetchMockForBody({ rows: [], total: 0 });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let nav: ((d: number) => void) | null = null;
+    function Nav() {
+      const n = useNavigateForTest();
+      nav = (d) => void n(d);
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={['/review-queue?status=approved', '/review-queue?status=rejected']} initialIndex={1}>
+        <QueryClientProvider client={qc}>
+          <ReviewQueueView />
+          <Nav />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    const pressed = (name: RegExp) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    expect(pressed(/toggle rejected filter/i)).toBe('true');
+    // A filter tweak replaces the entry (it doesn't add to Back).
+    fireEvent.click(screen.getByRole('button', { name: /toggle proposed filter/i }));
+    await waitFor(() => expect(pressed(/toggle proposed filter/i)).toBe('true'));
+    nav!(-1);
+    await waitFor(() => expect(pressed(/toggle approved filter/i)).toBe('true'));
+    expect(pressed(/toggle rejected filter/i)).toBe('false');
+    nav!(1);
+    await waitFor(() => expect(pressed(/toggle rejected filter/i)).toBe('true'));
+    expect(pressed(/toggle proposed filter/i)).toBe('true');
   });
 
   it('serializes filter changes to the API URL AND the browser URL (P16)', async () => {
@@ -135,11 +163,10 @@ describe('ReviewQueueView (Story 7.3)', () => {
     // Wait for the initial fetch to settle.
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
 
-    // Programmatically flip the store — simulates the filter bar firing
-    // a setter. The query key is the filter object, so a re-fetch should
-    // follow.
+    // Pick an entity type in the filter bar; the query key is the filter, so a re-fetch follows.
     fetchSpy.mockClear();
-    useReviewQueueFilterStore.getState().setEntityType('source');
+    fireEvent.mouseDown(screen.getByLabelText('Entity type'));
+    fireEvent.click(screen.getByRole('option', { name: 'source' }));
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     const lastUrl = String(fetchSpy.mock.calls.at(-1)?.[0] ?? '');
     expect(lastUrl).toContain('entity_type=source');
@@ -244,10 +271,6 @@ function makeFakeEventSourceCtor(): {
 }
 
 describe('ReviewQueueView — Story 7.6 SSE auto-refresh', () => {
-  beforeEach(() => {
-    useReviewQueueFilterStore.getState().reset();
-  });
-
   afterEach(() => {
     // F19 fix: unconditionally unstub globals so a test body that throws
     // before reaching its assertions does not leak a stub into the next test.
@@ -287,5 +310,58 @@ describe('ReviewQueueView — Story 7.6 SSE auto-refresh', () => {
       proposed_at: '2026-05-14T13:00:00.000Z',
     });
     await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(initialCalls));
+  });
+});
+
+describe('ReviewQueueView: branches waiting for review (Story 29.7)', () => {
+  beforeEach(() => {
+    globalThis.fetch = vi.fn((url: string) => {
+      if (url === '/api/branches') {
+        return Promise.resolve(
+          jsonResponse({
+            branches: [
+              { name: 'main', ahead: 0, behind: 0, open: true },
+              { name: 'ai/claude/keller', ahead: 2, behind: 0, open: false, title: 'Keller letters', kind: 'ai', opened_by: 'Claude', review: { requested: true, summary: 'Two Keller records', by: 'Claude', at: null }, pending_proposals: 0 },
+            ],
+          }),
+        );
+      }
+      if (url.startsWith('/api/list_batches')) return Promise.resolve(jsonResponse({ batches: [] }));
+      if (url.startsWith('/api/branches/changes')) return Promise.resolve(jsonResponse({ branch: 'x', from_sha: 'a', to_sha: 'b', summary: { total: 2, counts: { person: { added: 2 } }, ids: [] }, changes: [], names: {}, next_cursor: null }));
+      return Promise.resolve(jsonResponse({ rows: [], total: 0, limit: 50, offset: 0 }));
+    }) as unknown as typeof fetch;
+  });
+
+  it('shows them above the proposals', async () => {
+    renderViewAt('/review-queue');
+    expect(await screen.findByTestId('branch-review-list')).toHaveTextContent('Claude’s branch: Keller letters');
+  });
+
+  it('review 29.7: the merge toast shows once, then leaves the history entry', async () => {
+    const states: unknown[] = [];
+    function StateProbe() {
+      states.push(useLocation().state);
+      return null;
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/review-queue', state: { merged: 'Merged “Keller letters” into main: 2 approved, 0 rejected.' } }]}>
+        <QueryClientProvider client={qc}>
+          <Routes>
+            <Route path="/review-queue" element={<><ReviewQueueView /><StateProbe /></>} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('merged-toast')).toHaveTextContent('2 approved, 0 rejected');
+    await waitFor(() => expect(states[states.length - 1]).toBeNull());
+    expect(screen.getByTestId('merged-toast')).toBeInTheDocument();
+  });
+
+  it('hides them while the queue shows one batch', async () => {
+    const { qc } = renderViewAt('/review-queue?batch_id=01HXBATCH000000000000000000');
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    await whenQueriesSettle(qc); // Story 35.15: every list answered (was: a 50 ms sleep)
+    expect(screen.queryByTestId('branch-review-list')).toBeNull();
   });
 });

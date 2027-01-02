@@ -1,5 +1,5 @@
 /**
- * Story 27.7 — `/settings/users` (owner): users and the activity log.
+ * `/settings/users` (owner): users and the activity log.
  * Temporary passwords are shown once, in component state only.
  */
 import { useState } from 'react';
@@ -8,13 +8,13 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
   MenuItem,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -25,7 +25,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { AppDialog } from '../../ui/AppDialog';
+import { Link as RouterLink } from '../../ui/Link';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createUser, deleteUser, listAudit, listTokens, listUsers, resetPassword, unlockUser, updateUser, type AuditRow, type PublicUser, type Role } from '../../api/auth';
 import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';
@@ -116,7 +117,7 @@ export function UsersTable() {
     setShown(p);
     setPending(p);
   };
-  // Review patch 17: the activity log reflects the owner's own actions too.
+  // The activity log reflects the owner's own actions too.
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: USERS_KEY }), qc.invalidateQueries({ queryKey: AUDIT_KEY })]);
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -137,12 +138,15 @@ export function UsersTable() {
           Add user
         </Button>
       </Box>
+      {/* The wider table scrolls inside its frame on phones (ui-rules §4.1). */}
+      <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}>
       <Table size="small" aria-label="Users">
         <TableHead>
           <TableRow>
             <TableCell>User</TableCell>
             <TableCell>Role</TableCell>
             <TableCell>Status</TableCell>
+            <TableCell>Workspace</TableCell>
             <TableCell>Last login</TableCell>
             <TableCell align="right">Actions</TableCell>
           </TableRow>
@@ -178,6 +182,21 @@ export function UsersTable() {
                   {u.must_change_password ? <Chip size="small" label="temporary password" /> : null}
                 </Stack>
               </TableCell>
+              <TableCell>
+                {/* An editor's changes can go to their own workspace, reviewed before main. */}
+                {u.role === 'editor' ? (
+                  <Switch
+                    checked={!!u.default_branch}
+                    onChange={(e) => void run(() => updateUser(u.id, { default_branch: e.target.checked ? `work/${u.username}/main` : null }))}
+                    slotProps={{ input: { 'aria-label': `Workspace for ${u.username}` } }}
+                    // A 40 × 40 px touch target (ui-rules §4.5); the track keeps its size.
+                    sx={{ width: 60, height: 40, p: '13px', '& .MuiSwitch-switchBase': { p: '10px' } }}
+                    data-testid={`workspace-${u.username}`}
+                  />
+                ) : (
+                  <Typography variant="body2" color="text.secondary">—</Typography>
+                )}
+              </TableCell>
               <TableCell>{u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'never'}</TableCell>
               <TableCell align="right">
                 {u.id === me?.id ? (
@@ -200,6 +219,10 @@ export function UsersTable() {
           ))}
         </TableBody>
       </Table>
+      </Box>
+      <Typography variant="body2" color="text.secondary">
+        With a workspace, an editor’s changes go to their own branch; you review and merge them into main.
+      </Typography>
 
       <AddUserDialog
         open={adding}
@@ -211,7 +234,7 @@ export function UsersTable() {
         }}
       />
 
-      <Dialog open={pending !== null} onClose={() => setPending(null)} aria-labelledby="confirm-user-title">
+      <AppDialog open={pending !== null} onClose={() => setPending(null)} aria-labelledby="confirm-user-title">
         <DialogTitle id="confirm-user-title">{shown?.kind === 'delete' ? `Delete ${shown.user.username}?` : `Reset ${shown?.user.username ?? ''}’s password?`}</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -238,15 +261,15 @@ export function UsersTable() {
             {shown?.kind === 'delete' ? 'Delete' : 'Reset password'}
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={secret !== null} onClose={secretDialogClose(() => setSecret(null))} aria-labelledby="secret-title" fullWidth maxWidth="sm">
+      <AppDialog open={secret !== null} onClose={secretDialogClose(() => setSecret(null))} aria-labelledby="secret-title" fullWidth maxWidth="sm">
         <DialogTitle id="secret-title">{secret?.title}</DialogTitle>
         <DialogContent>{secret ? <OneTimeSecret label="Temporary password" value={secret.value} warning={secret.note} /> : null}</DialogContent>
         <DialogActions>
           <Button variant="contained" onClick={() => setSecret(null)}>Done</Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Stack>
   );
 }
@@ -271,7 +294,7 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
     clear();
     onClose();
   };
-  // Review patch 4: a direct call, not useMutation — the temporary password
+  // A direct call, not useMutation — the temporary password
   // must not stay in the react-query mutation cache.
   const add = async () => {
     setBusy(true);
@@ -293,7 +316,7 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
     }
   };
   return (
-    <Dialog open={open} onClose={close} aria-labelledby="add-user-title" fullWidth maxWidth="xs">
+    <AppDialog open={open} onClose={close} aria-labelledby="add-user-title" fullWidth maxWidth="xs">
       <DialogTitle id="add-user-title">Add user</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -315,7 +338,7 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
           Add
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }
 

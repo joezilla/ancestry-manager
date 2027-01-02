@@ -43,3 +43,13 @@ export {
   type EntityQueryRow,
   type QueryEntitiesByCategoryArgs,
 } from './categories';
+// Per-record diff between two points of the archive.
+export {
+  getBranchChanges,
+  getEntityDiff,
+  type BranchChanges,
+  type ChangeKind,
+  type EntityChange,
+  type EntityDiffResult,
+  type FieldChange,
+} from './diff';

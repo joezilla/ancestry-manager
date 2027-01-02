@@ -12,7 +12,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -44,7 +44,7 @@ async function makeCtxWithTwoPersons(): Promise<{
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-mark-disambig-test-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
 
   const personA = newPersonId();
@@ -70,7 +70,7 @@ updated_by:
   await writeFile(path.join(peopleDir, `${personA}.md`), seedPerson(personA), 'utf8');
   await writeFile(path.join(peopleDir, `${personB}.md`), seedPerson(personB), 'utf8');
 
-  const { rebuildIndex } = await import('@ancestry-manager/core');
+  const { rebuildIndex } = await import('@otlet/core');
   await rebuildIndex(index, dataRoot);
 
   const validator = new SchemaValidator();

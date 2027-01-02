@@ -20,15 +20,15 @@ import {
   writeAppSettings,
   writeSecrets,
   type AppBlobStoreSettings,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
-import { ERROR_TYPES, problem } from '../problem-details.js';
+import { ERROR_TYPES, problem, withSafeDetail } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { DeployKeyError, ensureDeployKey, readDeployKey, sshCommandFor } from '../git-sync/deploy-key.js';
 import { applyBlobStore, applyIdentity, hasCommits, prepareServerSync, reloadSettings } from '../server-setup/runtime.js';
 
 /**
- * Story 28.6 — the first-run server setup and Settings → Server API
+ * The first-run server setup and Settings → Server API
  * (server-deployment-spec §7). Owner only (capability `settings`); 404 in
  * local mode. Secrets are accepted, stored in `/config/secrets.json`, and
  * never sent back: the API only says whether one is set.
@@ -66,7 +66,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
     const isCheckout = await hasCommits(ctx.dataRepoRoot);
     let remoteUrl: string | null = null;
     if (isCheckout) {
-      const { git } = await import('@ancestry-manager/core');
+      const { git } = await import('@otlet/core');
       remoteUrl = (await git(ctx.dataRepoRoot, ['remote', 'get-url', 'origin']).catch(() => '')).trim() || null;
     }
     const state = ctx.serverSetup ?? { phase: setupDone() ? 'ready' : 'needs-config' };
@@ -79,8 +79,8 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
       repo: { dir: ctx.dataRepoRoot, is_checkout: isCheckout, remote_url: remoteUrl, choice: state.repo ?? null },
       ...(state.progress ? { progress: state.progress } : {}),
       ...(state.error ? { error: state.error } : {}),
-      lan_urls: process.env.ANCESTRY_PUBLIC_ORIGIN ? [process.env.ANCESTRY_PUBLIC_ORIGIN] : lanUrls(ctx.port),
-      lan_urls_are_container: !process.env.ANCESTRY_PUBLIC_ORIGIN,
+      lan_urls: process.env.OTLET_PUBLIC_ORIGIN ? [process.env.OTLET_PUBLIC_ORIGIN] : lanUrls(ctx.port),
+      lan_urls_are_container: !process.env.OTLET_PUBLIC_ORIGIN,
       sync: ctx.gitSync?.getStatus() ?? null,
     };
   });
@@ -96,7 +96,11 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
       ctx.audit?.('server.deploy-key.created', { rotated: rotate, fingerprint: key.fingerprint });
       return key;
     } catch (err) {
-      if (err instanceof DeployKeyError) return fail(request, reply, 500, err.message, ERROR_TYPES.internal);
+      if (err instanceof DeployKeyError) {
+        // Fixed text with a hint for the owner, not error output: kept in the 500 body.
+        sendProblem(reply, withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'Deploy key not created', status: 500, detail: err.message, requestId: request.requestId })));
+        return reply;
+      }
       throw err;
     }
   });
@@ -126,7 +130,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
       const v = str(b[k]);
       if (v) layer[k] = v;
     }
-    // 28.6 review: saved keys are only ever sent to the saved endpoint and bucket.
+    // Saved keys are only ever sent to the saved endpoint and bucket.
     const sameTarget = savedBlob?.driver === 's3' && savedBlob.s3_endpoint === layer.s3_endpoint && savedBlob.s3_bucket === layer.s3_bucket;
     const keyId = str(b.s3_access_key_id) ?? (sameTarget ? stored.s3_access_key_id : undefined);
     const secret = str(b.s3_secret_access_key) ?? (sameTarget ? stored.s3_secret_access_key : undefined);
@@ -202,11 +206,11 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
         const remote = str(b.remote_url);
         if (!remote) return fail(request, reply, 422, 'remote_url is required');
         validateRemoteUrl(remote);
-        const { git } = await import('@ancestry-manager/core');
+        const { git } = await import('@otlet/core');
         const remotes = (await git(ctx.dataRepoRoot, ['remote'])).split('\n').map((x) => x.trim());
         if (remotes.includes('origin')) return fail(request, reply, 409, 'remote-exists: this archive already has a GitHub remote', ERROR_TYPES.conflict);
         const ssh = await sshCommandFor(cfg());
-        // 28.6 review: only an empty GitHub repository can take this archive (histories can't be merged).
+        // Only an empty GitHub repository can take this archive (histories can't be merged).
         const access = await testRemoteAccess(remote, ssh);
         if (!access.read || !access.write) return fail(request, reply, 422, `the server can't use that repository: ${access.error ?? 'no write access'}`);
         if (!access.empty) return fail(request, reply, 409, 'remote-not-empty: that GitHub repository already has history; to use it, empty the data folder and set the server up again with "Clone from GitHub"', ERROR_TYPES.conflict);
@@ -241,7 +245,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
             const bad = localDirProblem(next.dir as string, ctx.dataRepoRoot);
             if (bad) return fail(request, reply, 422, bad);
           }
-          // 28.6 review: validate the whole config (incl. saved keys) before anything is written.
+          // Validate the whole config (incl. saved keys) before anything is written.
           const stored = await readSecrets(cfg());
           const probe: Record<string, string> = { ...(next as unknown as Record<string, string>) };
           const kId = str(bs.s3_access_key_id) ?? stored.s3_access_key_id;
@@ -304,7 +308,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
     if (ctx.serverSetup?.phase === 'finishing') return fail(request, reply, 409, 'the setup is already finishing', ERROR_TYPES.conflict);
     const choice = ctx.serverSetup?.repo;
     if (!choice) return fail(request, reply, 409, 'missing step: choose how to set up the data repo first', ERROR_TYPES.conflict);
-    // 28.6 review: claim the run before any await, so a double click can't start two.
+    // Claim the run before any await, so a double click can't start two.
     const state = (ctx.serverSetup ??= { phase: 'needs-config' });
     const previousPhase = state.phase;
     state.phase = 'finishing';
@@ -337,7 +341,7 @@ function localDirProblem(dir: string, dataRepoRoot: string): string | null {
 /**
  * The finish sequence (background): repo → blob store → index → sync → ready.
  * A failure stays in setup with a plain message; the repo step is not repeated
- * on retry once it succeeded (28.6 review).
+ * on retry once it succeeded.
  */
 async function finishSetup(ctx: ServerContext): Promise<void> {
   const state = ctx.serverSetup as NonNullable<ServerContext['serverSetup']>;
@@ -369,6 +373,13 @@ async function finishSetup(ctx: ServerContext): Promise<void> {
     if (ctx.extractionQueue) {
       const { resumePendingExtractions } = await import('../attachments/extraction-resume.js');
       await resumePendingExtractions(ctx, ctx.extractionQueue).catch(() => undefined);
+    }
+    // The clone's PDF text: from the text cache, the rest read again in the background.
+    {
+      const { restoreAttachmentTextOnOpen, errorCode } = await import('../attachments/text-restore.js');
+      await restoreAttachmentTextOnOpen(ctx, ctx.extractionQueue, { where: 'setup' }).catch((err: unknown) => {
+        ctx.logger.warn({ err_code: errorCode(err) }, 'attachment_text_restore: failed after setup; run pnpm index:rebuild');
+      });
     }
     progress({ step: 'sync', message: 'Starting the sync with GitHub' });
     await scheduler.start();

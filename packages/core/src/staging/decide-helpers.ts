@@ -3,9 +3,12 @@ import path from 'node:path';
 import { git } from '../git/exec.js';
 import { gitAdd } from '../git/commit.js';
 import { identityConfigArgs, type CommitIdentity } from '../git/identity.js';
+import { advanceIndexHead, headCommit } from '../git/index-head.js';
+import { proposalsCoverCommit } from './rebuild.js';
+import type { IndexDatabase } from '../index-db/database.js';
 
 /**
- * Story 26.9 — commit staging files that git has not recorded yet (an
+ * Commit staging files that git has not recorded yet (an
  * unflushed batched proposal, or a modified one) BEFORE their decision
  * deletes them. Otherwise the proposal would never appear in history and an
  * index rebuild could not recover the decided row.
@@ -17,6 +20,8 @@ export async function commitUntrackedProposals(
   dataRepoRoot: string,
   relPaths: readonly string[],
   identity?: CommitIdentity,
+  /** The index that holds these proposals' rows: index-head moves with the commit (I-13). */
+  index?: IndexDatabase,
 ): Promise<string[]> {
   const unique = [...new Set(relPaths)];
   if (unique.length === 0) return [];
@@ -41,10 +46,17 @@ export async function commitUntrackedProposals(
     `batch_id: ${batches.length === 1 ? batches[0] : '(mixed)'}`,
     `files: ${pending.length}`,
   ].join('\n');
-  // 27.4 review: these are someone else's proposals, so no Via-Token of the
+  // These are someone else's proposals, so no Via-Token of the
   // decider's token on this commit (the decider still authors it).
   const args = [...identityConfigArgs(identity), 'commit', '-m', message, '--pathspec-from-file=-', '--pathspec-file-nul'];
   await git(dataRepoRoot, args, { input: pending.join('\0') });
+  // The proposals' rows were indexed when they were staged; index-head moves only
+  // when each committed file's row in this index is what a re-index gives. Only
+  // with an index (a caller without one leaves index-head for the next catch-up).
+  if (index) {
+    const commit = await headCommit(dataRepoRoot).catch(() => null);
+    if (commit) await advanceIndexHead(dataRepoRoot, commit, { index, covers: (changes, idx) => proposalsCoverCommit(idx, dataRepoRoot, changes) });
+  }
   return pending;
 }
 

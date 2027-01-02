@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -10,6 +9,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ulid } from 'ulid';
 import { ProblemDetailsDisplay } from '../../ui';
 import { newRequestId } from '../../api';
@@ -17,16 +17,17 @@ import { useCreateArtifact } from './use-create-artifact';
 import { PersonPicker } from './PersonPicker';
 
 /**
- * Story 4.1 — Create-artifact dialog.
+ * Create-artifact dialog.
  *
  * Two required fields: `description` + `current_custodian_id`. Optional:
  * `display_name` (falls back to "Untitled artifact" server-side),
  * `artifact_type`.
  *
- * Mints `A-<ULID>` client-side via ulid() so the post-save navigation can
+ * Mints `AR-<ULID>` client-side via ulid() (the artifact prefix;
+ * earlier versions minted `A-`, which stays valid) so the post-save navigation can
  * route directly to the new artifact's detail page without waiting for the
  * server to settle and return the id. Server validates the EV-ish prefix
- * pattern and rejects malformed inputs (same P3 lesson as Story 3.3).
+ * pattern and rejects malformed inputs.
  */
 export interface CreateArtifactDialogProps {
   readonly open: boolean;
@@ -39,7 +40,7 @@ export interface CreateArtifactDialogProps {
 }
 
 function newArtifactIdClientSide(): string {
-  return `A-${ulid()}`;
+  return `AR-${ulid()}`;
 }
 
 export function CreateArtifactDialog({ open, onClose, onCreated }: CreateArtifactDialogProps) {
@@ -104,7 +105,7 @@ export function CreateArtifactDialog({ open, onClose, onCreated }: CreateArtifac
   }
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
+    <AppDialog open={open} onClose={handleClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
       <DialogTitle>Add a new artifact</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -168,6 +169,6 @@ export function CreateArtifactDialog({ open, onClose, onCreated }: CreateArtifac
           Save (⌘↵)
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

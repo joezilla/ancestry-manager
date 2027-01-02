@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { buildRouteTree } from '../../router';
-import { rootlineTheme } from '../../theme/rootlineTheme';
+import { otletTheme } from '../../theme/otletTheme';
 import { setAuthHooks } from '../../api/auth-hooks';
 import { installAuthHooks, setProbeDelaysForTests, useSession } from '../../auth/session-store';
 import type { SessionUser } from '../../api/auth';
@@ -26,17 +26,17 @@ function setupState(over: Partial<ServerSetupState> = {}): ServerSetupState {
     configured: false,
     phase: 'needs-config',
     fields: {
-      data_repo_root: field({ value: '/data', source: 'env', locked: true, env: 'ANCESTRY_DATA_REPO_ROOT' }),
-      git_identity_name: field({ env: 'ANCESTRY_GIT_NAME' }),
-      git_identity_email: field({ env: 'ANCESTRY_GIT_EMAIL' }),
-      push_interval_minutes: field({ value: 15, env: 'ANCESTRY_PUSH_INTERVAL_MINUTES' }),
-      'blob_store.driver': field({ env: 'ANCESTRY_BLOB_DRIVER' }),
-      'blob_store.dir': field({ env: 'ANCESTRY_BLOB_DIR' }),
-      'blob_store.s3_endpoint': field({ env: 'ANCESTRY_S3_ENDPOINT' }),
-      'blob_store.s3_bucket': field({ env: 'ANCESTRY_S3_BUCKET' }),
-      'blob_store.s3_region': field({ env: 'ANCESTRY_S3_REGION' }),
-      'blob_store.s3_access_key_id': field({ set: false, env: 'ANCESTRY_S3_ACCESS_KEY_ID' }),
-      'blob_store.s3_secret_access_key': field({ set: false, env: 'ANCESTRY_S3_SECRET_ACCESS_KEY' }),
+      data_repo_root: field({ value: '/data', source: 'env', locked: true, env: 'OTLET_DATA_REPO_ROOT' }),
+      git_identity_name: field({ env: 'OTLET_GIT_NAME' }),
+      git_identity_email: field({ env: 'OTLET_GIT_EMAIL' }),
+      push_interval_minutes: field({ value: 15, env: 'OTLET_PUSH_INTERVAL_MINUTES' }),
+      'blob_store.driver': field({ env: 'OTLET_BLOB_DRIVER' }),
+      'blob_store.dir': field({ env: 'OTLET_BLOB_DIR' }),
+      'blob_store.s3_endpoint': field({ env: 'OTLET_S3_ENDPOINT' }),
+      'blob_store.s3_bucket': field({ env: 'OTLET_S3_BUCKET' }),
+      'blob_store.s3_region': field({ env: 'OTLET_S3_REGION' }),
+      'blob_store.s3_access_key_id': field({ set: false, env: 'OTLET_S3_ACCESS_KEY_ID' }),
+      'blob_store.s3_secret_access_key': field({ set: false, env: 'OTLET_S3_SECRET_ACCESS_KEY' }),
     } as ServerSetupState['fields'],
     deploy_key: null,
     repo: { dir: '/data', is_checkout: false, remote_url: null, choice: null },
@@ -71,7 +71,7 @@ function renderAt(path: string, user: SessionUser = OWNER) {
   const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
   render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,
@@ -99,7 +99,7 @@ describe('first-run server setup', () => {
     let state = setupState();
     routes['GET /api/server/setup'] = () => json(state);
     routes['POST /api/server/deploy-key'] = () => {
-      state = setupState({ deploy_key: { public_key: 'ssh-ed25519 AAAAEXAMPLE ancestry-manager@box', fingerprint: 'SHA256:abc' } });
+      state = setupState({ deploy_key: { public_key: 'ssh-ed25519 AAAAEXAMPLE otlet@box', fingerprint: 'SHA256:abc' } });
       return json(state.deploy_key);
     };
     routes['POST /api/server/test/git'] = () => json({ read: true, write: false, empty: false, has_main: true, error: 'the deploy key can read but not write' });
@@ -120,7 +120,7 @@ describe('first-run server setup', () => {
   it('binaries: saved secrets are never shown, locked fields name their source', async () => {
     const state = setupState();
     state.fields['blob_store.driver'] = field({ value: 's3', source: 'app' }) as never;
-    state.fields['blob_store.s3_secret_access_key'] = field({ set: true, source: 'app', env: 'ANCESTRY_S3_SECRET_ACCESS_KEY' }) as never;
+    state.fields['blob_store.s3_secret_access_key'] = field({ set: true, source: 'app', env: 'OTLET_S3_SECRET_ACCESS_KEY' }) as never;
     state.fields['blob_store.s3_endpoint'] = field({ value: 'https://r2.example', source: 'app' }) as never;
     state.repo.choice = { mode: 'empty' };
     routes['GET /api/server/setup'] = () => json(state);
@@ -187,7 +187,8 @@ describe('Settings → Server', () => {
     const resume = vi.fn(() => json(sync, 202));
     routes['POST /api/server/sync/resume'] = resume;
     renderAt('/settings/server');
-    expect(await screen.findByRole('heading', { name: 'Server' })).toBeTruthy();
+    // The page loads on demand (Story 35.14): a longer wait on a loaded machine.
+    expect(await screen.findByRole('heading', { name: 'Server' }, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByText(/2 commit\(s\) to push/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme as theme } from '../theme/rootlineTheme';
+import { otletTheme as theme } from '../theme/otletTheme';
 import { SuretyMeter } from './SuretyMeter';
 import type { Surety } from '../features/person/types';
 

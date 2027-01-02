@@ -10,7 +10,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { buildRouteTree } from '../router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { apiGet, apiPost } from '../api/client';
 import { fetchSession, type SessionUser } from '../api/auth';
 import { setAuthHooks } from '../api/auth-hooks';
@@ -62,7 +62,7 @@ function renderRoutes(path: string) {
   const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
   render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,
@@ -74,7 +74,7 @@ function Wrap({ children }: { children: ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <MemoryRouter>{children}</MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>
@@ -260,7 +260,7 @@ describe('account menu and role-filtered pages', () => {
   it('owner: account group, users page, everything else', async () => {
     const items = (await openMenu(OWNER)).join('|');
     for (const t of ['Personal tokens', 'Change password', 'Log out', 'Log out everywhere', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).toContain(t);
-    // Rootline 2.0 (Story 32.2): Inbox has its header button, not a menu entry (one menu per destination).
+    // Otlet 2.0 (Story 32.2): Inbox has its header button, not a menu entry (one menu per destination).
     expect(items).not.toContain('Inbox');
     expect(screen.getByRole('button', { name: 'Inbox', hidden: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Account: Olive Owner/, hidden: true })).toHaveTextContent('OO'); // the open menu hides the header from a11y queries
@@ -361,6 +361,34 @@ describe('users and tokens screens', () => {
     fireEvent.click(within(shown).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByDisplayValue(/amt_SECRET/)).toBeNull());
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it('35.2: the tokens screen says approve is the switch and marks each write-only token once', async () => {
+    setSession({ user: OWNER, csrfToken: 'c' });
+    const tok = (id: string, name: string, scopes: string[], extra: Record<string, unknown> = {}) => ({ id, name, hint: 'abcd', scopes, effective_scopes: scopes, created_at: '2026-12-30T10:00:00.000Z', last_used_at: null, expires_at: null, revoked_at: null, source: 'user', ...extra });
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(json({ tokens: [
+        tok('TK-1', 'Writer agent', ['read', 'write']),
+        tok('TK-2', 'Trusted agent', ['read', 'write', 'approve']),
+        tok('TK-3', 'Reader', ['read']),
+        tok('TK-4', 'Old writer', ['read', 'write'], { revoked_at: '2026-12-31T10:00:00.000Z' }),
+        tok('TK-5', 'Narrowed', ['read', 'write', 'approve'], { effective_scopes: ['read', 'write'] }),
+      ] })),
+    );
+    render(<Wrap><TokensPage /></Wrap>);
+    expect(screen.getByText(/Tokens that can approve may also change main directly\./)).toBeTruthy();
+    const row = async (name: string) => (await screen.findByText(name)).closest('tr')!;
+    expect(within(await row('Writer agent')).getAllByText('Writes go to review')).toHaveLength(1);
+    expect(within(await row('Narrowed')).getAllByText('Writes go to review')).toHaveLength(1);
+    expect(within(await row('Trusted agent')).queryByText('Writes go to review')).toBeNull();
+    expect(within(await row('Reader')).queryByText('Writes go to review')).toBeNull();
+    expect(within(await row('Old writer')).queryByText('Writes go to review')).toBeNull();
+    // Review 35.2 — the reason opens on keyboard focus too (ui-rules 4.5), not on hover only
+    const chip = within(await row('Writer agent')).getByText('Writes go to review').closest('[tabindex]') as HTMLElement;
+    expect(chip.getAttribute('tabindex')).toBe('0');
+    act(() => chip.focus());
+    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent', expect.stringMatching(/can’t approve, so its changes to main wait in the review queue/));
+    expect(screen.getByLabelText('Tokens').closest('.MuiTableContainer-root')).toBeTruthy();
   });
 
   it('tokens: an owner may choose “never”', async () => {

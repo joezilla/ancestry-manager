@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -14,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { EntityLink, Icon, ProvenanceBadge } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
 import { getAttachmentUrl, getSourceById } from '../../api/entities';
@@ -25,6 +25,7 @@ import type {
 } from '../person/types';
 import { CustodyChainEditor } from './CustodyChainEditor';
 import { Can } from '../../auth/Can';
+import { hrefWithBranch } from '../../branch/branch-store';
 
 /**
  * Thumbnail rendered for a `photos[]` Source ID. Looks up the Source's
@@ -51,7 +52,7 @@ function PhotoThumbnail({ sourceId }: { readonly sourceId: string }) {
     <Tooltip title={`Open Source ${sourceId}`}>
       <Box
         component="a"
-        href={`/sources/${sourceId}`}
+        href={hrefWithBranch(`/sources/${sourceId}`)}
         sx={{
           display: 'inline-block',
           width: 56,
@@ -76,7 +77,7 @@ function PhotoThumbnail({ sourceId }: { readonly sourceId: string }) {
 }
 
 /**
- * Story 4.2 — read-side timeline for `custody_chain[]`. Sorts entries by
+ * Read-side timeline for `custody_chain[]`. Sorts entries by
  * `from` (open-ended sorts to the start), with `kind`'s natural order as
  * tiebreaker. Hosts the `<CustodyChainEditor>` dialog for add/edit and a
  * confirm dialog for delete.
@@ -91,7 +92,7 @@ export interface CustodyChainTimelineProps {
   readonly onChainChange: (nextChain: CustodyChainEntry[]) => void;
   readonly disabled?: boolean;
   /**
-   * Story 4.3 AC4 — acquisition records on the same artifact. Used to render
+   * Acquisition records on the same artifact. Used to render
    * a "N acquisition record(s) →" badge on each chain entry that has linked
    * records, providing bidirectional discoverability between the chain
    * timeline and the records list below it. Defaults to empty.
@@ -121,10 +122,9 @@ const KIND_LABEL: Record<CustodyChainKind, string> = {
   'donated-to': 'Donated to',
 };
 
-// Material Symbols Rounded glyph per relation kind. Story 4.2 AC2 mandates
-// the four primary glyphs (precision_manufacturing / person / family_restroom
-// / home); the other four are sensible matches chosen for the extended
-// 8-value kind enum amended into AC2 on 2026-05-12.
+// Material Symbols Rounded glyph per relation kind. The four primary glyphs (precision_manufacturing / person / family_restroom
+// / home) are fixed; the other four are sensible matches chosen for the
+// extended 8-value kind enum.
 const KIND_GLYPH: Record<CustodyChainKind, string> = {
   'made-by': 'precision_manufacturing',
   'owned-by': 'person',
@@ -166,7 +166,7 @@ export function CustodyChainTimeline({
   }, [chain]);
 
   // Index of REL-id → ACQ records that link to it. Used to render the
-  // adjacency badge on each chain entry (AC4 in Story 4.3).
+  // adjacency badge on each chain entry.
   const recordsByLink = useMemo(() => {
     const m = new Map<string, AcquisitionRecord[]>();
     for (const r of acquisitionRecords) {
@@ -415,7 +415,7 @@ export function CustodyChainTimeline({
         isSaving={disabled}
       />
 
-      <Dialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
+      <AppDialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
         <DialogTitle>Remove this custody-chain entry?</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -429,7 +429,7 @@ export function CustodyChainTimeline({
             Remove from chain
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Box>
   );
 }

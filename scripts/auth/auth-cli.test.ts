@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthStore, gitInit, initializeDataRepo, verifyPassword } from '@ancestry-manager/core';
+import { AuthStore, gitInit, initializeDataRepo, verifyPassword } from '@otlet/core';
 import { main as addUser } from './add-user.js';
 import { main as setPassword } from './set-password.js';
 import { main as listUsers } from './list-users.js';

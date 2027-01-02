@@ -6,7 +6,7 @@ import {
   generateSyntheticGedcom,
   gitInit,
   initializeDataRepo,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { runPathA } from './path-a-roundtrip.js';
 
 const TEST_IDENTITY = { name: 'Test User', email: 'test@example.com' };

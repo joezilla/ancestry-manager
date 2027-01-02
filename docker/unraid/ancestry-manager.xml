@@ -1,24 +1,23 @@
 <?xml version="1.0"?>
 <!--
-  Story 28.8 — Unraid Docker template for ancestry-manager.
-  Docker → Add Container → Template: paste the raw URL of this file, or copy it to
-  /boot/config/plugins/dockerMan/templates-user/my-ancestry-manager.xml
-  Guide: docs/operating/unraid.md. Every setting left blank is entered in the browser
-  during the first-run setup (an empty value counts as unset).
+  The old template, kept so existing installs and links keep working. The app is
+  now called Otlet: install from docker/unraid/otlet.xml instead. This file points
+  at the new image and template and is removed after the old image name stops
+  (see CHANGELOG.md and docs/operating/moving-to-otlet.md).
 -->
 <Container version="2">
   <Name>ancestry-manager</Name>
-  <Repository>ghcr.io/joezilla/ancestry-manager:latest</Repository>
-  <Registry>https://github.com/joezilla/ancestry-manager/pkgs/container/ancestry-manager</Registry>
+  <Repository>ghcr.io/joezilla/otlet:latest</Repository>
+  <Registry>https://github.com/joezilla/otlet/pkgs/container/otlet</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Support>https://github.com/joezilla/ancestry-manager/issues</Support>
-  <Project>https://github.com/joezilla/ancestry-manager</Project>
-  <Overview>Family archive with a web app and MCP access for AI peers. Your data stays in a GitHub repository (synced automatically) and binaries in Cloudflare R2; the container keeps nothing inside it. First run: open the web UI and follow the setup.</Overview>
+  <Support>https://github.com/joezilla/otlet/issues</Support>
+  <Project>https://github.com/joezilla/otlet</Project>
+  <Overview>Renamed to Otlet: install from the otlet template (docker/unraid/otlet.xml). Family archive with a web app and MCP access for AI peers. Your data stays in a GitHub repository (synced automatically) and binaries in Cloudflare R2; the container keeps nothing inside it. First run: open the web UI and follow the setup.</Overview>
   <Category>Productivity: Tools:</Category>
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/joezilla/ancestry-manager/main/docker/unraid/ancestry-manager.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/joezilla/ancestry-manager/main/design/assets/logo-mark.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/joezilla/otlet/main/docker/unraid/otlet.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/joezilla/otlet/main/docker/unraid/otlet-icon.png</Icon>
   <ExtraParams>--user 99:100 --stop-timeout 120 --memory 2g</ExtraParams>
   <PostArgs/>
   <Shell>sh</Shell>

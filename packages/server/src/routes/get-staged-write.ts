@@ -5,7 +5,7 @@ import {
   readStagedWriteAnyStatus,
   type StagedWriteFrontmatter,
   type StagedWriteRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   internalProblem,
@@ -24,13 +24,13 @@ interface GetStagedWriteInput {
 }
 
 /**
- * Story 7.4 — Full-detail fetch for ONE staged write. The list endpoint
+ * Full-detail fetch for ONE staged write. The list endpoint
  * (`list_staged_writes`) returns row metadata only; the proposed payload +
  * markdown body live on disk and aren't worth bloating list rows for (NFR7's
  * 500-rows-in-≤2s budget). The detail page is per-click — one extra HTTP
  * round-trip is cheap.
  *
- * No MCP tool surface (AC16): the AI peer that staged the write already
+ * No MCP tool surface: the AI peer that staged the write already
  * knows what it staged; re-fetching is not a v0.5 use case for AI.
  */
 export interface StagedWriteDetailDto {
@@ -48,9 +48,9 @@ export interface StagedWriteDetailDto {
   updated_by: { kind: 'human' } | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   body: string;
   file_path: string;
-  /** Story 32.4: the target's name (null when it isn't in the archive, e.g. a record still to be created). */
+  /** The target's name (null when it isn't in the archive, e.g. a record still to be created). */
   target_name?: string | null;
-  /** Story 32.4: names of the records the target and payload mention, by ID. */
+  /** Names of the records the target and payload mention, by ID. */
   names?: Record<string, string>;
 }
 
@@ -61,7 +61,7 @@ export async function executeGetStagedWrite(
 ): Promise<StagedWriteDetailDto | ProblemDetails> {
   const detail = await loadStagedWriteDetail(ctx, requestId, input);
   if (isProblemDetails(detail)) return detail;
-  // Story 32.4: names for the target and every record the payload mentions.
+  // Names for the target and every record the payload mentions.
   const ids = idsIn(detail.payload);
   if (detail.target_entity) ids.add(detail.target_entity);
   return { ...detail, target_name: nameOf(ctx, detail.target_entity), names: namesFor(ctx, ids) };
@@ -88,7 +88,7 @@ async function loadStagedWriteDetail(
       `get_staged_write: no staged write found for request_id ${input.request_id}`,
     );
   }
-  // Story 26.9: a decided write's file was deleted by its decision commit;
+  // A decided write's file was deleted by its decision commit;
   // read it from git history (or from disk while it is not archived yet).
   if (row.status !== 'proposed') return decidedDetail(ctx, requestId, row);
   let loaded: Awaited<ReturnType<typeof loadStagingFile>>;
@@ -98,7 +98,7 @@ async function loadStagedWriteDetail(
     const e = err as NodeJS.ErrnoException;
     // ENOENT means the staging file was removed between the row lookup
     // above and this read (manual cleanup, parallel rebuild, etc.). The
-    // resource is genuinely gone — surface as 404 so the AC14 "Try again"
+    // resource is genuinely gone — surface as 404 so the web app's "Try again"
     // button doesn't retry against an absent file. Other failures (YAML
     // parse, EIO) stay as 500.
     if (e.code === 'ENOENT') {

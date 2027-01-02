@@ -14,14 +14,14 @@ import { usePersonName } from '../features/source/use-person-name';
 import { Icon } from './Icon';
 
 /**
- * Story 12.6 AC4 — `<PersonPicker>`: searchable combobox for selecting
+ * `<PersonPicker>`: searchable combobox for selecting
  * another Person by name/lifespan.
  *
- * Uses Story 8.1's `/api/search` FTS5 endpoint (the only existing full-text
+ * Uses the `/api/search` FTS5 endpoint (the only existing full-text
  * search surface) and filters hits client-side to `type === 'person'`. The
  * `exclude` prop drops the focal person (or any other ids) from the
  * candidate list so a curator can't accidentally create a self-relation
- * (rejected server-side per Story 12.4 anyway, but caught earlier here).
+ * (rejected server-side anyway, but caught earlier here).
  *
  * Two visual states:
  *   1. **Selected** — green-tinted pill (--primary-95 bg, --primary-70 border)
@@ -46,6 +46,8 @@ export interface PersonPickerProps {
   exclude?: string[];
   placeholder?: string;
   disabled?: boolean;
+  /** The field's label (default "Linked person"). */
+  label?: string;
 }
 
 const EMPTY_EXCLUDE: readonly string[] = Object.freeze([]);
@@ -56,6 +58,7 @@ export function PersonPicker({
   exclude,
   placeholder = 'Search by name or year…',
   disabled = false,
+  label = 'Linked person',
 }: PersonPickerProps) {
   const [inputValue, setInputValue] = useState('');
   const [options, setOptions] = useState<SearchHit[]>([]);
@@ -77,7 +80,6 @@ export function PersonPicker({
   // fire when the value actually changes — calling setOptions([]) with a
   // fresh empty array every render would trigger an infinite re-render.
   //
-  // Review patches:
   //   MED-P11: assign abortRef synchronously BEFORE await + track
   //     per-request id so a stale earlier response can't overwrite newer
   //     results.
@@ -142,7 +144,7 @@ export function PersonPicker({
 
   // Bound state — green-tinted pill with Change button.
   if (value !== null) {
-    // Review patch (LOW-P27): while the name resolution is in flight,
+    // While the name resolution is in flight,
     // boundName is null and computeInitials(ulid) returns 'P' (the prefix
     // char), which is identical for every pending pill. Render a skeleton
     // until the name resolves.
@@ -250,7 +252,7 @@ export function PersonPicker({
       renderInput={(params) => (
         <TextField
           {...params}
-          label="Linked person"
+          label={label}
           placeholder={placeholder}
         />
       )}

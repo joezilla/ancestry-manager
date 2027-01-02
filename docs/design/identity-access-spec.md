@@ -6,25 +6,25 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 
 ## 1. Modes and configuration (27.2)
 
-| Setting | Env | `.ancestry-manager.toml` | Default | Notes |
+| Setting | Env | `.otlet.toml` | Default | Notes |
 |---|---|---|---|---|
-| Auth mode | `ANCESTRY_AUTH=on\|off` | `[auth] enabled = true` | off | env wins |
-| Trusted proxy hops | `ANCESTRY_TRUST_PROXY=<cidr>[,<cidr>…]` | `[auth] trust_proxy = "<cidr>,…"` (a comma-separated string: the app's TOML reader has no arrays) | none | refused when auth is off |
-| Session idle / absolute | `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | `[auth] session_idle_days`, `session_max_days` | 7 / 30 **(D8)** | |
-| Public origin | `ANCESTRY_PUBLIC_ORIGIN=https://…` | `[auth] public_origin` | derived from `Host` on loopback | required when `trust_proxy` is set; used for Origin checks and share-link URLs |
+| Auth mode | `OTLET_AUTH=on\|off` | `[auth] enabled = true` | off | env wins |
+| Trusted proxy hops | `OTLET_TRUST_PROXY=<cidr>[,<cidr>…]` | `[auth] trust_proxy = "<cidr>,…"` (a comma-separated string: the app's TOML reader has no arrays) | none | refused when auth is off |
+| Session idle / absolute | `OTLET_SESSION_IDLE_DAYS`, `OTLET_SESSION_MAX_DAYS` | `[auth] session_idle_days`, `session_max_days` | 7 / 30 **(D8)** | |
+| Public origin | `OTLET_PUBLIC_ORIGIN=https://…` | `[auth] public_origin` | derived from `Host` on loopback | required when `trust_proxy` is set; used for Origin checks and share-link URLs |
 
 **Startup rules** (`server/src/auth/mode.ts`, pure and unit-tested like `transport/http-exposure.ts`):
 
 | auth | HOST | Result |
 |---|---|---|
-| off | loopback | today's behaviour, unchanged |
+| off | loopback | today's behaviour, unchanged. *Story 35.1:* every request must be addressed to this machine's names (`localhost`, `127.0.0.1`, `[::1]`, any loopback literal, `MCP_ALLOWED_HOSTS`), not come from another site or port (`Sec-Fetch-Site` other than `same-origin`/`none`, or an `Origin` that isn't the request's own name and port; `null` refused), and not come through a proxy (forwarding headers); responses carry `frame-ancestors 'self'`; `/mcp` keeps its own Host rule (`server/src/transport/local-origin-guard.ts`) |
 | off | non-loopback | 11.4's rule: only `/mcp` with a token; REST and SPA answer 403 to non-loopback clients |
-| off | any, with `ANCESTRY_TRUST_PROXY` | **refuse to start**: "a proxy needs auth: set ANCESTRY_AUTH=on" |
+| off | any, with `OTLET_TRUST_PROXY` | **refuse to start**: "a proxy needs auth: set OTLET_AUTH=on" |
 | on | any | every route goes through the permission table (§4); `MCP_HTTP_TOKEN` set → **refuse to start** with a message saying how to create a personal token (§6.5). *As built in 27.2: until 27.4, `/mcp` keeps its 11.4 token check in both modes and this refusal is not active; a network bind in auth mode no longer needs an MCP token, and Story 11.4's "only /mcp from other machines" hook is replaced by the login gate.* |
 
 ## 2. `auth.db` (27.2)
 
-Path: `<data repo>/.ancestry-manager-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL strings (`MIGRATIONS` in `core/src/auth/store.ts`, as built in 27.2), each applied in an IMMEDIATE transaction that re-reads the version (so two processes can open a new file at once); the version is kept in `schema_meta`, and a version newer than the code knows is refused. Migration 2 (27.2 review) adds `login_failures (user_id, addr, failures, last_failed_at, locked_until)`: failed logins are counted per user **and client address** (owner's decision, 2026-12-25). The `-wal`/`-shm` files are chmod 0600 on open too.
+Path: `<data repo>/.otlet-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL strings (`MIGRATIONS` in `core/src/auth/store.ts`, as built in 27.2), each applied in an IMMEDIATE transaction that re-reads the version (so two processes can open a new file at once); the version is kept in `schema_meta`, and a version newer than the code knows is refused. Migration 2 (27.2 review) adds `login_failures (user_id, addr, failures, last_failed_at, locked_until)`: failed logins are counted per user **and client address** (owner's decision, 2026-12-25). The `-wal`/`-shm` files are chmod 0600 on open too.
 
 ```sql
 CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -116,13 +116,11 @@ export type Principal =
   | { kind: 'token'; tokenId: string; userId: string; username: string; role: Role; scopes: Scope[]; commitEmail: string; displayName: string }
   | { kind: 'share'; shareId: string; scope: ShareScope };
 
-/** Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). */
-export function readLevel(p: Principal): 'full' | 'redacted' {
-  return p.kind === 'share' ? 'redacted' : 'full';
-}
 ```
 
-- A Fastify `onRequest` hook (`server/src/auth/hook.ts`) resolves the principal once and sets `request.principal`: a session cookie, then a bearer token, then a share token (only on `/s/*` and share-scoped API calls with `X-Share-Token`).
+*Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). The `readLevel(p)` helper sketched here was never called and was removed in Story 35.10.*
+
+- A Fastify `onRequest` hook (in `server/src/auth/plugin.ts`) resolves the principal once and sets `request.principal`: a bearer token first (an invalid one is a 401, never a fall back to the cookie); only a request without a bearer header is resolved from its session cookie. The share-token step (only on `/s/*` and share-scoped API calls with `X-Share-Token`) arrives with share links (27.5/27.6, not built yet).
 - With auth off, every request is `{ kind: 'local' }`, with no lookup.
 - The principal is passed to operations through `OperationExecutionCtx.principal` and to every core read function as the first argument.
 - For a token, `scopes` holds the **effective** scopes: granted ∩ the role cap (§6.3), computed by the hook on every request.
@@ -437,10 +435,23 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
 - *As built in 27.3 (with the review and the owner's decision of 2026-12-25):*
   - **Proposals** record `proposed_by.user`.
   - **Approvals, rejections and bulk decisions** add a `decided_by: <username>` commit trailer, which a rebuild from history turns into `updated_by.user` (there is no `decided_by.user` field; the decided file is deleted by the decision commit).
-  - **Direct human changes** (entities, todos, saved views, smart groups, payload edits) carry `{ kind: 'human', user }` in their provenance in auth mode, and approved changes record the approver the same way.
+  - **Direct human changes** (entities, todos, saved views, smart groups, payload edits) carry `{ kind: 'human', user }` in their provenance in auth mode, and approved changes record the approver the same way. Since Story 35.2 this holds for a person's session only: the same changes made with a personal token are recorded as the token (§6.7).
   - **Batched commits:** each staged entry remembers who staged it; a flush makes one commit per author (first-seen order) and falls back to the configured identity, never to whoever triggered the flush. A decision first flushes the decided proposals' waiting batches, so each proposal is committed by its proposer.
   - **Git idents:** display names and emails are cleaned the way git requires, with the username and `<username>@users.noreply.invalid` as fallbacks.
   - **`Via-Token` (27.4):** commits made with a personal token add `--trailer "Via-Token: <token name>"` (control characters removed, at most 64 characters), at every commit site that applies an identity (`core/src/git/identity.ts`). Batch entries keep the token name, so a flush groups by author *and* token.
+
+**6.7 Direct writes by tokens (Story 35.2, owner's decision 2027-01-01):**
+- **The switch is `approve`.** No new setting. `mayWriteMainDirectly(principal)` (`server/src/auth/direct-write-policy.ts`) answers yes for a session and for local mode, and for a token only when it holds `approve` (granted scope ∩ the user's current role, §6.3).
+- **Token with `write` + `approve`:** `direct_execute: true` applies at once on main, as before.
+- **Token with `write` only:** `direct_execute: true` is ignored and the call is **staged**, exactly as the same call without it and as the token's MCP write: `{ request_id, status: 'staged', detail: "staged for review: this token can't approve, so it can't change main directly" }` (or `unchanged` / `exists` / `already_proposed`). Scripts that expected `applied` / `created` / `attached` now get `staged` until a reviewer approves.
+- **Attribution:** every token write records `{ kind: 'agent', model, version, prompt_template_id, user }` from the call's AI envelope (`x-ai-*` headers, required fail-closed on write routes; MCP `_provenance`), with the token's user as git author and `Via-Token: <name> (<id>)`. It is never `{ kind: 'human' }`: every HTTP request and MCP tool call a token makes runs inside `runAsTokenWrite` (`auth/direct-write-policy.ts`, wired once in `app.ts` and `mcp-tools/register.ts`), so the `updated_by` an operation stamps during `apply`, a token's approvals and payload edits, to-dos, saved views, smart groups and deletes, and writes applied on a branch are all the token's. A call with no envelope (to-dos, deletes, approvals) or with the web app's `human-ui` shim records the token's own provenance: `{ kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user }`.
+- **Routes:** every `allowDirect` route follows the switch above. Since Story 35.10 there is one direct-write path, `registerWriteRoute` (`server/src/routes/write-route-helper.ts`); `POST /api/create_person` and `POST /api/attach_portrait_to_person` use it too, with a per-route `direct` shape (answer `{ person_id, status: 'created' }` / `{ status: 'attached' }`, create_person's provenance on `created_by`).
+- **Routes with no staged form (code review 35.2, the owner's rule applied as MCP already does):**
+  - **Record deletes** (`DELETE /api/{albums,collections,photos}/:id`, and any later `DELETE` route with the `write` capability): deleting is web-only by design (no delete tools over MCP), so a token needs `approve`; a write-only token gets `403` "This token can't approve, so it can't delete records. Delete in the app, or use a token that can approve." (since Story 35.3 the branch-write policy, `server/src/auth/branch-write-policy.ts`: a `DELETE` route is listed there with action `delete`, or as a list delete like saved views and smart groups).
+  - **To-dos, saved views, smart groups (including their deletes) and `upload_attachment`:** agents write these directly over MCP, so tokens keep doing so over HTTP, recorded as the token.
+- **Workspace users' tokens (Story 35.3):** a token of a person with a workspace (29.9) never changes main directly, whatever its scopes: its `direct_execute` calls are staged (`detail` says the changes to main are reviewed), its calls with a staged form are staged as over MCP, and approvals, deletes, to-dos, saved views and smart groups on main (and, over HTTP, uploads and batches, as 29.9 had them; code review 35.3) answer `403 workspace_only`.
+- **Ref metadata (Story 35.3):** a snapshot, an opened branch and a merge, update or undo made with a token without AI headers (or with the `human-ui` shim, HTTP or MCP) record the token's `personal-token` agent provenance, never `kind: human`; a token's staged proposals and branch writes with the shim do too.
+- **UI:** `/settings/tokens` says "Tokens that can approve may also change main directly." and marks each active token whose effective scopes include `write` but not `approve` with one "Writes go to review" chip.
 
 ## 7. Living rule and share-link redaction (27.5)
 
@@ -551,7 +562,7 @@ Relations in a placeholder carry only `kind`, `other_id` and `pedigree`; `reason
 
 ## 9. Proxy (27.2, with 28.2/28.3)
 
-- `trustProxy` is set to the `ANCESTRY_TRUST_PROXY` list (Fastify accepts an array of CIDRs). It is never `true`.
+- `trustProxy` is set to the `OTLET_TRUST_PROXY` list (Fastify accepts an array of CIDRs). It is never `true`.
 - With it set, `request.ip` and `request.protocol` come from `X-Forwarded-For` / `X-Forwarded-Proto` through the trusted hops only.
 - Vercel rewrites `/api/*`, `/mcp` and `/s/*` to the API origin (ADR-P5), and the browser sees one origin. **No CORS headers are ever sent.**
 

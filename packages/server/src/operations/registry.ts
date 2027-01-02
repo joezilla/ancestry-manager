@@ -1,7 +1,7 @@
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 
 /**
- * Registry of operations keyed by name. Story 1.9 owns this concept —
+ * Registry of operations keyed by name. The server owns this concept —
  * `core/staging` is intentionally agnostic about which operations exist.
  *
  * Used at two places:

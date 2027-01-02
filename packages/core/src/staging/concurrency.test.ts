@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   IndexDatabase,
   SchemaValidator,
@@ -17,7 +17,7 @@ import { withTransaction, type TransactionContext } from '../transaction/with-tr
 import { stage } from './stage.js';
 import { bulkApprove } from './bulk-approve.js';
 import { bulkReject } from './bulk-reject.js';
-import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { repoWriteLockWaiters, whenRepoIdle, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BatchCommitBuffer } from './batch-commit-buffer.js';
 import { flushBatchCommits } from './flush-batch-commits.js';
 import { getStagedWriteRow, upsertStagedWriteRow } from '../index-db/staged-writes.js';
@@ -255,8 +255,11 @@ describe('concurrent writers (Story 25.2)', () => {
       },
     );
     expect(r.ok).toBe(false);
-    // Wait a moment: nothing may still be landing after the call returned.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Nothing may still be landing after the call returned: no writer holds or waits for the lock,
+    // and a stray write still on its way (an fs callback, not a lock waiter) gets a short window to
+    // land. Story 35.15 review: justified delay (a negative check; it can only pass vacuously).
+    await whenRepoIdle(dataRoot);
+    await new Promise((r) => setTimeout(r, 50));
     const status = await git(dataRoot, ['status', '--porcelain', '--untracked-files=all']);
     for (const id of ids) expect(status).not.toContain(id);
     expect(status.trim()).toBe('');
@@ -309,11 +312,17 @@ describe('concurrent writers (Story 25.2)', () => {
     const buffer = new BatchCommitBuffer({ chunkSize: 10 });
     for (const x of deferred) buffer.appendPending('batch-wait', { relPath: x.filePath, requestId: x.stagedRequestId, operation: 'create_person' });
     const order: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
     const holder = withRepoWriteLock(dataRoot, 'test_holder', async () => {
-      await new Promise((r) => setTimeout(r, 80));
+      await held;
       order.push('holder');
     });
     const flush = flushBatchCommits({ dataRepoRoot: dataRoot, buffer, identity: ID }, 'batch-wait').then(() => order.push('flush'));
+    // Story 35.15 — the flush is queued behind the holder before the holder lets go (no timing guess).
+    await vi.waitFor(() => expect(repoWriteLockWaiters(dataRoot)).toBe(1), { timeout: 10_000, interval: 5 });
+    expect(order).toEqual([]);
+    release();
     await Promise.all([holder, flush]);
     expect(order).toEqual(['holder', 'flush']);
   });
@@ -336,23 +345,36 @@ describe('concurrent writers (Story 25.2)', () => {
   });
 
   it('a busy error part-way through a bulk approval returns a partial result', async () => {
-    const prev = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+    const prev = process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
     const items = await stageN(55, 'batch-busy', 'immediate'); // 2 chunks (50 + 5)
-    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '100';
     try {
-      // Chunk 0 takes the lock straight away; this holder queues behind it,
-      // so chunk 1 waits past its 100 ms limit.
+      // Story 35.15 review — ordered by the lock queue, not by polling: a first holder
+      // keeps the lock while chunk 0 queues (with a long limit), a second holder queues
+      // behind chunk 0, and only then does the limit drop to 100 ms. Chunk 0 runs, then
+      // chunk 1 queues behind the second holder and times out. (Polling "the lock is held"
+      // could see chunk 1 instead of chunk 0 on a loaded machine.)
+      process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '60000';
+      let releaseFirst!: () => void;
+      const first = withRepoWriteLock(dataRoot, 'test_first', () => new Promise<void>((r) => (releaseFirst = r)));
       const approval = approveAll(items.map((i) => i.stagedRequestId));
-      const holder = withRepoWriteLock(dataRoot, 'test_holder', () => new Promise((r) => setTimeout(r, 600)), { timeoutMs: 60_000 });
+      await vi.waitFor(() => expect(repoWriteLockWaiters(dataRoot)).toBe(1), { timeout: 10_000, interval: 5 });
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const holder = withRepoWriteLock(dataRoot, 'test_holder', () => held, { timeoutMs: 60_000 });
+      expect(repoWriteLockWaiters(dataRoot)).toBe(2);
+      process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = '100';
+      releaseFirst();
+      await first;
       const result = await approval;
+      release();
       await holder;
       expect(result.succeeded).toBe(50);
       expect(result.failed).toBe(5);
       const busy = result.per_item.filter((p) => p.status === 'failed');
       expect(busy.every((p) => (p.problem as { type?: string } | undefined)?.type === 'https://ancestry-manager.dev/errors/busy')).toBe(true);
     } finally {
-      if (prev === undefined) delete process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
-      else process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = prev;
+      if (prev === undefined) delete process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
+      else process.env.OTLET_WRITE_LOCK_TIMEOUT_MS = prev;
     }
   });
 

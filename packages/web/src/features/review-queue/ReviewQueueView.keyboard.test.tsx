@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { ReviewQueueView } from './ReviewQueueView';
-import { useReviewQueueFilterStore } from './use-review-queue-filter-store';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 
 /**
@@ -47,7 +46,6 @@ function renderView() {
 
 describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
   beforeEach(() => {
-    useReviewQueueFilterStore.getState().reset();
     useReviewQueueSelectionStore.getState().clear();
     globalThis.fetch = fetchMockReturning({
       rows: [
@@ -120,5 +118,106 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
     document.body.removeChild(ta);
     // Dialog must not have opened.
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // Story 35.9 (review #8) — the shortcuts leave an open dialog alone.
+  const selectRow = () =>
+    fireEvent.click(screen.getByRole('checkbox', { name: /select staged write 01HX73REQ00000000000000ROW1/ }));
+
+  it('with Bulk approve open, "r" and "s" open nothing on top (focus on a dialog button, or on the page)', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 'a' });
+    const dialog = await screen.findByRole('dialog', { name: /Approve 1 staged write/i });
+    const button = dialog.querySelector('button')!;
+    fireEvent.keyDown(button, { key: 'r' });
+    fireEvent.keyDown(button, { key: 's' });
+    fireEvent.keyDown(window, { key: 'r' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: /Reject 1 staged write/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /Spot-check sample/i })).toBeNull();
+  });
+
+  it('with Bulk reject open, "a" and "s" open nothing on top', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 'r' });
+    await screen.findByRole('dialog', { name: /Reject 1 staged write/i });
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('with the spot check open, "a" and "r" open nothing on top', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 's' });
+    await screen.findByRole('dialog', { name: /Spot-check sample/i });
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 'r' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('is inert while focus is inside any other dialog', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    const other = document.createElement('div');
+    other.setAttribute('role', 'dialog');
+    const b = document.createElement('button');
+    other.appendChild(b);
+    document.body.appendChild(other);
+    fireEvent.keyDown(b, { key: 'a' });
+    document.body.removeChild(other);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('review 35.9: with the failures drawer open, "a" and "r" open nothing (focus on the page or in the drawer)', async () => {
+    const rows = (globalThis.fetch as unknown as () => Promise<Response>)();
+    const listBody = await (await rows).json();
+    globalThis.fetch = vi.fn((url: string) =>
+      Promise.resolve(
+        jsonResponse(
+          String(url).includes('/api/bulk_approve_staged_writes')
+            ? {
+                bulk_request_id: '01HX73BULK000000000000000A1',
+                total: 1,
+                succeeded: 0,
+                failed: 1,
+                skipped_terminal: 0,
+                chunks: 1,
+                per_item: [{ staged_request_id: '01HX73REQ00000000000000ROW1', status: 'failed', problem: { title: 'Conflict', detail: 'Keller record changed' } }],
+              }
+            : listBody,
+        ),
+      ),
+    ) as unknown as typeof fetch;
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 'a' });
+    const dialog = await screen.findByRole('dialog', { name: /Approve 1 staged write/i });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View failures' }));
+    const close = await screen.findByRole('button', { name: 'close failures drawer' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Approve 1 staged write/i })).toBeNull());
+    // the page behind the drawer is aria-hidden; select the row again there (the bulk call cleared it)
+    fireEvent.click(screen.getByRole('checkbox', { name: /select staged write 01HX73REQ00000000000000ROW1/, hidden: true }));
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(close, { key: 'r' });
+    expect(screen.queryByRole('dialog', { name: /Approve|Reject/i, hidden: true })).toBeNull();
+  });
+
+  it('review 35.9 (as designed, review 29.7): letters still work from a focused row checkbox; only space is the checkbox\'s', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    const box = screen.getByRole('checkbox', { name: /select staged write 01HX73REQ00000000000000ROW1/ });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'a' });
+    expect(await screen.findByRole('dialog', { name: /Approve 1 staged write/i })).toBeTruthy();
   });
 });

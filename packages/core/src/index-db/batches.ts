@@ -1,20 +1,20 @@
 import type { IndexDatabase } from './database.js';
 
 /**
- * Story 7.1 — batches table CRUD.
+ * Batches table CRUD.
  *
- * The `batches` table (defined in schema.sql at the "Story 7.1 reservation"
- * comment) tracks AI-peer batch lifecycle:
+ * The `batches` table (defined in schema.sql at the "batches"
+ * section) tracks AI-peer batch lifecycle:
  *   - `start_batch` inserts a row with finished_at = NULL.
  *   - `end_batch` UPDATEs finished_at; the row becomes immutable thereafter.
  *   - `list_batches` reads paginated rows for the review queue UI.
  *
  * `total_writes` is a cached counter incremented in-transaction with each
- * staging-row write (Story 7.1 Task 7). It counts STAGES, not approvals —
+ * staging-row write. It counts STAGES, not approvals —
  * approve/reject do not bump it.
  *
  * The `batches` table is OPT-IN. Callers passing a free-form `_batch_id`
- * (e.g., the Story 6.3 inbox bulk-tag flow's per-Apply ULID) never insert
+ * (e.g., the inbox bulk-tag flow's per-Apply ULID) never insert
  * here, and the open-batch invariant enforcement skips ids not present in
  * the table — preserving F6/F8 backwards compatibility.
  */
@@ -35,7 +35,7 @@ export interface CreateBatchArgs {
 }
 
 /**
- * Story 7.1 review P6: typed error for duplicate batch_id so HTTP routes
+ * Typed error for duplicate batch_id so HTTP routes
  * can map to 409 cleanly instead of an unhandled 500.
  */
 export class DuplicateBatchError extends Error {
@@ -156,7 +156,7 @@ export function listBatches(idx: IndexDatabase, args: ListBatchesArgs = {}): Lis
  *     accounting line. Caller logs warn-level.
  *
  * The caller is responsible for transactional grouping with the staging
- * write — see Story 7.1 Task 7 and deferred-work entry D4.
+ * write.
  */
 export function incrementBatchWriteCount(idx: IndexDatabase, batchId: string): number {
   const result = idx.db
@@ -165,9 +165,4 @@ export function incrementBatchWriteCount(idx: IndexDatabase, batchId: string): n
     )
     .run(batchId);
   return result.changes;
-}
-
-/** Clear all batches rows. Used by index rebuild / tests. */
-export function clearBatches(idx: IndexDatabase): void {
-  idx.db.prepare('DELETE FROM batches').run();
 }

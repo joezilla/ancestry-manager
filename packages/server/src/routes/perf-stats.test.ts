@@ -11,7 +11,7 @@ import {
   gitInit,
   initializeDataRepo,
   setPerfEnabledForTests,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -35,7 +35,7 @@ async function makeApp(perf: boolean): Promise<{ app: FastifyInstance; cleanup: 
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-perf-route-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const index = await IndexDatabase.open(path.join(dataRoot, '.ancestry-manager-state', 'index.db'));
+  const index = await IndexDatabase.open(path.join(dataRoot, '.otlet-state', 'index.db'));
   const validator = new SchemaValidator();
   await validator.init();
   const ctx: ServerContext = {

@@ -1,6 +1,6 @@
 /**
- * Story 27.7 — only same-origin app paths may be a post-login destination.
- * Review patch 5: control characters (which URL parsers strip, turning
+ * Only same-origin app paths may be a post-login destination.
+ * Control characters (which URL parsers strip, turning
  * "/\t/evil" into "//evil") are refused, and the result must resolve to
  * this origin.
  */

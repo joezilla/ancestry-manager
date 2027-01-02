@@ -15,11 +15,32 @@ function fail(message) {
   process.exit(78); // EX_CONFIG
 }
 
+// Environment names before the rename to Otlet (ANCESTRY_*) still work for one
+// release: the server's own copy (core env-names.ts: old name to new when the
+// new one is unset or empty, one warning per old name, names only) runs here
+// first, so the checks below see the same folders the server will use.
+const { applyPreOtletEnvNames } = await import('/app/packages/core/dist/config/env-names.js');
+applyPreOtletEnvNames(process.env);
+
+// The image's defaults. They are applied here, after the copy above, and not
+// baked into the image as ENV: a baked OTLET_* value would count as "set" and
+// silently beat an old ANCESTRY_* override. An empty value counts as unset.
+const IMAGE_DEFAULTS = {
+  OTLET_APP_VERSION: process.env.IMAGE_APP_VERSION || '',
+  OTLET_SERVER_MODE: 'on',
+  OTLET_CONFIG_DIR: '/config',
+  OTLET_STATE_DIR: '/state',
+  OTLET_DATA_REPO_ROOT: '/data',
+};
+for (const [key, value] of Object.entries(IMAGE_DEFAULTS)) {
+  if ((process.env[key] ?? '').trim() === '' && value !== '') process.env[key] = value;
+}
+
 if (uid === 0) {
   process.stderr.write('[entrypoint] warning: running as root; set `user: "99:100"` in the compose file (Unraid nobody:users)\n');
 }
 
-for (const dir of [process.env.ANCESTRY_CONFIG_DIR || '/config', process.env.ANCESTRY_STATE_DIR || '/state', process.env.ANCESTRY_DATA_REPO_ROOT || '/data']) {
+for (const dir of [process.env.OTLET_CONFIG_DIR, process.env.OTLET_STATE_DIR, process.env.OTLET_DATA_REPO_ROOT]) {
   let st;
   try {
     st = statSync(dir);
@@ -54,9 +75,9 @@ try {
   const passwd = path.join(dir, 'passwd');
   const group = path.join(dir, 'group');
   const etcGroup = readFileSync('/etc/group', 'utf8');
-  writeFileSync(passwd, `${readFileSync('/etc/passwd', 'utf8')}ancestry:x:${uid}:${gid}:ancestry-manager:${process.env.HOME || '/state/home'}:/bin/sh\n`);
+  writeFileSync(passwd, `${readFileSync('/etc/passwd', 'utf8')}otlet:x:${uid}:${gid}:otlet:${process.env.HOME || '/state/home'}:/bin/sh\n`);
   const hasGroup = etcGroup.split('\n').some((l) => l.split(':')[2] === String(gid));
-  writeFileSync(group, hasGroup ? etcGroup : `${etcGroup}ancestry:x:${gid}:\n`);
+  writeFileSync(group, hasGroup ? etcGroup : `${etcGroup}otlet:x:${gid}:\n`);
   process.env.NSS_WRAPPER_PASSWD = passwd;
   process.env.NSS_WRAPPER_GROUP = group;
   process.env.LD_PRELOAD = 'libnss_wrapper.so';
@@ -71,7 +92,7 @@ if (process.argv[2] === 'cli') {
   process.exit(r.status ?? 1);
 }
 
-process.stderr.write(`[entrypoint] ancestry-manager ${process.env.ANCESTRY_APP_VERSION || ''} starting as uid ${uid}\n`);
+process.stderr.write(`[entrypoint] Otlet ${process.env.OTLET_APP_VERSION || ''} starting as uid ${uid}\n`);
 // The server boots only when it is the entry script, so set argv[1] to it before importing.
 const entry = '/app/packages/server/dist/index.js';
 process.argv[1] = entry;

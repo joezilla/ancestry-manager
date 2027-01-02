@@ -1,8 +1,8 @@
 {
-  "name": "@ancestry-manager/core",
-  "version": "2.1.0",
+  "name": "@otlet/core",
+  "version": "3.0.0",
   "private": true,
-  "description": "Data-access library for ancestry_manager. Canonical-store I/O, schema validation, atomic git operations, derived index, staging area. Single point of read/write for the canonical store.",
+  "description": "Data-access library for Otlet. Canonical-store I/O, schema validation, atomic git operations, derived index, staging area. Single point of read/write for the canonical store.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -25,7 +25,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@ancestry-manager/schema": "workspace:*",
+    "@otlet/schema": "workspace:*",
     "@aws-sdk/client-s3": "~3.1197.0",
     "@aws-sdk/lib-storage": "~3.1197.0",
     "@aws-sdk/s3-request-presigner": "~3.1197.0",

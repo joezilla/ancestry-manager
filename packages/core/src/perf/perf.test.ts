@@ -16,7 +16,7 @@ describe('perf module (Story 25.1)', () => {
     setPerfEnabledForTests(undefined);
   });
 
-  it('is off unless ANCESTRY_PERF=1, and emits nothing when off', async () => {
+  it('is off unless OTLET_PERF=1, and emits nothing when off', async () => {
     setPerfEnabledForTests(false);
     const events: PerfEvent[] = [];
     const off = onPerf((e) => events.push(e));
@@ -29,13 +29,13 @@ describe('perf module (Story 25.1)', () => {
     expect(events).toEqual([]);
   });
 
-  it('reads ANCESTRY_PERF from the environment', () => {
-    const prev = process.env.ANCESTRY_PERF;
-    process.env.ANCESTRY_PERF = '1';
+  it('reads OTLET_PERF from the environment', () => {
+    const prev = process.env.OTLET_PERF;
+    process.env.OTLET_PERF = '1';
     setPerfEnabledForTests(undefined);
     expect(perfEnabled()).toBe(true);
-    process.env.ANCESTRY_PERF = prev ?? '';
-    if (prev === undefined) delete process.env.ANCESTRY_PERF;
+    process.env.OTLET_PERF = prev ?? '';
+    if (prev === undefined) delete process.env.OTLET_PERF;
   });
 
   it('emits spans for async and sync work, with labels, and on error', async () => {

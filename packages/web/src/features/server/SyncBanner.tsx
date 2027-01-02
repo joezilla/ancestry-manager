@@ -1,5 +1,5 @@
 import { Alert, Button } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../../api/health';
 import { getSync } from '../../api/server-setup';
@@ -7,7 +7,7 @@ import { useCan } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 
 /**
- * Story 28.6 — for the owner in server mode: a banner on every page while
+ * For the owner in server mode: a banner on every page while
  * pushing to GitHub is paused (a conflict, or a server copy that needs attention).
  */
 export function SyncBanner() {

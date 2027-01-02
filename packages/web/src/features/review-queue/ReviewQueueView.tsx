@@ -26,7 +26,7 @@ import {
   type ListStagedWritesResponse,
   type StagedWriteRowDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay, IdCopy } from '../../ui';
+import { Icon, ProblemDetailsDisplay, IdCopy, isListKeyInert } from '../../ui';
 import { ReviewQueueFilterBar } from './ReviewQueueFilterBar';
 import { ReviewQueueTable } from './ReviewQueueTable';
 import { BulkActionBar } from './BulkActionBar';
@@ -34,16 +34,14 @@ import { BulkApproveDialog } from './BulkApproveDialog';
 import { BulkRejectDialog } from './BulkRejectDialog';
 import { SpotCheckModal } from './SpotCheckModal';
 import { BatchHeader } from './BatchHeader';
-import {
-  parsePageFromSearchParams,
-  useReviewQueueFilterStore,
-  type ReviewQueueFilter,
-} from './use-review-queue-filter-store';
-import { useReviewQueueUrlSync } from './use-review-queue-url-sync';
+import { BranchReviewList } from './BranchReviewList';
+import type { ReviewQueueFilter } from './review-queue-filter';
+import { useReviewQueueFilter } from './use-review-queue-filter';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 import { useStagedWritesStream } from './use-staged-writes-stream';
 import { useCan } from '../../auth/use-can';
-import { useUrlParams } from '../../ui/useUrlState';
+import { useLocation } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 
 const PAGE_SIZE = 50;
 const MAX_SELECT_ALL = 500;
@@ -85,17 +83,13 @@ function extractFailedItems(toast: BulkToast): FailedItemForDrawer[] {
 }
 
 export function ReviewQueueView() {
-  // Story 7.6 — subscribe to the SSE stream for the lifetime of this view.
+  // Subscribe to the SSE stream for the lifetime of this view.
   // staged / batch_started / batch_finished events invalidate the
   // ['review-queue'] + ['batches'] caches, which triggers a refetch in
-  // the background. Selection state (Story 7.5) is unaffected.
+  // the background. Selection state is unaffected.
   useStagedWritesStream();
 
-  const { params: searchParamsInitial } = useUrlParams();
-  const [page, setPage] = useState(() => parsePageFromSearchParams(searchParamsInitial));
-  useReviewQueueUrlSync(page, setPage);
-  const filter = useReviewQueueFilterStore((s) => s.filter);
-  const reset = useReviewQueueFilterStore((s) => s.reset);
+  const { filter, page, setFilter, setPage, reset } = useReviewQueueFilter();
 
   const selectedIds = useReviewQueueSelectionStore((s) => s.selectedIds);
   const selectionCount = selectedIds.size;
@@ -106,7 +100,20 @@ export function ReviewQueueView() {
   );
   const selectAllFetched = useReviewQueueSelectionStore((s) => s.selectAllFetched);
 
-  const canApprove = useCan('approve'); // Story 27.7
+  const canApprove = useCan('approve');
+
+  // The branch review page lands here after a merge with what it did.
+  const location = useLocation();
+  const replaceState = useNavigate();
+  const mergedNote = (location.state as { merged?: string } | null)?.merged ?? null;
+  const [mergedToast, setMergedToast] = useState<string | null>(mergedNote);
+  useEffect(() => {
+    if (!mergedNote) return;
+    setMergedToast(mergedNote);
+    // Shown once: a reload or Back/Forward to this entry must not announce the merge again.
+    // The same URL as now (its `branch` param included), so the viewed branch is not added again.
+    void replaceState(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null, keepBranch: false });
+  }, [mergedNote, location.pathname, location.search, location.hash, replaceState]);
 
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
@@ -114,7 +121,7 @@ export function ReviewQueueView() {
 
   const [bulkToast, setBulkToast] = useState<BulkToast>(null);
   const [failureDrawerOpen, setFailureDrawerOpen] = useState(false);
-  // Story 7.5 review-fix (P-WEB-7): snapshot failed items at the moment the
+  // Snapshot failed items at the moment the
   // user opens the drawer. The Snackbar autohides after 8s and would zero
   // out `bulkToast` mid-read, leaving the drawer body empty.
   const [drawerFailedItems, setDrawerFailedItems] = useState<FailedItemForDrawer[]>([]);
@@ -141,7 +148,7 @@ export function ReviewQueueView() {
     return m;
   }, [rows]);
 
-  // ── AC2: Select-all-matching-filter affordance ────────────────────────
+  // ── Select-all-matching-filter affordance ────────────────────────
   const pageIds = rows.map((r) => r.request_id);
   const allCurrentPageSelected =
     pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
@@ -169,34 +176,23 @@ export function ReviewQueueView() {
     }
   }
 
-  // ── AC18: Keyboard shortcuts (a / r / s) ──────────────────────────────
+  // ── Keyboard shortcuts (a / r / s) ──────────────────────────────
+  // Inert while any of this page's dialogs is open, or
+  // while focus is in a dialog, menu or listbox (shared `isListKeyInert`).
+  // The failures drawer too (a temporary Drawer is no role=dialog for the focus check).
+  const dialogOpen = bulkApproveOpen || bulkRejectOpen || spotCheckOpen || failureDrawerOpen;
   useEffect(() => {
+    if (dialogOpen) return;
     function onKey(e: KeyboardEvent): void {
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isListKeyInert(e.target, e.key, { ignoreInDialogs: true })) return;
       if (e.target instanceof Element) {
-        const tag = e.target.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        if (
-          e.target.closest('[contenteditable=""], [contenteditable="true"]') !== null
-        ) {
-          return;
-        }
         // role=combobox / textbox / listbox / option are input-equivalent
-        // Story 7.5 review-fix (P-WEB-8): MUI Autocomplete option items use
-        // role="option"; include them in the input-equivalent allowlist so
-        // typing inside an open autocomplete doesn't fire shortcuts.
+        // (MUI Autocomplete options use role="option").
         const role = e.target.getAttribute('role');
-        if (
-          role === 'combobox' ||
-          role === 'textbox' ||
-          role === 'listbox' ||
-          role === 'option'
-        ) {
-          return;
-        }
+        if (role === 'combobox' || role === 'textbox' || role === 'listbox' || role === 'option') return;
       }
-      // Story 7.5 review-fix (P-WEB-10): normalize to lowercase so Shift-A
-      // (capital "A") still fires the shortcut.
+      // Lowercase, so Caps Lock "A" still fires the shortcut.
       const key = e.key.toLowerCase();
       if (key === 'a' && selectionCount > 0 && canApprove) {
         setBulkApproveOpen(true);
@@ -208,9 +204,9 @@ export function ReviewQueueView() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectionCount, total, canApprove]);
+  }, [selectionCount, total, canApprove, dialogOpen]);
 
-  // Story 7.5 review-fix (P-WEB-14): clear selection when filter changes so
+  // Clear selection when filter changes so
   // the "N selected" caption is always truthful w.r.t. the visible filter.
   // Skip the first render — the filter is initialized from URL params on
   // mount and a mount-time clear would wipe legitimate cross-tab state.
@@ -245,11 +241,14 @@ export function ReviewQueueView() {
         )}
       </Stack>
 
+      {/* Branches waiting for review, beside the proposals (not for one batch). */}
+      {filter.batchId.length === 0 && <BranchReviewList />}
+
       <BatchHeader batchId={filter.batchId} />
 
-      <ReviewQueueFilterBar />
+      <ReviewQueueFilterBar filter={filter} onChange={setFilter} onReset={reset} />
 
-      {/* AC2: Select-all-matching-filter line */}
+      {/* Select-all-matching-filter line */}
       {(showSelectAll || selectAllFetched) && (
         <Box sx={{ mb: 1 }}>
           {selectAllFetched ? (
@@ -266,7 +265,7 @@ export function ReviewQueueView() {
               </MuiLink>
             </Typography>
           ) : selectAllExceedsCeiling ? (
-            // Story 7.5 review-fix (P-WEB-11): use an MUI <Tooltip> instead of
+            // Use an MUI <Tooltip> instead of
             // an inline caption. Tooltips require a focusable child — wrap
             // the disabled element in a <span tabIndex={0}> so pointer-only
             // events still surface the message and keyboard users can reach it.
@@ -340,7 +339,7 @@ export function ReviewQueueView() {
         </Stack>
       )}
 
-      {/* AC3 — bulk action bar (renders null when 0 selected) */}
+      {/* Bulk action bar (renders null when 0 selected) */}
       <BulkActionBar
         onApprove={() => setBulkApproveOpen(true)}
         onReject={() => setBulkRejectOpen(true)}
@@ -349,7 +348,7 @@ export function ReviewQueueView() {
         canDecide={canApprove}
       />
 
-      {/* AC4 — bulk approve dialog */}
+      {/* Bulk approve dialog */}
       <BulkApproveDialog
         open={bulkApproveOpen}
         onClose={() => setBulkApproveOpen(false)}
@@ -362,7 +361,7 @@ export function ReviewQueueView() {
         }}
       />
 
-      {/* AC5 — bulk reject dialog */}
+      {/* Bulk reject dialog */}
       <BulkRejectDialog
         open={bulkRejectOpen}
         onClose={() => setBulkRejectOpen(false)}
@@ -374,14 +373,14 @@ export function ReviewQueueView() {
         }}
       />
 
-      {/* AC6 — spot-check modal (filter-based; selection-independent) */}
+      {/* Spot-check modal (filter-based; selection-independent) */}
       <SpotCheckModal
         open={spotCheckOpen}
         onClose={() => setSpotCheckOpen(false)}
         filter={filter}
       />
 
-      {/* AC4/AC5 success/failure toast (AC17) */}
+      {/* success/failure toast */}
       <Snackbar
         open={bulkToast !== null}
         autoHideDuration={8000}
@@ -402,7 +401,7 @@ export function ReviewQueueView() {
                   color="inherit"
                   size="small"
                   onClick={() => {
-                    // Story 7.5 review-fix (P-WEB-7): snapshot before opening
+                    // Snapshot before opening
                     // so the drawer survives the Snackbar's 8s autoHide.
                     setDrawerFailedItems(extractFailedItems(bulkToast));
                     setFailureDrawerOpen(true);
@@ -422,13 +421,29 @@ export function ReviewQueueView() {
         )}
       </Snackbar>
 
-      {/* AC14 — failure-detail drawer */}
+      {/* After a branch merge */}
+      <Snackbar
+        open={mergedToast !== null}
+        autoHideDuration={8000}
+        onClose={() => setMergedToast(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        {mergedToast ? (
+          <Alert severity="success" onClose={() => setMergedToast(null)} data-testid="merged-toast">
+            {mergedToast}
+          </Alert>
+        ) : (
+          <div />
+        )}
+      </Snackbar>
+
+      {/* Failure-detail drawer */}
       <Drawer
         anchor="right"
         open={failureDrawerOpen}
         onClose={() => {
           setFailureDrawerOpen(false);
-          // Story 7.5 review-fix (P-WEB-7): drop the snapshot on close so a
+          // Drop the snapshot on close so a
           // later open cannot accidentally show stale data.
           setDrawerFailedItems([]);
         }}
@@ -443,7 +458,7 @@ export function ReviewQueueView() {
               }}
               aria-label="close failures drawer"
             >
-              ✕
+              <Icon name="close" />
             </IconButton>
           </Stack>
           <List dense>

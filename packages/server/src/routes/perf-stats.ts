@@ -4,13 +4,13 @@ import { isLoopbackIp } from '../transport/http-exposure.js';
 import type { PerfAggregator } from '../perf/aggregator.js';
 
 /**
- * Story 25.1 — diagnostic perf routes.
+ * Diagnostic perf routes.
  *
  *   GET  /api/perf_stats  aggregated spans, SQL fingerprints, counters, loop delay
  *   POST /api/perf_reset  clear the aggregates (the load test calls it per scenario)
  *
  * Diagnostic only: deliberately NOT published as MCP tools. They answer 404
- * unless perf mode is on (ANCESTRY_PERF=1) and 403 to any non-loopback client.
+ * unless perf mode is on (OTLET_PERF=1) and 403 to any non-loopback client.
  */
 export function registerPerfRoutes(app: FastifyInstance, perf: PerfAggregator | null): void {
   const guard = (request: FastifyRequest, reply: FastifyReply): boolean => {
@@ -23,7 +23,7 @@ export function registerPerfRoutes(app: FastifyInstance, perf: PerfAggregator | 
             type: ERROR_TYPES.not_found,
             title: 'Not Found',
             status: 404,
-            detail: 'Perf mode is off. Start the server with ANCESTRY_PERF=1 to enable /api/perf_stats.',
+            detail: 'Perf mode is off. Start the server with OTLET_PERF=1 to enable /api/perf_stats.',
             requestId: request.requestId,
           }),
         );

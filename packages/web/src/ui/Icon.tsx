@@ -1,10 +1,10 @@
 import type { CSSProperties } from 'react';
 
 /**
- * Story 3.5.3 — Material Symbols Rounded wrapper.
+ * Material Symbols Rounded wrapper.
  *
  * The project's icon vocabulary is Material Symbols Rounded (per
- * `design/README.md`). Story 3.5.1 loads the CDN stylesheet; this component
+ * `design/README.md`). Index.html loads the stylesheet; this component
  * renders a single glyph by name with the right class.
  *
  * **Why a wrapper instead of inline `<span class="material-symbols-rounded">`**:
@@ -12,7 +12,7 @@ import type { CSSProperties } from 'react';
  *      hidden from screen readers; icons with explicit labels expose them.
  *      The wrapper toggles this automatically based on the presence of
  *      `aria-label`.
- *   2. Filled variant via prop — Rootline reserves filled icons for
+ *   2. Filled variant via prop — Otlet reserves filled icons for
  *      active/selected nav states. Setting `filled` toggles a font-variation
  *      setting at the inline-style layer.
  *   3. One grep — every icon call site goes through `<Icon>`, so a future

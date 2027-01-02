@@ -8,6 +8,9 @@ import {
   AuthStoreError,
   authDatabasePath,
   checkPasswordPolicy,
+  effectiveWorkspace,
+  usernameFitsRef,
+  workspaceBranchName,
   generateTemporaryPassword,
   hashPassword,
   needsRehash,
@@ -97,9 +100,49 @@ describe('AuthStore', () => {
     store.createUser({ username, display_name: username, role, password_hash: 'h' });
 
   it('migrates to the current version and is idempotent', () => {
-    expect(store.schemaVersion()).toBe(2);
+    expect(store.schemaVersion()).toBe(4);
     const tables = store.db.prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'tokens', 'share_links', 'audit_log', 'login_failures', 'schema_meta']));
+    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'tokens', 'share_links', 'audit_log', 'login_failures', 'schema_meta', 'user_preferences']));
+  });
+
+  it('preferences: none at first, a change keeps the other keys, null clears one, they go with the user', () => {
+    const anna = mk('anna');
+    const emil = mk('emil');
+    expect(store.getPreferences(anna.id)).toEqual({});
+    expect(store.patchPreferences(anna.id, { color_mode: 'dark' })).toEqual({ color_mode: 'dark' });
+    expect(store.patchPreferences(anna.id, { show_branch_markers: false })).toEqual({ color_mode: 'dark', show_branch_markers: false });
+    expect(store.getPreferences(emil.id)).toEqual({});
+    expect(store.patchPreferences(anna.id, { color_mode: null })).toEqual({ show_branch_markers: false });
+    expect(() => store.patchPreferences('U-nobody', { color_mode: 'dark' })).toThrow(/no such user/);
+    // A stored value this code doesn't know is dropped, never trusted.
+    store.db.prepare('UPDATE user_preferences SET prefs = ? WHERE user_id = ?').run(JSON.stringify({ color_mode: 'purple', show_branch_markers: true, x: 1 }), anna.id);
+    expect(store.getPreferences(anna.id)).toEqual({ show_branch_markers: true });
+    store.deleteUser(anna.id);
+    expect(store.db.prepare('SELECT COUNT(*) AS n FROM user_preferences').get()).toEqual({ n: 0 });
+  });
+
+  it('Story 29.9: default_branch is off by default, takes work/<username>/main for editors only, and acts only for editors', () => {
+    const anna = mk('anna', 'editor');
+    expect(anna.default_branch).toBeNull();
+    expect(store.publicUser(anna).default_branch).toBeNull();
+    const on = store.updateUser(anna.id, { default_branch: 'work/anna/main' });
+    expect(on.default_branch).toBe('work/anna/main');
+    expect(effectiveWorkspace(on)).toBe('work/anna/main');
+    expect(() => store.updateUser(anna.id, { default_branch: 'work/other/main' })).toThrow(AuthStoreError);
+    expect(() => store.updateUser(anna.id, { default_branch: 'dev' })).toThrow(/work\/anna\/main/);
+    // a role change keeps the value, inert unless editor
+    const viewer = store.updateUser(anna.id, { role: 'viewer' });
+    expect(viewer.default_branch).toBe('work/anna/main');
+    expect(effectiveWorkspace(viewer)).toBeNull();
+    expect(() => store.updateUser(anna.id, { default_branch: 'work/anna/main' })).toThrow(/editors/);
+    expect(store.updateUser(anna.id, { default_branch: null }).default_branch).toBeNull();
+    const owner = mk('hartmut', 'owner');
+    expect(() => store.updateUser(owner.id, { default_branch: 'work/hartmut/main' })).toThrow(/editors/);
+    const odd = mk('x..y', 'editor');
+    expect(() => store.updateUser(odd.id, { default_branch: 'work/x..y/main' })).toThrow(/can’t name a branch/);
+    expect(usernameFitsRef('anna.keller')).toBe(true);
+    expect(usernameFitsRef('a.lock')).toBe(false);
+    expect(workspaceBranchName('anna')).toBe('work/anna/main');
   });
 
   it('creates users with lowercase usernames, default commit email, unique names', () => {
@@ -251,7 +294,7 @@ describe('auth.db on disk', () => {
   it('refuses a newer schema version; two opens of a new file both succeed', async () => {
     const a = AuthStore.open(repo);
     const b = AuthStore.open(repo); // second process-style open: migrations already applied
-    expect(b.schemaVersion()).toBe(2);
+    expect(b.schemaVersion()).toBe(4);
     a.db.prepare("UPDATE schema_meta SET value = '99' WHERE key = 'version'").run();
     a.close();
     b.close();
@@ -280,7 +323,7 @@ describe('auth.db on disk', () => {
     const s2 = AuthStore.open(repo);
     expect(s2.getUserByUsername('erin')).toBeDefined();
     s2.close();
-    expect(await readFile(path.join(repo, '.ancestry-manager-state', '.gitignore'), 'utf8')).toContain('*');
+    expect(await readFile(path.join(repo, '.otlet-state', '.gitignore'), 'utf8')).toContain('*');
   });
 
   it('an index delete and full rebuild leave auth.db byte-identical', async () => {

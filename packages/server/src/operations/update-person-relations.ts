@@ -2,7 +2,7 @@ import {
   readEntity,
   reciprocalKindOf,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import {
   isProblemDetails,
   validationProblem,
@@ -36,7 +36,7 @@ type RelationKind = (typeof RELATION_KINDS)[number];
 
 const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as const;
 type Surety = (typeof SURETY_VALUES)[number];
-/** Story 18.1 — nature of a parent/child link. Absent = birth. */
+/** Nature of a parent/child link. Absent = birth. */
 const PEDIGREE_VALUES = ['birth', 'adoptive', 'candidate'] as const;
 type Pedigree = (typeof PEDIGREE_VALUES)[number];
 const PEDIGREE_KINDS = new Set(['parent', 'child']);
@@ -231,7 +231,7 @@ function validateRelationShape(
 }
 
 /**
- * Story 12.4 Task 7 — update_person_relations.
+ * update_person_relations.
  *
  * Discriminated add/update/delete on Person.relations[]. Optional
  * `auto_mirror` flag (default ON in this op — callers must opt out)
@@ -246,7 +246,7 @@ function validateRelationShape(
  * Mirror failure for update/delete is best-effort: when the mirror
  * relation is missing on the other person, the apply LOGS a warning via
  * Pino and completes the primary write. The Family-tab's asymmetric chip
- * (Story 12.3) surfaces this state to the curator.
+ *  surfaces this state to the curator.
  */
 export const updatePersonRelationsOperation: OperationDefinition<
   UpdatePersonRelationsArgs,
@@ -330,7 +330,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
         `update_person_relations.${v.action}: provide relation_index OR (kind, other_id) to locate the relation`,
       );
     }
-    // Review patch (MED) — reject ambiguity: when caller supplies BOTH
+    // Reject ambiguity: when caller supplies BOTH
     // index and composite, intent is unclear and silent-prefer-index
     // hides the second locator's mismatch. Require exactly one form.
     if (hasIndex && hasComposite) {
@@ -364,7 +364,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
           `update_person_relations.${v.action}: other_id must be a Person ID`,
         );
       }
-      // Review patch (H4) — composite locator MUST NOT point at self;
+      // Composite locator MUST NOT point at self;
       // a self-relation can never exist legitimately (parseArgs.add
       // rejects them), so locating one here is a caller error.
       if (v.other_id === v.entity_id) {
@@ -418,7 +418,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
             'update_person_relations.update.patch.other_id must be a Person ID',
           );
         }
-        // Review patch (H4) — patching to a self-relation is rejected for
+        // Patching to a self-relation is rejected for
         // the same reason as the add path: nonsensical and would corrupt
         // the mirror logic.
         if (p.other_id === v.entity_id) {
@@ -445,7 +445,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
             'update_person_relations.update.patch.evidence_refs must be an array',
           );
         }
-        // Review patch (MED) — mirror the add-path max-100 cap.
+        // Mirror the add-path max-100 cap.
         if (p.evidence_refs.length > 100) {
           return validationProblem(
             requestId,
@@ -470,7 +470,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
             'update_person_relations.update.patch.qualifiers must be an object',
           );
         }
-        // Review patch (H5) — deep-validate qualifiers in the update branch
+        // Deep-validate qualifiers in the update branch
         // (the add path already does this via validateRelationShape).
         // Without this, a malicious caller could smuggle prototype-
         // polluting keys (`__proto__`, `constructor`) or arbitrary
@@ -599,7 +599,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
     // Three mirror-action types, queued onto the same transaction so all
     // commit atomically (or roll back together) with the primary write.
     //
-    // Review patch (H2+H3): the update branch may produce BOTH a
+    // The update branch may produce BOTH a
     // `delete-old-mirror` AND an `add-new-mirror` when the patch changes
     // `kind` or `other_id`. The prior in-place patch-the-mirror approach
     // silently left dangling reverse-links on the OLD other-person and
@@ -625,9 +625,9 @@ export const updatePersonRelationsOperation: OperationDefinition<
     let updatedRelations: Array<Record<string, unknown>>;
 
     if (args.action === 'add') {
-      // Story 12.6 review patch (MED-P7): persist `created_by` onto the
+      // Persist `created_by` onto the
       // new relation sub-entity so the read-side AI-staged detection
-      // (Story 12.3 FamilyCard + Story 12.6 RelationEditCard's gradient/
+      // (FamilyCard and RelationEditCard's gradient/
       // pill) actually works against real server data. Without this,
       // every relation read back from the canonical store falsely looks
       // human-authored and the AI-staged visual treatment is dead code.
@@ -682,7 +682,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
         const newOtherId = (patch.other_id as string | undefined) ?? oldOtherId;
         const kindOrOtherChanged = newKind !== oldKind || newOtherId !== oldOtherId;
         if (kindOrOtherChanged) {
-          // Review patch (H2+H3): delete-old + add-new semantics.
+          // Delete-old + add-new semantics.
           // Remove the stale mirror from the OLD other-person's relations
           // AND write a fresh mirror onto the NEW other-person's relations.
           const oldReverseKind = reciprocalKindOf(oldKind);
@@ -766,7 +766,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
 
     // Execute mirror actions. Best-effort for patch/delete: log + continue
     // when the mirror cannot be located. ADD-mirror failures (target
-    // person missing) ALSO log + continue per H13 review patch — the
+    // person missing) ALSO log + continue — the
     // primary write still represents the curator's intent and the
     // asymmetric-chip in the Family tab surfaces the drift.
     //
@@ -898,7 +898,7 @@ function locateRelationIndex(
   return matches[0]!.i;
 }
 
-// Review patch (H2+H3): the prior mapPatchForMirror helper was removed.
+// The prior mapPatchForMirror helper was removed.
 // The new delete-old + add-new semantics in apply() construct a fresh
 // mirror payload from the merged `next` row instead of mapping a patch
 // in-place — see the apply() implementation above.

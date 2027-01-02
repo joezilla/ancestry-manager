@@ -10,12 +10,15 @@
 _bmad
 _bmad-output
 .claude
+**/.otlet.toml
+**/.otlet-state
 **/.ancestry-manager.toml
 **/.ancestry-manager-state
 **/server-settings.json
 **/secrets.json
 **/.env
 **/.env.*
+docker/otlet.env
 docker/ancestry-manager.env
 nohup.out
 restart.txt

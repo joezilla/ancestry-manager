@@ -14,14 +14,14 @@ import {
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 3.1 — Binary attachment serve.
+ * Binary attachment serve.
  *
  * `GET /api/attachment?path=<rel-path>`
  *
  * Serves raw bytes for Source images and PDFs from the data repo. Used by
  * `SourceView`'s `<img src>` and document viewers.
  *
- * Defense-in-depth (Story 3.1 AC8 + review patches P1/P2/P3/P4):
+ * Defense-in-depth:
  *   1. `path` MUST start with the literal prefix `attachments/`. Narrows the
  *      surface so even a traversal-logic bug only exposes `attachments/`.
  *   2. Input normalization: reject any `..` segment AND backslashes (P2).
@@ -49,7 +49,7 @@ interface AttachmentInput {
 }
 
 const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
-  // Images (Story 3.1)
+  // Images
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
@@ -58,16 +58,16 @@ const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   '.heic': 'image/heic',
   // Documents (Story 13.x)
   '.pdf': 'application/pdf',
-  // Audio (Story 14.2)
+  // Audio
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.m4a': 'audio/mp4',
   '.ogg': 'audio/ogg',
-  // Video (Story 14.2)
+  // Video
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
-  // Text / transcripts (Story 14.2)
+  // Text / transcripts
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.srt': 'application/x-subrip',
@@ -94,7 +94,7 @@ export interface ResolvedAttachment {
   etag: string;
   /** Last-modified header value (RFC 1123 HTTP-date). */
   lastModified: string;
-  /** Story 26.5 — the file's size in bytes (Content-Length, Range). */
+  /** The file's size in bytes (Content-Length, Range). */
   size: number;
 }
 
@@ -240,10 +240,10 @@ export function registerAttachmentRoute(app: FastifyInstance, ctx: ServerContext
         return;
       }
 
-      // Story 26.5 — the shared serving policy: ETag/304 (P4), nosniff (P3),
+      // The shared serving policy: ETag/304 (P4), nosniff (P3),
       // an RFC 6266 inline disposition, Range / 206 / 416, HEAD, Content-Length.
       // Content type by extension (this route has no record).
-      // Story 26.5 review — the read-permission hook for the path route (Epic 27).
+      // The read-permission hook for the path route (Epic 27).
       if (!canReadAttachmentPath(ctx, String(request.query?.path ?? ''), request)) {
         sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: 'attachment: you may not read this file', requestId: request.requestId }));
         return;

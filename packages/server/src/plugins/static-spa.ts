@@ -50,7 +50,7 @@ export async function registerStaticSpaPlugin(app: FastifyInstance): Promise<voi
   const distRoot = await resolveDistRoot();
   if (!distRoot) {
     const message =
-      'static-spa: dist root not found. Run `pnpm --filter @ancestry-manager/web build`, or set STATIC_SPA_ROOT to point at a valid build.';
+      'static-spa: dist root not found. Run `pnpm --filter @otlet/web build`, or set STATIC_SPA_ROOT to point at a valid build.';
     if (envTruthy(process.env.STATIC_SPA_REQUIRED)) {
       // Fail loud — production opt-in. Caller's bootstrap catches and exits.
       throw new Error(message);

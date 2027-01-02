@@ -1,15 +1,16 @@
 /**
  * Tree explorer v4 — reveal handle, quick view card, search and animated
  * positions. Ports of `Handle4`, `QuickView4`, `Search4` and `useV4Animated`
- * from docs/design/rootline-app/TreeExplorer-v4.jsx (same markup and class names).
+ * from docs/design/otlet-app/TreeExplorer-v4.jsx (same markup and class names).
  *
  * Differences from the prototype, all forced by real data:
  *   - QuickView's "Open profile" links to the app's person page.
  *   - Search also asks the server's full-text search, so people who are not
  *     loaded yet can be found (the prototype had the whole tree in memory).
  */
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { searchEntities } from '../../api/search';
 import { attachmentFileUrl } from '../../api/entities';
 import {
@@ -38,7 +39,7 @@ import { Button, IconButton } from '../../ui-kit/primitives';
  */
 export function PersonAvatar({ p, variant, large = false }: { p: TreePerson; variant: string; large?: boolean }) {
   const [failed, setFailed] = useState(false);
-  // Story 26.4b: a portrait record by id (git or blob); a legacy filename portrait by path.
+  // A portrait record by id (git or blob); a legacy filename portrait by path.
   const photo = !failed ? attachmentFileUrl({ attachment_id: p.portrait_attachment_id, legacy_path: p.portrait }) : null;
   const cls = `x4-av${large ? ' x4-av-lg' : ''} x4-av-${variant}${photo ? ' x4-av-photo' : ''}`;
   return (
@@ -230,6 +231,7 @@ export function QuickView({ ix, view, id, at, shellRef, isCenter, onClose, onCen
           <div className="x4-q-g">{p.unknown ? 'Unknown' : p.given}</div>
           <div className="x4-q-s">{p.unknown ? 'partner' : p.surname}</div>
           {p.maiden && <div className="x4-q-m">née {p.maiden}</div>}
+          <ChangeMarkLine id={id} />
         </div>
         <IconButton icon="close" title="Close" onClick={onClose} />
       </div>
@@ -441,6 +443,27 @@ export function TreeSearch({ people, onPick }: { people: TreePerson[]; onPick: (
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * What the viewed branch did to a person on the tree: New or Changed with its
+ * phrase, or null (main, snapshot, markers off, unchanged; deleted people are
+ * not drawn). The card's outline and the quick view's chip both read it, so
+ * they always agree.
+ */
+export function useTreeMarker(id: string): { status: 'added' | 'modified'; phrase: string } | null {
+  const marker = useChangeMarker(id);
+  return marker && marker.status !== 'deleted' ? { status: marker.status, phrase: marker.phrase } : null;
+}
+
+/** The quick view's branch marker: the full phrase ("New on this branch"), under the name. */
+function ChangeMarkLine({ id }: { id: string }) {
+  if (!useTreeMarker(id)) return null;
+  return (
+    <div className="x4-q-mark">
+      <ChangeMark id={id} long testId="quick-change-mark" />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import {
   queryEntities,
   type EntityType,
   type QueryOrderBy,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -17,10 +17,10 @@ interface QueryInput {
   tags?: string[] | string;
   updated_since?: string;
   ancestry_record_id?: string;
-  /** Story 5.3 — slug filter for the disambiguation flow. */
+  /** Slug filter for the disambiguation flow. */
   slug?: string;
   /**
-   * Story 8.3 — `category:`-prefixed tag matching (exact + nested via `/`).
+   * `category:`-prefixed tag matching (exact + nested via `/`).
    * Must start with `category:`; rejects SQL wildcards and control chars.
    */
   category_prefix?: string;
@@ -33,7 +33,7 @@ const SLUG_MAX_LENGTH = 200;
 const SLUG_PATTERN = /^[a-z0-9-]+$/;
 
 const CATEGORY_PREFIX_MAX_LENGTH = 200;
-// Story 8.3 review P-HIGH-1 — `%` and `_` are legitimate in tag values
+// `%` and `_` are legitimate in tag values
 // (frontmatter `tags: ['category:family_reppot']` is legal per the schema).
 // The SQL `buildWhere` layer escapes them via `.replace(/%/g, '\\%')` and
 // `.replace(/_/g, '\\_')` before binding, so wildcards are neutralized
@@ -84,7 +84,7 @@ export async function executeQuery(
     return validationProblem(requestId, `query: order_by '${order}' is not a valid sort`);
   }
 
-  // Story 5.3 — slug filter validation. Slug is client-pre-normalized; the
+  // Slug filter validation. Slug is client-pre-normalized; the
   // server only accepts the strict shape (lowercase / digits / hyphens), not
   // raw display-name input. Empty and overlong slugs reject at the boundary.
   let slug: string | undefined;
@@ -110,7 +110,7 @@ export async function executeQuery(
     slug = input.slug;
   }
 
-  // Story 8.3 — category_prefix filter (validation matches AC3).
+  // category_prefix filter (validation).
   let categoryPrefix: string | undefined;
   if (input.category_prefix !== undefined) {
     if (typeof input.category_prefix !== 'string') {
@@ -125,7 +125,7 @@ export async function executeQuery(
         `query: category_prefix exceeds ${CATEGORY_PREFIX_MAX_LENGTH} chars`,
       );
     }
-    // Story 8.3 P-LOW review patch — SQLite's `LIKE` is ASCII-case-
+    // SQLite's `LIKE` is ASCII-case-
     // insensitive by default, so `listCategories` can surface tags like
     // `Category:Family`. Match the prefix case-insensitively at the
     // boundary; the SQL `tag = ?` exact-match clause is case-sensitive but
@@ -138,7 +138,7 @@ export async function executeQuery(
         "query: category_prefix must start with 'category:'",
       );
     }
-    // Story 8.3 review P-HIGH-3: require at least one char AFTER `category:`.
+    // Require at least one char AFTER `category:`.
     // Otherwise the LIKE clause becomes `'category:/%'` which matches any
     // `category:/foo` tag — almost certainly unintended. Aligns with the MCP
     // tool's `minLength: 'category:'.length + 1`.

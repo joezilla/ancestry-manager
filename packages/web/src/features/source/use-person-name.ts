@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getPersonById } from '../../api/entities';
 
 /**
- * Story 3.1 review P17 — resolve a Person's `display_name` from a stable id.
+ * Resolve a Person's `display_name` from a stable id.
  *
  * Used by `SourceMetadata` when the Source's `author` field is a
  * `[[person:P-...]]` reference: the UI should show "Otto Reppot", not the

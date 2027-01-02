@@ -18,7 +18,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$"
+        "pattern": "^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$"
       },
       "description": "Entity IDs that this Evidence claim is about. Most Evidence claims refer to a single Person, but events and places are valid subjects too.",
       "default": []

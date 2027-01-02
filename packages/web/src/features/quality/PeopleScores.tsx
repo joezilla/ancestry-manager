@@ -1,7 +1,7 @@
 import { Box, Button, Chip, Skeleton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link} from 'react-router';
+import { Link } from '../../ui/Link';
 import { ProblemDetailsDisplay } from '../../ui';
 import { getQualityPeople, type Area, type Lineage, type Rag } from '../../api/quality';
 import { RAG_COLOR, RAG_LABEL, RagDot } from './RagDot';

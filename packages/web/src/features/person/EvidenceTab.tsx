@@ -12,11 +12,11 @@ import type { SourceResponse } from './types';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.3 — EvidenceTab.
+ * EvidenceTab.
  *
  * Source-grouped view of every Source that references this Person.
  *
- * Rootline 2.0 (owner decision 2026-12-30): the "matched by tag" list and the
+ * Otlet 2.0 (owner decision 2026-12-30): the "matched by tag" list and the
  * "sources that mention but aren't wired" callout built on it are gone. Broad
  * tags matched thousands of records, which made the tab useless and slow.
  * The disabled "delete arrives in a future story" buttons are gone too
@@ -38,7 +38,7 @@ export function EvidenceTab({
   personDisplayName,
   isLoading,
 }: EvidenceTabProps) {
-  // Story 12.7 — SourceUploadModal trigger state.
+  // SourceUploadModal trigger state.
   const [addSourceOpen, setAddSourceOpen] = useState(false);
 
   // Group explicit-link Sources (S- prefix only).

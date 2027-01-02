@@ -1,4 +1,4 @@
-// @ancestry-manager/schema
+// @otlet/schema
 //
 // Public API for the schema package.
 //
@@ -13,7 +13,7 @@
 //
 // External consumers (other packages in this monorepo) reference schema files
 // by absolute $id URL (e.g., https://ancestry-manager.dev/schemas/v1/person.json)
-// or by package-relative export path (@ancestry-manager/schema/json-schema/person.schema.json).
+// or by package-relative export path (@otlet/schema/json-schema/person.schema.json).
 
 /**
  * Schema specification version. Advances when the published schema breaks

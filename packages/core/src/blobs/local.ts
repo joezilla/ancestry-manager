@@ -11,7 +11,7 @@ import { verifyingStream } from './streams.js';
 import type { BlobRef, BlobStore } from './types.js';
 
 /**
- * Story 26.2 — the local-folder blob store (spec §2, ADR-P1).
+ * The local-folder blob store (spec §2, ADR-P1).
  *
  * Layout under `dir`: `blobs/<aa>/<bb>/<sha256>` and `derived/<sha256>/<variant>`.
  * Every write goes to a `.tmp-<random>` file in the destination folder, is
@@ -95,13 +95,14 @@ export async function createLocalBlobStore(opts: LocalBlobStoreOptions): Promise
   await sweepStaleTemp(root, opts.staleTempMs ?? DEFAULT_STALE_TEMP_MS);
 
   /** Write `data` to `dest` atomically, verified against `verify` when given. */
-  async function atomicWrite(dest: string, data: Readable, verify?: { sha256: string; size: number }): Promise<void> {
+  async function atomicWrite(dest: string, data: Readable, verify?: { sha256: string; size: number }, signal?: AbortSignal): Promise<void> {
     const dir = path.dirname(dest);
     const created = await mkdir(dir, { recursive: true });
     const tmp = path.join(dir, `${TMP_PREFIX}${randomBytes(8).toString('hex')}`);
     try {
-      if (verify) await pipeline(data, verifyingStream(verify.sha256, verify.size), createWriteStream(tmp, { flags: 'wx' }));
-      else await pipeline(data, createWriteStream(tmp, { flags: 'wx' }));
+      const o = signal ? { signal } : {};
+      if (verify) await pipeline(data, verifyingStream(verify.sha256, verify.size), createWriteStream(tmp, { flags: 'wx' }), o);
+      else await pipeline(data, createWriteStream(tmp, { flags: 'wx' }), o);
       await fsyncFile(tmp);
       await rename(tmp, dest);
       await fsyncDir(dir);
@@ -157,7 +158,7 @@ export async function createLocalBlobStore(opts: LocalBlobStoreOptions): Promise
       return store.get(sha256);
     },
 
-    async put(ref, data) {
+    async put(ref, data, putOpts) {
       // A source error before the pipeline is attached must not crash the process.
       data.on('error', () => undefined);
       try {
@@ -169,7 +170,7 @@ export async function createLocalBlobStore(opts: LocalBlobStoreOptions): Promise
           return 'existed';
         }
         // Absent — or present with the wrong size (a damaged copy): write a verified one over it.
-        await atomicWrite(abs(blobKey(ref.sha256)), data, ref);
+        await atomicWrite(abs(blobKey(ref.sha256)), data, ref, putOpts?.signal);
         return 'stored';
       } catch (err) {
         data.destroy();

@@ -22,14 +22,13 @@ export interface TranscriptViewerProps {
 }
 
 /**
- * Story 14.2 — inline transcript renderer for Attachments with kind === 'text'.
+ * Inline transcript renderer for Attachments with kind === 'text'.
  *
  * Two-step fetch: (1) Attachment entity via `useAttachmentDetail` for the
  * filename caption; (2) the text bytes via `useTranscriptText` for the
  * content. Both have `staleTime: Infinity` (immutable). The text content
  * paginates by line count — default 500 lines/page; prev/next/jump-on-Enter
- * toolbar mirrors PDFViewer (with Story 14.1 review patch P2 burned in:
- * visible clamp message, no silent autocorrect).
+ * toolbar mirrors PDFViewer (visible clamp message, no silent autocorrect).
  *
  * Renders in a `<pre>` block with `white-space: pre-wrap` and
  * `word-break: break-word` so long lines wrap. When the transcript fits in
@@ -62,7 +61,7 @@ export function TranscriptViewer({ attachment_id, linesPerPage = LINES_PER_PAGE 
 
   const numPages = pages.length;
 
-  // Story 14.1 P1: reset per-document state when the source changes.
+  // Reset per-document state when the source changes.
   useEffect(() => {
     setPageNumber(1);
     setJumpInput('1');
@@ -119,7 +118,7 @@ export function TranscriptViewer({ attachment_id, linesPerPage = LINES_PER_PAGE 
     setJumpError(null);
   }
 
-  /** Mirrors PDFViewer's review patch P2: navigate on Enter; floor;
+  /** Mirrors PDFViewer: navigate on Enter; floor;
    *  visible clamp message; no silent autocorrect. */
   function commitJumpInput() {
     const raw = jumpInput.trim();
@@ -142,7 +141,7 @@ export function TranscriptViewer({ attachment_id, linesPerPage = LINES_PER_PAGE 
     setJumpError(null);
   }
 
-  /** Mirrors PDFViewer review patch P3: broadened guard. */
+  /** Mirrors PDFViewer: broadened guard. */
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement;
     const tag = target.tagName;

@@ -1,16 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  LinearProgress,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Alert, Box, Button, LinearProgress, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
 import type { ApiError } from '../../api';
@@ -19,30 +8,29 @@ import {
   type BulkApproveStagedWritesResponse,
   type StagedWriteRowDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDialog, ProblemDetailsDisplay } from '../../ui';
 import { invalidatePersonQueries } from '../person/person-query-keys';
-import { isPersonId } from './is-person-id';
+import { isPersonId } from '../../ui/record-ids';
 import { SpotCheckModal } from './SpotCheckModal';
-import type { ReviewQueueFilter } from './use-review-queue-filter-store';
+import type { ReviewQueueFilter } from './review-queue-filter';
 
 const SPOT_CHECK_THRESHOLD = 50;
 const DEFAULT_REASONING = 'approved in bulk';
 
 /**
- * Story 7.5 — bulk-approve dialog (AC4, AC11, AC12, AC14).
+ * Bulk-approve dialog.
  *
  * Behaviour:
  *  - `bulk_request_id` minted once per `open: false → true` transition
- *    (mirror Story 7.4 P-HIGH-2 pattern — `wasOpenRef` guard).
+ *    (the `wasOpenRef` guard pattern).
  *  - Reasoning is OPTIONAL; defaults to `'approved in bulk'` when blank.
- *  - LinearProgress (indeterminate) while pending — AC11 says no optimistic
+ *  - LinearProgress (indeterminate) while pending — no optimistic
  *    UI; the user waits for server confirmation, and 30–90s deserves a real
  *    progress affordance, not a spinner.
  *  - Spot-check alert appears at count ≥ 50 (UX 9.6); dismissable.
  *  - On success: parent's `onSuccess(response)` callback fires; this dialog
- *    invalidates `['review-queue']` and per-entity caches per AC12.
- *  - Mounted-ref guard: skip side-effects if the dialog unmounted mid-flight
- *    (Story 7.4 P-MEDIUM-4 fix).
+ *    invalidates `['review-queue']` and per-entity caches.
+ *  - Mounted-ref guard: skip side-effects if the dialog unmounted mid-flight.
  */
 export interface BulkApproveDialogProps {
   readonly open: boolean;
@@ -62,7 +50,7 @@ export interface BulkApproveDialogProps {
   readonly onSuccess: (response: BulkApproveStagedWritesResponse) => void;
   /**
    * Current review-queue filter — used by the embedded `<SpotCheckModal>`.
-   * The modal samples from the filter, not the selection (AC6).
+   * The modal samples from the filter, not the selection.
    */
   readonly filter: ReviewQueueFilter;
 }
@@ -76,7 +64,6 @@ export function BulkApproveDialog({
   filter,
 }: BulkApproveDialogProps) {
   const queryClient = useQueryClient();
-  const [humanReasoning, setHumanReasoning] = useState('');
   const [spotCheckAlertDismissed, setSpotCheckAlertDismissed] = useState(false);
   const [spotCheckOpen, setSpotCheckOpen] = useState(false);
 
@@ -86,7 +73,6 @@ export function BulkApproveDialog({
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       bulkRequestIdRef.current = ulid();
-      setHumanReasoning('');
       setSpotCheckAlertDismissed(false);
       setSpotCheckOpen(false);
     }
@@ -105,9 +91,10 @@ export function BulkApproveDialog({
 
   const mutation = useMutation<
     Awaited<ReturnType<typeof bulkApproveStagedWrites>>,
-    ApiError
+    ApiError,
+    string
   >({
-    mutationFn: async () => {
+    mutationFn: async (humanReasoning) => {
       if (bulkRequestIdRef.current === null) {
         throw new Error('bulk_request_id not minted');
       }
@@ -121,7 +108,7 @@ export function BulkApproveDialog({
     onSuccess: (result) => {
       if (!mountedRef.current) return;
 
-      // AC12: invalidate the review-queue list.
+      // Invalidate the review-queue list.
       void queryClient.invalidateQueries({ queryKey: ['review-queue'] });
 
       // Per-entity invalidations for the approved items.
@@ -151,101 +138,75 @@ export function BulkApproveDialog({
     },
   });
 
-  const handleSubmit = () => {
-    mutation.mutate();
-  };
-
-  const handleClose = () => {
-    if (mutation.isPending) return;
-    onClose();
-  };
 
   const showSpotCheckAlert =
     count >= SPOT_CHECK_THRESHOLD && !spotCheckAlertDismissed && !spotCheckOpen;
 
   return (
     <>
-      <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
-        <DialogTitle>Approve {count} staged write{count === 1 ? '' : 's'}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            These will commit to the canonical store in chunked git commits
-            (≤ 50 per commit). This operation may take up to 90 seconds for
-            500 items.
-          </Typography>
-
-          {showSpotCheckAlert && (
-            <Alert
-              severity="info"
-              sx={{ mb: 2 }}
-              action={
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  <Button
-                    color="inherit"
-                    size="small"
-                    onClick={() => setSpotCheckOpen(true)}
-                  >
-                    Spot-check 30
-                  </Button>
-                  <Button
-                    color="inherit"
-                    size="small"
-                    onClick={() => setSpotCheckAlertDismissed(true)}
-                  >
-                    Dismiss
-                  </Button>
-                </Box>
-              }
-            >
-              Consider running Spot-check 30 first — UX 9.6: any bulk action ≥
-              50 items offers a SpotCheck option.
-            </Alert>
-          )}
-
-          <TextField
-            label="Reasoning (optional)"
-            placeholder='Reasoning (optional). Defaults to "approved in bulk" if blank.'
-            value={humanReasoning}
-            onChange={(e) => setHumanReasoning(e.target.value)}
-            fullWidth
-            multiline
-            minRows={2}
-            disabled={mutation.isPending}
-          />
-
-          {mutation.isPending && (
-            <Box sx={{ mt: 2 }}>
-              <LinearProgress aria-label="bulk approve in progress" />
-              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-                Approving {count} writes…
-              </Typography>
-            </Box>
-          )}
-          {mutation.isError && (
-            <Box sx={{ mt: 2 }}>
-              <ProblemDetailsDisplay error={mutation.error} />
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleClose} disabled={mutation.isPending}>
-            Cancel
-          </Button>
-          {mutation.isError && !mutation.isPending && (
-            <Button onClick={handleSubmit} variant="outlined">
+      <ConfirmDialog
+        open={open}
+        title={`Approve ${count} staged write${count === 1 ? '' : 's'}`}
+        reason={{ required: false, placeholder: 'Reasoning (optional). Defaults to "approved in bulk" if blank.', minRows: 2, autoFocus: false, maxLength: 4000 }}
+        confirmLabel={`Approve ${count}`}
+        confirmDisabled={count === 0}
+        busy={mutation.isPending}
+        onClose={onClose}
+        onConfirm={(text) => mutation.mutate(text)}
+        extraActions={(text) =>
+          mutation.isError && !mutation.isPending ? (
+            <Button onClick={() => mutation.mutate(text)} variant="outlined" sx={{ minHeight: 40 }}>
               Try again
             </Button>
-          )}
-          <Button
-            onClick={handleSubmit}
-            variant="contained"
-            color="primary"
-            disabled={mutation.isPending || count === 0}
+          ) : null
+        }
+        after={
+          <>
+            {mutation.isPending && (
+              <Box>
+                <LinearProgress aria-label="bulk approve in progress" />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Approving {count} writes…
+                </Typography>
+              </Box>
+            )}
+            {mutation.isError && <ProblemDetailsDisplay error={mutation.error} />}
+          </>
+        }
+      >
+        <Typography variant="body2" color="text.secondary">
+          These will commit to the canonical store in chunked git commits
+          (≤ 50 per commit). This operation may take up to 90 seconds for
+          500 items.
+        </Typography>
+
+        {showSpotCheckAlert && (
+          <Alert
+            severity="info"
+            action={
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => setSpotCheckOpen(true)}
+                >
+                  Spot-check 30
+                </Button>
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => setSpotCheckAlertDismissed(true)}
+                >
+                  Dismiss
+                </Button>
+              </Box>
+            }
           >
-            Approve {count}
-          </Button>
-        </DialogActions>
-      </Dialog>
+            Consider running Spot-check 30 first — UX 9.6: any bulk action ≥
+            50 items offers a SpotCheck option.
+          </Alert>
+        )}
+      </ConfirmDialog>
       <SpotCheckModal
         open={spotCheckOpen}
         onClose={() => setSpotCheckOpen(false)}

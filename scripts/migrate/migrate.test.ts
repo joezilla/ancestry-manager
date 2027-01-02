@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IndexDatabase, SchemaValidator, createLocalBlobStore, git, gitInit, initializeDataRepo, newFrontmatterBase, withTransaction, type EntityFile } from '@ancestry-manager/core';
+import { IndexDatabase, SchemaValidator, createLocalBlobStore, git, gitInit, initializeDataRepo, newFrontmatterBase, withTransaction, type EntityFile } from '@otlet/core';
 import { main as migrate } from './blobs.js';
 import { main as rebuildMain } from '../index/rebuild.js';
 import { normaliseIds, verifyRewrite } from './verify-rewrite.js';
@@ -67,9 +67,9 @@ beforeEach(async () => {
   repo = path.join(tmp, 'data');
   await mkdir(repo);
   await seedRepo();
-  process.env.ANCESTRY_BLOB_DRIVER = 'local';
-  process.env.ANCESTRY_BLOB_DIR = path.join(tmp, 'blobs');
-  process.env.ANCESTRY_MIGRATION_REPORTS = path.join(tmp, 'reports');
+  process.env.OTLET_BLOB_DRIVER = 'local';
+  process.env.OTLET_BLOB_DIR = path.join(tmp, 'blobs');
+  process.env.OTLET_MIGRATION_REPORTS = path.join(tmp, 'reports');
   out.length = 0;
   vi.spyOn(process.stdout, 'write').mockImplementation((s) => (out.push(String(s)), true));
   vi.spyOn(process.stderr, 'write').mockImplementation((s) => (out.push(String(s)), true));
@@ -92,7 +92,7 @@ describe('migrate:blobs', () => {
     const reports = await readdir(path.join(tmp, 'reports'));
     expect(reports).toHaveLength(2);
     for (const r of reports) expect(await readFile(path.join(tmp, 'reports', r), 'utf8')).not.toMatch(/AT-|attachments\//);
-    expect((await readdir(path.join(repo, '.ancestry-manager-state', 'migration'))).length).toBe(2);
+    expect((await readdir(path.join(repo, '.otlet-state', 'migration'))).length).toBe(2);
     expect(await git(repo, ['status', '--porcelain'])).toBe('');
   });
 
@@ -107,8 +107,8 @@ describe('migrate:blobs', () => {
   });
 
   it('refuses while the app server holds the repo lock', async () => {
-    await mkdir(path.join(repo, '.ancestry-manager-state'), { recursive: true });
-    await writeFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), String(process.pid));
+    await mkdir(path.join(repo, '.otlet-state'), { recursive: true });
+    await writeFile(path.join(repo, '.otlet-state', 'server.lock'), String(process.pid));
     await migrate(['A', '--repo', repo, '--dry-run']);
     expect(process.exitCode).toBe(1);
     expect(out.join('')).toMatch(/server is running/);
@@ -133,7 +133,7 @@ describe('migrate:blobs — review fixes', () => {
   it('a refusal with raw details (ids) writes only the stage and the reason to the counts report', async () => {
     // Stage B before stage A: refused with the ids of records whose blob is missing.
     const exportDir = path.join(tmp, 'export');
-    const { exportArchive } = await import('@ancestry-manager/core');
+    const { exportArchive } = await import('@otlet/core');
     await exportArchive({ repoRoot: repo, outDir: exportDir });
     await migrate(['B', '--repo', repo, '--export', exportDir]);
     expect(process.exitCode).toBe(1);
@@ -141,14 +141,14 @@ describe('migrate:blobs — review fixes', () => {
     const counts = JSON.parse(await readFile(path.join(tmp, 'reports', refused), 'utf8')) as Record<string, unknown>;
     expect(Object.keys(counts).sort()).toEqual(['refused', 'stage']);
     expect(JSON.stringify(counts)).not.toMatch(/AT-/);
-    const local = await readdir(path.join(repo, '.ancestry-manager-state', 'migration'));
+    const local = await readdir(path.join(repo, '.otlet-state', 'migration'));
     expect(local.some((f) => f.endsWith('-refused-details.json'))).toBe(true);
   });
 
   it('a report that cannot be written after a finished stage is only a warning', async () => {
     const blocker = path.join(tmp, 'not-a-folder');
     await writeFile(blocker, 'x');
-    process.env.ANCESTRY_MIGRATION_REPORTS = blocker;
+    process.env.OTLET_MIGRATION_REPORTS = blocker;
     await migrate(['A', '--repo', repo, '--dry-run']);
     expect(process.exitCode).toBeUndefined();
     expect(out.join('')).toMatch(/warning: the report could not be written/);
@@ -157,8 +157,8 @@ describe('migrate:blobs — review fixes', () => {
 
   it('undo-interrupted restores an interrupted stage', async () => {
     const head = await git(repo, ['rev-parse', 'HEAD']);
-    await mkdir(path.join(repo, '.ancestry-manager-state', 'migration'), { recursive: true });
-    await writeFile(path.join(repo, '.ancestry-manager-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'B', head, started: 'x' }));
+    await mkdir(path.join(repo, '.otlet-state', 'migration'), { recursive: true });
+    await writeFile(path.join(repo, '.otlet-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'B', head, started: 'x' }));
     await writeFile(path.join(repo, 'attachments/img/x.jpg'), 'half-done');
     await migrate(['A', '--repo', repo, '--dry-run']);
     expect(out.join('')).toMatch(/interrupted/);

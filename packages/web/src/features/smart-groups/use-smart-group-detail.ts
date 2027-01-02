@@ -5,7 +5,7 @@ import type { ApiError } from '../../api';
 const STALE_TIME_MS = 30_000;
 
 /**
- * Story 8.2 — fetch one saved Smart Group by id. Powers `/smart-groups/:id`.
+ * Fetch one saved Smart Group by id. Powers `/smart-groups/:id`.
  * The query results (results of the saved FTS5 query) live in a separate
  * `useSearchQuery` call so the two states render independently.
  */

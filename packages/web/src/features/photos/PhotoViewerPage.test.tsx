@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 
-/** Rootline 2.0, Story 32.3 — stepping through photos replaces, so Back leaves the viewer (docs/ui/ui-rules.md §2.4). */
+/** Otlet 2.0, Story 32.3 — stepping through photos replaces, so Back leaves the viewer (docs/ui/ui-rules.md §2.4). */
 vi.mock('../../api/photos', async (orig) => ({
   ...(await orig<object>()),
   getAlbum: vi.fn(() =>

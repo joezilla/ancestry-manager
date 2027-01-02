@@ -3,8 +3,8 @@ import { Alert, IconButton, InputAdornment, Stack, TextField, Tooltip } from '@m
 import { Icon, copyText } from '../../ui';
 
 /**
- * Story 27.7 — a secret shown once (temporary password, new token), with Copy.
- * Review patch 3: say so when copying failed (no clipboard over plain http on
+ * A secret shown once (temporary password, new token), with Copy.
+ * Say so when copying failed (no clipboard over plain http on
  * a LAN address) and select the text for a manual copy.
  */
 export function OneTimeSecret({ label, value, warning }: { label: string; value: string; warning: string }) {
@@ -58,7 +58,7 @@ export function OneTimeSecret({ label, value, warning }: { label: string; value:
   );
 }
 
-/** Review patch 2: a one-time secret's dialog closes only through its Done button. */
+/** A one-time secret's dialog closes only through its Done button. */
 export const secretDialogClose = (close: () => void) => (_e: unknown, reason?: 'backdropClick' | 'escapeKeyDown') => {
   if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
   close();

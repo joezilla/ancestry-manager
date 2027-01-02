@@ -1,5 +1,5 @@
 /**
- * Story 11.4 — the MCP server over Streamable HTTP, at `/mcp` on the Fastify port.
+ * The MCP server over Streamable HTTP, at `/mcp` on the Fastify port.
  *
  * Stateless mode (MCP Streamable HTTP spec, no `Mcp-Session-Id`): each POST
  * gets a fresh MCP `Server` + transport, so nothing accumulates in memory
@@ -24,10 +24,10 @@ import { buildMcpServer } from '../mcp.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
 import { MCP_HTTP_BODY_LIMIT } from '../mcp-tools/limits.js';
-import { perfEnabled, recordSpan } from '@ancestry-manager/core';
+import { perfEnabled, recordSpan } from '@otlet/core';
 import type { IncomingMessage } from 'node:http';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 import { parseBearer } from '../auth/tokens.js';
 
 export const MCP_HTTP_PATH = '/mcp';
@@ -45,12 +45,12 @@ export function registerMcpHttpRoute(
     registry: OperationRegistry;
     settings: McpHttpSettings;
     /**
-     * Story 27.4 — auth mode: resolve a personal token to its principal (null
-     * when invalid). Given → a personal token is REQUIRED and Story 11.4's
+     * Auth mode: resolve a personal token to its principal (null
+     * when invalid). Given → a personal token is REQUIRED and the older
      * shared token / Host check don't apply. Omitted (local mode) → unchanged.
      */
     tokenAuth?: (value: string) => Principal | null;
-    /** Story 27.4 review: audit a rejected token (rate-limited per address). */
+    /** Audit a rejected token (rate-limited per address). */
     onTokenRejected?: (request: FastifyRequest, hint: string) => void;
   },
 ): void {
@@ -60,10 +60,10 @@ export function registerMcpHttpRoute(
   app.route({
     method: ['POST', 'GET', 'DELETE'],
     url: MCP_HTTP_PATH,
-    // Story 20.4: room for an `upload_attachment` call (base64 inflates by
+    // Room for an `upload_attachment` call (base64 inflates by
     // 4/3). Fastify's default 1 MiB would cut uploads off at ~750 KB.
     bodyLimit: MCP_HTTP_BODY_LIMIT,
-    // Story 20.4: the access checks run in onRequest, BEFORE the body is read,
+    // The access checks run in onRequest, BEFORE the body is read,
     // so a large body from a caller without the token is refused unread.
     onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
       if (!settings.isEnabled()) {
@@ -77,7 +77,7 @@ export function registerMcpHttpRoute(
           request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip, auth_mode: true }, 'mcp_http_unauthorized');
           onTokenRejected?.(request, b.kind === 'bearer' ? b.value.slice(-4) : b.kind === 'none' ? 'none' : 'malformed');
           rpcError(reply, 401, -32001, 'Unauthorized: auth mode needs a personal token (Authorization: Bearer amt_…; create one with POST /api/tokens or pnpm auth:create-token)', {
-            'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+            'www-authenticate': 'Bearer realm="otlet-mcp"',
           });
           return reply;
         }
@@ -92,7 +92,7 @@ export function registerMcpHttpRoute(
       if (auth === 'unauthorized') {
         request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip }, 'mcp_http_unauthorized');
         rpcError(reply, 401, -32001, 'Unauthorized: send Authorization: Bearer <token> (generate one on the Settings screen)', {
-          'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+          'www-authenticate': 'Bearer realm="otlet-mcp"',
         });
         return reply;
       }
@@ -112,14 +112,14 @@ export function registerMcpHttpRoute(
       if (tokenAuth) {
         const p = principals.get(request);
         if (!p || p.kind !== 'token') {
-          // 27.4 review: never fall through to `local` in auth mode.
+          // Never fall through to `local` in auth mode.
           rpcError(reply, 401, -32001, 'Unauthorized: auth mode needs a personal token');
           return reply;
         }
       }
       const start = performance.now();
       const server = await buildMcpServer({ ctx, registry });
-      // Story 25.1 — how much of each call is spent building the per-request
+      // How much of each call is spent building the per-request
       // MCP server (stateless transport) versus handling the request. Perf
       // mode only: outside it the log line is unchanged.
       const perfOn = perfEnabled();
@@ -134,7 +134,7 @@ export function registerMcpHttpRoute(
       });
       const handleStart = performance.now();
       let handleOutcome = 'error';
-      // Story 27.4: hand the token's principal to the tool handlers (the SDK
+      // Hand the token's principal to the tool handlers (the SDK
       // passes `req.auth` on as `extra.authInfo`). `token` holds the token's
       // NAME, never its value.
       const principal = principals.get(request);

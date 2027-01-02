@@ -32,7 +32,7 @@ afterEach(() => {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import EditRelationshipsPage from './EditRelationshipsPage';
 import { newRequestId } from '../../../api/types';
 
@@ -49,7 +49,7 @@ function renderEditPage(personId: string) {
   });
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={rootlineTheme}>{children}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{children}</ThemeProvider>
     </QueryClientProvider>
   );
   const router = createMemoryRouter(

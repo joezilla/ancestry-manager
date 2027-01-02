@@ -4,7 +4,7 @@ import { slugifyDisplayName } from '../slug/index.js';
 
 /**
  * Row returned by the entities table. Mirrors the columns in schema.sql plus
- * two Story 3.1 additions surfaced via JOIN/projection — `source_type` (only
+ * two additions surfaced via JOIN/projection — `source_type` (only
  * non-null for `type='source'`) and `tags` (aggregated from `entity_tags`).
  *
  * `tags` is always a real array — never null — so SPA code never branches on
@@ -49,7 +49,7 @@ interface RawEntityRow {
 }
 
 /**
- * Story 3.1: shared SELECT clause + LEFT JOIN that aggregates per-entity tags
+ * Shared SELECT clause + LEFT JOIN that aggregates per-entity tags
  * into a JSON array. SQLite's `json_group_array` is FTS5/JSON1-built-in (the
  * extension is enabled by default in better-sqlite3 builds we ship). Returning
  * an aggregate column from a non-grouped SELECT requires `GROUP BY entities.id`
@@ -114,14 +114,14 @@ export interface QueryFilter {
   /** Original Ancestry record ID match (FR31). */
   ancestryRecordId?: string;
   /**
-   * Story 5.3 — match entities whose `slugifyDisplayName(display_name)`
+   * Match entities whose `slugifyDisplayName(display_name)`
    * equals this value. The filter applies AFTER SQLite row selection (no
    * SQL function available); it's intended for the disambiguation flow
    * which expects ≤O(matching-names) rows.
    */
   slug?: string;
   /**
-   * Story 8.3 — match entities carrying a `category:`-prefixed tag that
+   * Match entities carrying a `category:`-prefixed tag that
    * either exactly equals this prefix OR is a nested descendant under it
    * (e.g., `category:family` matches both `category:family` and
    * `category:family/reppot`). Caller MUST pre-validate that the value
@@ -162,7 +162,7 @@ function buildWhere(filter: QueryFilter): { sql: string; params: unknown[] } {
     params.push(...filter.tags);
   }
   if (filter.categoryPrefix) {
-    // Story 8.3 — match entities tagged with `category:foo` exactly OR with
+    // Match entities tagged with `category:foo` exactly OR with
     // any nested descendant under it (`category:foo/bar`). The descendant
     // match uses a LIKE clause with the `/` separator; we escape `%`, `_`,
     // and the escape char itself so user input can't smuggle wildcards.
@@ -184,7 +184,7 @@ function buildWhere(filter: QueryFilter): { sql: string; params: unknown[] } {
  * Structured query over the entities table. Returns rows; full-entity loading
  * (re-reading the markdown file) is the caller's responsibility.
  *
- * Story 5.3: when `filter.slug` is set, the SQL still matches by the other
+ * When `filter.slug` is set, the SQL still matches by the other
  * filters (type/tags/etc.) and rows are post-filtered in JS by comparing
  * `slugifyDisplayName(display_name) === filter.slug`. We don't ship a SQLite
  * function for slugification (would need shared C between TS and SQLite); the
@@ -204,7 +204,7 @@ export function queryEntities(idx: IndexDatabase, filter: QueryFilter = {}): Ent
     ? ''
     : filter.offset !== undefined ? `OFFSET ${Math.floor(filter.offset)}` : '';
 
-  // Story 3.1: SELECT_WITH_TAGS joins entity_tags via LEFT JOIN + json_group_array.
+  // SELECT_WITH_TAGS joins entity_tags via LEFT JOIN + json_group_array.
   // The GROUP BY collapses the join rows back to one per entity. The ORDER BY
   // applies AFTER aggregation (correct for our pagination).
   const sql = `${SELECT_WITH_TAGS} ${where} GROUP BY entities.id ${order} ${sqlLimit} ${sqlOffset}`;
@@ -228,7 +228,7 @@ export function queryEntities(idx: IndexDatabase, filter: QueryFilter = {}): Ent
  * the HTTP `/api/query` endpoint to return paginated totals without making the
  * UI fetch every row.
  *
- * Story 5.3: when `filter.slug` is set, count post-filters in JS the same way
+ * When `filter.slug` is set, count post-filters in JS the same way
  * `queryEntities` does — the total must reflect the slug match, not the broader
  * SQL predicate.
  */
@@ -281,7 +281,7 @@ function orderClause(order: QueryOrderBy): string {
  * Return all entities that reference the given entity via explicit
  * `[[type:ID]]` syntax (stored in `entity_backlinks`).
  *
- * Rootline 2.0 (owner decision 2026-12-30): tag matches ("shares a tag with
+ * Otlet 2.0 (owner decision 2026-12-30): tag matches ("shares a tag with
  * this record") are no longer computed. Broad tags such as a migration tag
  * matched thousands of records (2,197 against 4 real links on one person),
  * which made pages slow and the list useless. `linkKind` stays in the answer
@@ -306,7 +306,7 @@ export function getBacklinks(
  * Same as `getBacklinks` but JOINs `entities` to include the source entity's
  * `display_name`, so the web app can show names without an N+1 lookup.
  * `displayName` is null when the source has no name or no `entities` row.
- * `sourceTags`/`matchedTags` belonged to tag matches (removed in Rootline 2.0)
+ * `sourceTags`/`matchedTags` belonged to tag matches (removed in Otlet 2.0)
  * and are always empty; they stay so the response shape doesn't change.
  */
 export function getBacklinksWithDisplayNames(
@@ -333,7 +333,7 @@ export function getBacklinksWithDisplayNames(
 
 
 /**
- * Story 14.6 — find every entity whose `attachments[]` includes the given
+ * Find every entity whose `attachments[]` includes the given
  * attachment_id. Rows are written by `upsertEntity` (see upsert.ts:
  * `replaceAttachmentRefs`). Used by `/api/search`'s enrichment step to
  * attribute attachment-content hits to their parent entity for the

@@ -5,10 +5,10 @@ import type { PersonResponse } from './types';
 import type { ApiResult } from '../../api';
 
 /**
- * Story 12.1 — Lineage relationship-kicker hook.
+ * Lineage relationship-kicker hook.
  *
  * Reads a "you" anchor person from localStorage at key
- * `ancestry-manager:lineage-anchor` (a stable ULID, e.g. `P-01H...`).
+ * `otlet:lineage-anchor` (a stable ULID, e.g. `P-01H...`).
  * When set, walks `Person.relations[]` BFS-style from the anchor looking
  * for a path to the focal person. When a path is found, composes a
  * deterministic label (parent / grandparent / great-grandparent etc.,
@@ -32,13 +32,13 @@ import type { ApiResult } from '../../api';
  *     focal id missing, or no path exists within bounds.
  */
 
-const LINEAGE_ANCHOR_KEY = 'ancestry-manager:lineage-anchor';
-// Story 12.1 P13 (review): bumped from 8 to 12 to cover deeply-researched
+const LINEAGE_ANCHOR_KEY = 'otlet:lineage-anchor';
+// Bumped from 8 to 12 to cover deeply-researched
 // genealogy stacks (great-great-…-great-grandparent at 6th-great is 8 hops;
 // further is realistic for documented colonial-era lines).
 const MAX_DEPTH = 12;
 const MAX_NODES = 200;
-// Story 12.1 P11 (review): whitelist BFS edges to parent/child only.
+// Whitelist BFS edges to parent/child only.
 // Mixed-kind paths (e.g. anchor → spouse → spouse → child) collapsed
 // to "Your relative" with no signal that the relationship was
 // genealogically meaningless. Restricting traversal to the parent/child
@@ -155,12 +155,12 @@ export function bfsLineage(
     }
     for (const rel of relations) {
       if (visited.has(rel.other_id)) continue;
-      // Story 12.1 P11 (review): only traverse parent/child edges so
+      // Only traverse parent/child edges so
       // the resulting label is always either a true ancestor/descendant
       // chain or null. Spouse/sibling/etc. are not genealogically
       // chainable for kicker purposes.
       if (!TRAVERSABLE_KINDS.has(rel.kind)) continue;
-      // Story 12.1 P-Edge-MED9 (review): also enforce MAX_NODES inside
+      // Also enforce MAX_NODES inside
       // the inner relation loop so a high fan-out node can't push us
       // hundreds of nodes over the cap before the outer loop notices.
       if (visited.size >= MAX_NODES) break;
@@ -182,7 +182,7 @@ export function useLineagePath(focalId: string | undefined): UseLineagePathResul
     function onStorage(e: StorageEvent) {
       if (e.key === LINEAGE_ANCHOR_KEY) setAnchor(readAnchor());
     }
-    // Story 12.1 P-MED1 (review): browser fires `storage` only across
+    // Browser fires `storage` only across
     // tabs/windows. For same-tab anchor changes (when a future Settings
     // UI lands), listen for a custom `'lineage-anchor-changed'` event
     // that the setter must dispatch. Both listeners attached so either
@@ -247,7 +247,7 @@ export function useLineagePath(focalId: string | undefined): UseLineagePathResul
     result = bfsLineage(anchor, focalId, relationsByPerson);
   }
 
-  // Story 12.1 P1 (review): Expand the discovery set ONLY with ids the BFS
+  // Expand the discovery set ONLY with ids the BFS
   // actually deferred (i.e. nodes whose relations weren't yet cached when
   // BFS hit them). Previously this also folded in EVERY reachable
   // `rel.other_id` from the cached relations map, fanning out to ~MAX_NODES
@@ -289,7 +289,7 @@ export function useLineagePath(focalId: string | undefined): UseLineagePathResul
   if (anyLoading || result.pendingIds.size > 0) {
     return { label: null, isLoading: true };
   }
-  // Story 12.1 P13 (review): when BFS exhausted the search space without
+  // When BFS exhausted the search space without
   // finding focal AND we've hit MAX_NODES (signal that the graph kept
   // expanding), surface a "Your distant relative" hint so the user
   // knows a relationship exists somewhere — distinct from "no path".

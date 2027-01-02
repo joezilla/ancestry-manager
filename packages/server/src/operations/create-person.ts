@@ -3,7 +3,7 @@ import {
   newPersonId,
   type Provenance,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -40,9 +40,11 @@ export interface CreatePersonPayload {
    * Provenance discipline: see update-conclusion.ts. The staged path
    * (`buildPayload` from the operation registry) always receives
    * AgentProvenance — even for SPA-initiated writes, which send the
-   * "human-shaped" agent provenance shim. The HTTP-direct route variant
-   * (Story 12.4 Task 4) constructs its own payload with HumanProvenance
-   * and calls `apply` directly, so this field is widened to Provenance.
+   * "human-shaped" agent provenance shim. A direct write (one
+   * path: `registerWriteRoute` with
+   * `direct.provenanceField: 'created_by'`) and a person's write on a branch
+   * replace it with the person's (or a token's) provenance, so this field is
+   * widened to Provenance.
    */
   created_by: Provenance;
   created_at: string;
@@ -76,7 +78,7 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Story 12.4 — create_person.
+ * create_person.
  *
  * Mints a new Person entity with empty conclusions[] and relations[].
  * Used by AI peers building tree branches autonomously (MCP path) AND by

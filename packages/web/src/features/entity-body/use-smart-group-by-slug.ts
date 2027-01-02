@@ -8,13 +8,13 @@ import type { ApiError } from '../../api';
 const STALE_TIME_MS = 30_000;
 
 /**
- * Story 8.5 — discriminated-union result of resolving an embed slug to a
- * Smart Group. The kinds map 1:1 to AC #6's three broken-reference cases plus
+ * Discriminated-union result of resolving an embed slug to a
+ * Smart Group. The kinds map 1:1 to the three broken-reference cases plus
  * the happy path:
  *   - `found`     → render the SG's results inline (success path)
- *   - `not_found` → render "Embed not found: <slug>" Alert (AC #6)
+ *   - `not_found` → render "Embed not found: <slug>" Alert
  *   - `ambiguous` → render "Embed ambiguous: <slug> matches N Smart Groups"
- *                   Alert (AC #6). Carries `count` so the Alert can show N.
+ *                   Alert. Carries `count` so the Alert can show N.
  *
  * Network/5xx errors are NOT collapsed into `not_found`; they bubble up via
  * TanStack Query's `error` state so the embed component can show a separate
@@ -26,7 +26,7 @@ export type SmartGroupBySlugResult =
   | { kind: 'ambiguous'; count: number };
 
 /**
- * Story 8.5 — fetch the Smart Group(s) matching a slug.
+ * Fetch the Smart Group(s) matching a slug.
  *
  * Query key `['smart-group-embed', slug]` — invalidated by Smart Group
  * mutations (Task 4) and shared across multiple `<SmartGroupEmbed>` instances
@@ -49,7 +49,7 @@ export function useSmartGroupBySlug(
       const { rows, match_count } = r.data;
       if (match_count === 0) return { kind: 'not_found' };
       if (match_count === 1) {
-        // Story 8.5 review patch P4: defensive — match_count says one match,
+        // Defensive — match_count says one match,
         // but rows[0] is empty (malformed/desynced server response). Treat as
         // not_found rather than silently falling into the ambiguous branch
         // (which would render "matches 1 Smart Groups", a confusing message).

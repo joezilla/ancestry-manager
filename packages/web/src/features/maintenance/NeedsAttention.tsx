@@ -1,13 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, IdCopy, entityHref, recordType } from '../../ui';
 import { uploadAttachment } from '../../api/entities';
 import { verifyBlob, type AttachmentInfo, type BlobAuditReport, type UsedBy } from '../../api/blob-maintenance';
 import { formatBytes } from './format';
 
 /**
- * Story 32.7 — one card per file that needs attention: the file by name, the
+ * One card per file that needs attention: the file by name, the
  * records that use it by name, the problem in plain words, and the fixes.
  */
 export type Problem =

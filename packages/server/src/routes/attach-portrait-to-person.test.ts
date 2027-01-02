@@ -10,7 +10,9 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+  git,
+  newRequestId,
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -36,7 +38,7 @@ async function makeCtx(): Promise<{
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-portrait-route-test-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const validator = new SchemaValidator();
   await validator.init();
@@ -123,6 +125,32 @@ describe('POST /api/attach_portrait_to_person (Story 12.7 portrait-fix)', () => 
     expect(body.status).toBe('attached');
     // No `request_id` field on direct-execute response (vs staged).
     expect((r.json() as Record<string, unknown>).request_id).toBeUndefined();
+  });
+
+  it('Review 35.10 — direct: exactly {status:"attached"}, the commit names the attachment, a retry replays the answer', async () => {
+    const personId = await seedPerson(app);
+    const attachmentBase = '01HX2YZ3AB04-otto.jpg';
+    await seedAttachment(ctx.dataRepoRoot, attachmentBase);
+    const requestId = newRequestId();
+    const send = () => app.inject({
+      method: 'POST',
+      url: '/api/attach_portrait_to_person',
+      headers: { 'content-type': 'application/json', 'x-request-id': requestId, ...HUMAN_UI_HEADERS },
+      payload: { person_id: personId, attachment_id: attachmentBase, direct_execute: true },
+    });
+    const first = await send();
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json()).toEqual({ status: 'attached' });
+    const msg = await git(ctx.dataRepoRoot, ['log', '-1', '--format=%B']);
+    expect(msg).toContain(attachmentBase);
+    expect(msg).toContain('provenance: human');
+    const personSrc = await readFile(path.join(ctx.dataRepoRoot, 'people', `${personId}.md`), 'utf8');
+    expect(personSrc).toMatch(/updated_by:\n\s+kind: human/);
+    expect(personSrc).not.toContain('human-ui');
+    const second = await send();
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual({ status: 'attached' });
+    expect(second.headers['x-replayed']).toBe('true');
   });
 
   it('direct_execute mode: Person frontmatter has portrait_attachment_id set after the write', async () => {

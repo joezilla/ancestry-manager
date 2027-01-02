@@ -9,7 +9,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -26,7 +26,7 @@ const UNKNOWN_ID = 'AT-99HX5K3J9P0E2VKQ8M2NWNZA0X';
 async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<void> }> {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-thumb-'));
   await initializeDataRepo(dataRoot);
-  const index = await IndexDatabase.open(path.join(dataRoot, '.ancestry-manager-state', 'index.db'));
+  const index = await IndexDatabase.open(path.join(dataRoot, '.otlet-state', 'index.db'));
   const validator = new SchemaValidator();
   await validator.init();
   const ctx: ServerContext = {
@@ -107,7 +107,7 @@ describe('GET /api/attachment_thumbnail/:id', () => {
     const etag = r.headers.etag as string;
     expect(etag).toMatch(new RegExp(`^"${PDF_ID}-w320-`));
 
-    const saved = await readdir(path.join(ctx.dataRepoRoot, '.ancestry-manager-state', 'thumbs'));
+    const saved = await readdir(path.join(ctx.dataRepoRoot, '.otlet-state', 'thumbs'));
     expect(saved).toEqual([`${etag.slice(1, -1)}.png`]);
 
     const again = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${PDF_ID}` });
@@ -128,7 +128,7 @@ describe('GET /api/attachment_thumbnail/:id', () => {
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toBe('image/png');
     expect(r.headers.etag).toBeDefined();
-    await expect(readdir(path.join(ctx.dataRepoRoot, '.ancestry-manager-state', 'thumbs'))).rejects.toThrow();
+    await expect(readdir(path.join(ctx.dataRepoRoot, '.otlet-state', 'thumbs'))).rejects.toThrow();
   });
 
   it('400 on a malformed id', async () => {
@@ -161,7 +161,7 @@ describe('GET /api/attachment_thumbnail/:id', () => {
     const { loadImage } = await import('@napi-rs/canvas');
     const thumb = await loadImage(r.rawPayload);
     expect([thumb.width, thumb.height]).toEqual([320, 160]);
-    const saved = await readdir(path.join(ctx.dataRepoRoot, '.ancestry-manager-state', 'thumbs'));
+    const saved = await readdir(path.join(ctx.dataRepoRoot, '.otlet-state', 'thumbs'));
     expect(saved).toEqual([`${String(r.headers.etag).slice(1, -1)}.webp`]);
 
     await seed(ctx, { id: BAD_PDF_ID, kind: 'img', mime: 'image/png', extension: '.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });

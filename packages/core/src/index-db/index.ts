@@ -1,5 +1,5 @@
 export { IndexDatabase, STATE_DIR_GITIGNORE, indexDatabasePath } from './database.js';
-export { upsertEntity, deleteEntity, type UpsertArgs } from './upsert.js';
+export { upsertEntity, deleteEntity, pickDisplayName, type UpsertArgs } from './upsert.js';
 export {
   countByType,
   countEntities,
@@ -33,7 +33,6 @@ export {
   type StagedWriteRow,
 } from './staged-writes.js';
 export {
-  clearBatches,
   createBatch,
   DuplicateBatchError,
   finishBatch,
@@ -45,12 +44,10 @@ export {
   type ListBatchesArgs,
   type ListBatchesResult,
 } from './batches.js';
-export { listTodos, countOpenTodos, openTodoIndex, type TodoRow, type ListTodosFilter } from './todos.js';
+export { listTodos, openTodoIndex, type TodoRow, type ListTodosFilter } from './todos.js';
 export {
   listAlbumTree,
-  getAlbumRow,
   albumPhotos,
-  getPhotoRow,
   photoAlbums,
   isAlbumWithin,
   findPhotos,
@@ -80,5 +77,29 @@ export {
   type PersonDocumentRow,
 } from './collections.js';
 
-// Story 32.7 — attachments named by their file name (one-time re-index of older indexes).
+// Attachments named by their file name (one-time re-index of older indexes).
 export { backfillAttachmentNames, markAttachmentNamesBackfillDone } from './attachment-names.js';
+
+// PDF text survives an index rebuild (text cache + restore).
+export {
+  ATTACHMENT_TEXT_CACHE_DIR,
+  attachmentTextCacheDir,
+  attachmentTextRows,
+  attachmentTextRowSha,
+  backfillAttachmentTextSources,
+  markAttachmentTextRestoreFailed,
+  noteAttachmentTextRestoreAttempt,
+  pruneAttachmentTextCache,
+  MAX_TEXT_RESTORE_ATTEMPTS,
+  readAttachmentTextCache,
+  replaceAttachmentTextRows,
+  restoreAttachmentText,
+  saveAttachmentTextToCache,
+  seedAttachmentTextCache,
+  writeAttachmentTextCache,
+  type AttachmentTextCacheEntry,
+  type AttachmentTextPage,
+  type MissingAttachmentText,
+  type RestoreAttachmentTextResult,
+} from './attachment-text.js';
+export type { RebuildAttachmentTextSummary } from './rebuild.js';

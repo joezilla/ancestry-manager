@@ -1,6 +1,6 @@
 ---
-name: rootline-design
-description: Use this skill to generate well-branded interfaces and assets for Rootline, either for production or throwaway prototypes/mocks/etc. Contains essential design guidelines, colors, type, fonts, assets, and UI kit components for prototyping.
+name: otlet-design
+description: Use this skill to generate well-branded interfaces and assets for Otlet, either for production or throwaway prototypes/mocks/etc. Contains essential design guidelines, colors, type, fonts, assets, and UI kit components for prototyping.
 user-invocable: true
 ---
 

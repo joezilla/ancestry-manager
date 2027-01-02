@@ -17,7 +17,7 @@ import {
   type CollectionTreeRow,
   type PersonDocumentRow,
   type SourceRole,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 type Rec = Record<string, unknown>;

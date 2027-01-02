@@ -1,11 +1,13 @@
 /**
- * Story 27.7 — full-page auth screens (outside the app shell): login, first
+ * Full-page auth screens (outside the app shell): login, first
  * owner setup, and password change. Shown only in auth mode; in local mode
  * these routes send you to the tree.
  */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
-import { Navigate, useLocation, useNavigate} from 'react-router';
+import { useLocation } from 'react-router';
+import { Navigate } from '../ui/Link';
+import { useNavigate } from '../ui/useAppNavigate';
 import { useQueryClient } from '@tanstack/react-query';
 import { changePassword, login, logout, setupOwner, type PublicUser } from '../api/auth';
 import { AUTH_ERROR_TYPES } from '../api/auth-hooks';
@@ -16,8 +18,16 @@ import { useUrlParams } from '../ui/useUrlState';
 
 const POLICY = 'At least 12 characters; not your username; not a common password.';
 
-function toSessionUser(u: PublicUser) {
-  return { id: u.id, username: u.username, display_name: u.display_name, role: u.role, must_change_password: u.must_change_password };
+export function toSessionUser(u: PublicUser) {
+  // The workspace comes along (effective for editors only, as the session endpoint says).
+  return {
+    id: u.id,
+    username: u.username,
+    display_name: u.display_name,
+    role: u.role,
+    must_change_password: u.must_change_password,
+    default_branch: u.role === 'editor' ? (u.default_branch ?? null) : null,
+  };
 }
 
 /** The server's message, or a friendly one for throttling and network errors. */
@@ -37,7 +47,7 @@ export function errorMessage(err: unknown): string {
 
 function AuthCard({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
-    <Box component="main" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 2, bgcolor: 'background.default' }}>
+    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2, bgcolor: 'background.default' }}>
       <Card sx={{ width: '100%', maxWidth: 420 }} variant="outlined">
         <CardContent>
           <Stack spacing={2}>

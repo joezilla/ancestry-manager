@@ -1,11 +1,11 @@
 import { pathToFileURL } from 'node:url';
-import { tokenRecord } from '@ancestry-manager/core';
+import { tokenRecord } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore } from './shared.js';
 
 const USAGE = 'usage: auth:list-tokens --repo <data repo> [--username <name>]';
 
-/** Story 27.4 — list personal tokens (hints only, never values). */
+/** List personal tokens (hints only, never values). */
 export async function main(argv: readonly string[]): Promise<void> {
   try {
     const { values } = parseFlags(argv, { values: ['repo', 'username'] });

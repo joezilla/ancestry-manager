@@ -27,18 +27,17 @@ export interface ApproveArgs {
   /** Human's free-text reasoning for approving. Recorded in the staging frontmatter + commit. */
   humanReasoning: string;
   /**
-   * Dispatcher supplied by the caller (Story 1.9 wires real handlers).
+   * Dispatcher supplied by the caller (the operations registry).
    * Receives the parsed YAML payload and the transaction context; must
    * perform canonical entity writes via `tx.writeEntity`.
    *
-   * May be async — `withTransaction` awaits the user function as of the
-   * Story 1.9 review patch (so read-modify-write operations that
+   * May be async — `withTransaction` awaits the user function (so read-modify-write operations that
    * `await readEntity(...)` before calling `tx.writeEntity(...)` work
    * correctly).
    */
   applyFn: (tx: TransactionContext, payload: unknown) => void | Promise<void>;
   /**
-   * Story 7.4 — optional human-supplied payload override applied at approve
+   * Optional human-supplied payload override applied at approve
    * time. When set: (1) the staging file's `frontmatter.payload` is replaced
    * with this value before the approved-state write so the staged file's
    * permanent record reflects the edit, AND (2) `applyFn` receives this value
@@ -59,7 +58,7 @@ export interface ApproveOptions {
   index: IndexDatabase;
   validator: SchemaValidator;
   identity?: CommitIdentity;
-  /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
+  /** The deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
   args: ApproveArgs;
@@ -80,7 +79,7 @@ export interface ApproveResult {
  * approving an already-approved (or rejected) staging file fails fast.
  */
 export function approve(opts: ApproveOptions): Promise<TransactionResult<ApproveResult>> {
-  // Story 25.2 review: load → status check → payload build → transaction all
+  // Load → status check → payload build → transaction all
   // run under the repo write lock, so two decisions on the same staged write
   // can't both pass the "still proposed" check.
   return withRepoWriteLock(opts.dataRepoRoot, 'approve', () => approveLocked(opts));
@@ -134,7 +133,7 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
     loaded = await loadStagingFile(opts.index, opts.dataRepoRoot, args.stagedRequestId);
   } catch (err) {
     const e = err as Error;
-    // Story 26.9: the terminal check comes from the index row (the decided
+    // The terminal check comes from the index row (the decided
     // file is gone); same response as before.
     if (e instanceof StagedWriteDecidedError) {
       return { ok: false, errors: [{ path: '/status', message: e.message }] };
@@ -153,7 +152,7 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
     };
   }
 
-  // Story 7.4 — when the caller supplies `editPayload`, substitute it for
+  // When the caller supplies `editPayload`, substitute it for
   // both (1) the staging file's permanent record AND (2) the canonical
   // applyFn input. The `payload` local thus reflects what's about to be
   // applied, and the staging frontmatter records what the human edited to.
@@ -162,15 +161,15 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
   const operation = loaded.rowOperation;
   const target = loaded.rowTargetEntity;
   const decidedAt = opts.now?.() ?? new Date().toISOString();
-  // Story 26.9 review: the terminal check reads the row, so a decision that
+  // The terminal check reads the row, so a decision that
   // fails after the index update (e.g. the git commit) must put the row back,
   // or every retry would answer "already decided".
   const originalRow = getStagedWriteRow(opts.index, args.stagedRequestId);
 
-  // Story 26.9: a proposal git has not recorded yet (an unflushed batched
+  // A proposal git has not recorded yet (an unflushed batched
   // write) is committed first, so its decided row can be rebuilt from history.
   try {
-    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
+    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity, opts.index);
   } catch (err) {
     return { ok: false, errors: [{ path: '/', message: `could not commit the proposal before its decision: ${(err as Error).message}` }] };
   }
@@ -188,14 +187,14 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
         batchId: loaded.rowBatchId,
         provenance: { kind: 'human' },
         reasoning: `staged_request_id: ${args.stagedRequestId}; ${args.humanReasoning}`,
-        // Story 26.9: the decision, machine-readable (the staged file is
+        // The decision, machine-readable (the staged file is
         // deleted by this commit; a rebuild reads these trailers).
         trailers: [
           ['staged_decision', 'approve'],
           ['staged_request_id', args.stagedRequestId],
           ['decided_at', decidedAt],
           ...(opts.decidedBy && USERNAME_RE.test(opts.decidedBy) ? ([['decided_by', opts.decidedBy]] as const) : []),
-          // Story 26.9 review: the exact reasoning (git's message cleanup
+          // The exact reasoning (git's message cleanup
           // trims whitespace in the readable `reasoning:` block).
           ['reasoning_json', encodeTrailerJson(args.humanReasoning)],
           ...(editApplied ? ([['edited_payload', encodeTrailerJson(payload)]] as const) : []),
@@ -206,7 +205,7 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
     },
     async (tx) => {
       await args.applyFn(tx, payload);
-      // Story 26.9: decided proposals leave staging/ in the decision commit;
+      // Decided proposals leave staging/ in the decision commit;
       // the review history is recovered from git.
       tx.deleteFile(loaded.relativePath);
       tx.upsertStagedWrite({
@@ -218,7 +217,7 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
         target_entity: target,
         operation,
         file_path: loaded.relativePath,
-        // Story 7.3: preserve surety across status flips. Story 7.4: when an
+        // Preserve surety across status flips. When an
         // edit_payload was supplied, the index row reflects the edited
         // surety (consistent with the canonical-store write).
         surety: extractSuretyFromPayload(payload),

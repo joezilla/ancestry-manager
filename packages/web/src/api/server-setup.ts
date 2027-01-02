@@ -1,5 +1,5 @@
 /**
- * Story 28.6 — first-run server setup and Settings → Server
+ * First-run server setup and Settings → Server
  * (server: routes/server-setup.ts, routes/server-sync.ts). Secrets go up,
  * never come back: fields only say whether a secret is set.
  */
@@ -37,6 +37,13 @@ export interface SyncStatus {
   last_error: string | null;
   conflict_since: string | null;
   next_run_at: string | null;
+  /** Branches and tags the last sync could not send (absent from older servers). */
+  refs_failed?: number;
+  refs_retry_at?: string | null;
+  /** The same name on GitHub with other history: not sent, not retried with back-off. */
+  refs_conflicted?: number;
+  /** Branches deleted here that stay on GitHub. */
+  refs_kept?: number;
 }
 
 export interface SetupProgress {
@@ -56,7 +63,7 @@ export interface ServerSetupState {
   progress?: SetupProgress;
   error?: string;
   lan_urls: string[];
-  /** True when the addresses are the container's own (no ANCESTRY_PUBLIC_ORIGIN). */
+  /** True when the addresses are the container's own (no OTLET_PUBLIC_ORIGIN). */
   lan_urls_are_container?: boolean;
   sync: SyncStatus | null;
 }

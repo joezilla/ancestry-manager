@@ -1,14 +1,14 @@
 import { Alert, Box, Chip, Skeleton, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext } from 'react';
+import { useContext } from 'react';
 import { EntityLink, IdCopy, operationLabel } from '../../ui';
 import { apiGet } from '../../api';
-import { isEntityId as isCanonicalEntityId } from './is-person-id';
+import { DiffNames, EntityDiff, ValueCell, type DiffField } from '../../ui/EntityDiff';
 
 /**
- * Story 7.4 — field-level diff for a staged write's proposed payload.
+ * Field-level diff for a staged write's proposed payload.
  *
- * v0.5 scope (per AC4 + Open Question 3): structured field-level diff,
+ * Scope: structured field-level diff,
  * NOT a markdown line-level diff. Three render branches:
  *
  *   1. `update_*` ops with a non-null `targetEntity` → two-column diff
@@ -26,7 +26,7 @@ export interface ProposedDiffProps {
   readonly operation: string;
   readonly payload: unknown;
   readonly targetEntity: string | null;
-  /** Story 32.4: names of the records the payload mentions, by ID (from get_staged_write). */
+  /** Names of the records the payload mentions, by ID (from get_staged_write). */
   readonly names?: Record<string, string>;
   readonly body: string;
 }
@@ -36,7 +36,7 @@ interface EntityFrontmatter {
   body?: string;
 }
 
-// Entity-ID detection delegates to the shared `is-person-id.ts` util — the
+// Entity-ID detection delegates to the shared `ui/record-ids.ts` util — the
 // canonical web-side mirror of `packages/core/src/ids/index.ts:ID_PREFIXES`.
 // Local `isEntityId` alias kept for readability; old `ENTITY_ID_PATTERN`
 // duplicate removed.
@@ -70,8 +70,6 @@ function projectUpdatePayloadForDiff(
   return payload;
 }
 
-const isEntityId = isCanonicalEntityId;
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -81,76 +79,6 @@ function fetchEntityFrontmatter(id: string): Promise<EntityFrontmatter> {
     (r) => r.data,
   );
 }
-
-/**
- * Render a single value — entity IDs become EntityLinks, arrays of entity IDs
- * render as a list of links; everything else falls back to JSON-stringified
- * monospace text. Sub-objects collapse to one-line JSON for v0.5 compactness.
- */
-function ValueCell({ value }: { value: unknown }) {
-  const names = useContext(DiffNames);
-  if (value === undefined || value === null) {
-    return (
-      <Typography component="span" variant="body2" color="text.secondary">
-        —
-      </Typography>
-    );
-  }
-  if (isEntityId(value)) {
-    return <EntityLink id={value} displayName={names[value]} />;
-  }
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return (
-        <Typography component="span" variant="body2" color="text.secondary">
-          (empty)
-        </Typography>
-      );
-    }
-    if (value.every(isEntityId)) {
-      return (
-        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-          {value.map((id) => (
-            <EntityLink key={id} id={id} displayName={names[id]} />
-          ))}
-        </Stack>
-      );
-    }
-    return (
-      <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        {value.map((v, i) => (
-          <Chip
-            key={`${i}-${typeof v === 'string' ? v : JSON.stringify(v)}`}
-            label={typeof v === 'string' ? v : JSON.stringify(v)}
-            size="small"
-            variant="outlined"
-          />
-        ))}
-      </Stack>
-    );
-  }
-  if (typeof value === 'object') {
-    // Nested objects can be wide; wrap on word boundaries so the diff
-    // layout doesn't blow out horizontally. A "show details" affordance
-    // is v0.5+ scope.
-    return (
-      <Typography
-        component="span"
-        variant="caption"
-        sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
-      >
-        {JSON.stringify(value)}
-      </Typography>
-    );
-  }
-  return (
-    <Typography component="span" variant="body2">
-      {String(value)}
-    </Typography>
-  );
-}
-
-type DiffStatus = 'changed' | 'added' | 'unchanged';
 
 /**
  * Order-insensitive deep equality. JSON.stringify is unsafe here because
@@ -185,68 +113,14 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-function diffStatus(current: unknown, proposed: unknown): DiffStatus {
-  if (current === undefined) return 'added';
-  return deepEqual(current, proposed) ? 'unchanged' : 'changed';
-}
-
-const STATUS_COLOR: Record<DiffStatus, 'success' | 'warning' | 'default'> = {
-  added: 'success',
-  changed: 'warning',
-  unchanged: 'default',
-};
-
-function FieldDiffRow({
-  fieldName,
-  current,
-  proposed,
-}: {
-  fieldName: string;
-  current: unknown;
-  proposed: unknown;
-}) {
-  const status = diffStatus(current, proposed);
-  return (
-    <Stack
-      direction={{ xs: 'column', md: 'row' }}
-      spacing={2}
-      sx={{
-        py: 1,
-        borderBottom: 1,
-        borderColor: 'divider',
-        opacity: status === 'unchanged' ? 0.6 : 1,
-      }}
-    >
-      <Box sx={{ minWidth: 160, flex: '0 0 160px' }}>
-        <Typography
-          variant="caption"
-          component="div"
-          sx={{ fontWeight: 600, fontFamily: 'monospace' }}
-        >
-          {fieldName}
-        </Typography>
-        <Chip
-          label={status}
-          color={STATUS_COLOR[status]}
-          size="small"
-          variant={status === 'unchanged' ? 'outlined' : 'filled'}
-          sx={{ mt: 0.5 }}
-        />
-      </Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography variant="caption" color="text.secondary" component="div">
-          Current
-        </Typography>
-        <ValueCell value={current} />
-      </Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography variant="caption" color="text.secondary" component="div">
-          Proposed
-        </Typography>
-        <ValueCell value={proposed} />
-      </Box>
-    </Stack>
-  );
+/** The staged-write rows, as `EntityDiff` fields (unchanged rows kept, dimmed). */
+function proposedFields(current: Record<string, unknown>, projected: Record<string, unknown>): DiffField[] {
+  return Object.entries(projected).map(([k, v]) => ({
+    path: `/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`,
+    before: current[k] ?? null,
+    after: v,
+    status: current[k] === undefined ? 'added' : deepEqual(current[k], v) ? 'unchanged' : 'changed',
+  }));
 }
 
 function CreateOpField({ fieldName, value }: { fieldName: string; value: unknown }) {
@@ -355,9 +229,6 @@ function DeleteConclusionView({
   );
 }
 
-/** Names for record IDs inside the diff (Rootline 2.0: names first, docs/ui/ui-rules.md §3). */
-const DiffNames = createContext<Record<string, string>>({});
-
 export function ProposedDiff(props: ProposedDiffProps) {
   return (
     <DiffNames.Provider value={props.names ?? {}}>
@@ -395,7 +266,7 @@ function ProposedDiffBody({ operation, payload, targetEntity, body }: ProposedDi
     );
   }
 
-  // Story 21.7 — delete_conclusion: show the fact being removed.
+  // delete_conclusion: show the fact being removed.
   if (isDeleteConclusion && targetEntity !== null) {
     return (
       <DeleteConclusionView
@@ -436,15 +307,16 @@ function ProposedDiffBody({ operation, payload, targetEntity, body }: ProposedDi
     }
     const currentFrontmatter = entityQuery.data?.frontmatter ?? {};
     return (
-      <Box>
-        <Typography variant="subtitle2" gutterBottom>
-          Proposed update to <EntityLink id={targetEntity} displayName={names[targetEntity]} />
-        </Typography>
-        {Object.entries(projected).map(([k, v]) => (
-          <FieldDiffRow key={k} fieldName={k} current={currentFrontmatter[k]} proposed={v} />
-        ))}
-        <MarkdownBody body={body} />
-      </Box>
+      <EntityDiff
+        change={{ id: targetEntity, name: names[targetEntity] ?? null, change: 'modified', fields: proposedFields(currentFrontmatter, projected) }}
+        labels={{ before: 'Current', after: 'Proposed' }}
+        heading={
+          <Typography variant="subtitle2" gutterBottom>
+            Proposed update to <EntityLink id={targetEntity} displayName={names[targetEntity]} />
+          </Typography>
+        }
+        footer={<MarkdownBody body={body} />}
+      />
     );
   }
 

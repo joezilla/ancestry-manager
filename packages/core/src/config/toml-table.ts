@@ -1,12 +1,11 @@
 /**
  * One table of a TOML text: `key = "string"`, `key = 'string'`, `key = 123`
  * or `key = true|false` lines until the next table header. The app's config
- * (`.ancestry-manager.toml`) is small and flat, so a full TOML parser isn't
+ * (`.otlet.toml`) is small and flat, so a full TOML parser isn't
  * needed. Arrays are not supported: list settings are comma-separated strings.
  *
  * Errors name the table, line number and key, never the line's content (it
- * may hold a secret). Story 26.2 wrote this for `[blob_store]`; Story 27.2
- * made it generic for `[auth]`.
+ * may hold a secret). Used for `[blob_store]` and `[auth]`.
  */
 
 export type MakeConfigError = (message: string) => Error;

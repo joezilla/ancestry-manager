@@ -4,7 +4,7 @@ import { copyText } from './copy-text';
 import './id-copy.css';
 
 /**
- * Rootline 2.0, Story 32.4 — a record's ID, one click away
+ * Otlet 2.0 — a record's ID, one click away
  * (docs/ui/ui-rules.md §3.2): a small tag icon next to the record's name.
  * Hover or focus shows the ID; a click (or tap, or Enter) copies it so it can
  * be handed to Claude, and the icon turns into a check for two seconds.

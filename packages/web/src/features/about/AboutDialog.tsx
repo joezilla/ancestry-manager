@@ -1,4 +1,5 @@
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { Box, Button, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../../api/health';
 
@@ -23,7 +24,7 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * About Rootline: the version, commit and build time of this web app (stamped
+ * About Otlet: the version, commit and build time of this web app (stamped
  * at build) and of the server it talks to (from /api/health).
  */
 export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -31,11 +32,11 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
   const web = __BUILD_INFO__;
   const server = health.data?.data;
   return (
-    <Dialog open={open} onClose={onClose} aria-labelledby="about-title" fullWidth maxWidth="xs">
-      <DialogTitle id="about-title">About Rootline</DialogTitle>
+    <AppDialog open={open} onClose={onClose} aria-labelledby="about-title" fullWidth maxWidth="xs">
+      <DialogTitle id="about-title">About Otlet</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ color: 'var(--fg-2)', mb: 2 }}>
-          ancestry-manager, a personal genealogy archive.
+          Otlet, a personal genealogy archive.
         </Typography>
         <Typography variant="overline" component="h3">
           Web app
@@ -66,6 +67,6 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
       <DialogActions>
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

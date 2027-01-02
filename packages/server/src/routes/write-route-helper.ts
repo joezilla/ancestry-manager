@@ -1,22 +1,24 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
+  getProcessedRequest,
   getProcessedRequestRow,
-  newRequestId,
   validateBatchId,
   withTransaction,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { stageOperation } from '../operations/execute.js';
+import { requestFingerprint, stageOperation } from '../operations/execute.js';
+import { directLedgerData, directReplay, oneDirectCallAtATime, ledgerPrincipalOf } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
-  envelopeToAgentProvenance,
   validateProvenanceEnvelope,
 } from '../provenance/validate.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
-import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
+import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
+import { directExecutionProvenance, directWriteProvenance } from '../auth/direct-write-policy.js';
+import { writeModeOf } from '../auth/branch-write-policy.js';
+import { LOCAL_PRINCIPAL } from '@otlet/core';
 
 export interface WriteRouteOptions {
   /**
@@ -26,8 +28,37 @@ export interface WriteRouteOptions {
    * MCP callers always stage. Returns `{status: 'applied', ...ids}` where ids
    * are the payload's `*_id` fields (e.g. a created photo_id) and the face
    * ids minted for `people_add`.
+   *
+   * A personal token may write directly only with `approve`
+   * (recorded as the token, agent provenance + user); a write-only token's
+   * `direct_execute` call is staged like its MCP write (`mayWriteMainDirectly`).
+   * The branch-write policy decides (app.ts wrapper, `request.writeDecision`).
    */
   allowDirect?: boolean;
+  /**
+   * How a direct write's payload, commit and answer look for
+   * routes whose answer predates the generic one (create_person,
+   * attach_portrait_to_person). Defaults: `proposed_by`, the target entity,
+   * `{status: 'applied', ...ids}`.
+   */
+  direct?: DirectWriteShape;
+}
+
+/** The per-route shape of a direct write (see `WriteRouteOptions.direct`). */
+export interface DirectWriteShape {
+  /**
+   * The payload field the direct write's provenance is stamped on (default `proposed_by`).
+   * Also the field a person's staged call applied on a branch is stamped on.
+   */
+  provenanceField?: 'proposed_by' | 'created_by';
+  /** The commit summary (default: the operation's target entity, else its name). */
+  summary?: (payload: Record<string, unknown>) => string;
+  /**
+   * The answer, stored in the ledger and replayed on a retry (default `{status: 'applied', ...ids}`).
+   * Not used when the operation's `existing` check short-circuits (`{status, detail, ...ids}`);
+   * neither create_person nor attach_portrait_to_person defines one (deferred-work).
+   */
+  answer?: (payload: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /**
@@ -46,7 +77,7 @@ export function registerWriteRoute(
   opName: string,
   options: WriteRouteOptions = {},
 ): void {
-  app.post(`/api/${opName}`, async (request: FastifyRequest, reply: FastifyReply) => {
+  app.post(`/api/${opName}`, { config: { allowDirect: options.allowDirect === true } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const op = registry.get(opName);
     if (!op) {
       // Should never happen — registry built statically — but defend.
@@ -81,53 +112,91 @@ export function registerWriteRoute(
     // Strip server-extension fields before handing to the operation.
     const args = body ? omit(body, ['_batch_id', '_provenance', 'direct_execute']) : {};
 
-    if (options.allowDirect && body?.direct_execute === true) {
-      const parsed = op.parseArgs(args, request.requestId);
-      if (isProblemDetails(parsed)) {
-        sendProblem(reply, parsed);
-        return;
-      }
-      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId, principal: request.principal ?? LOCAL_PRINCIPAL };
-      if (op.validateAsync) {
-        const bad = await op.validateAsync(parsed, ectx);
-        if (bad) {
-          sendProblem(reply, bad);
+    // The branch-write policy (app.ts wrapper) decided whether a direct call
+    // applies at once or is staged (35.2: a token that can't change main directly).
+    const wantsDirect = options.allowDirect === true && body?.direct_execute === true;
+    const principal = request.principal ?? LOCAL_PRINCIPAL;
+    const mode = writeModeOf(request.writeDecision, wantsDirect);
+    if (mode.direct) {
+      // A retry sent while the first call still runs waits for it, then answers from the ledger.
+      return oneDirectCallAtATime(request.requestId, async () => {
+        const parsed = op.parseArgs(args, request.requestId);
+        if (isProblemDetails(parsed)) {
+          sendProblem(reply, parsed);
           return;
         }
-      }
-      if (op.existing) {
-        const found = await op.existing(parsed, ectx, { direct: true });
-        if (found) return { status: found.status, detail: found.detail, ...(found.ids ?? {}) };
-      }
-      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: actingHumanProvenance() };
-      const result = await withTransaction(
-        {
-          dataRepoRoot: ctx.dataRepoRoot,
-          index: ctx.index,
-          validator: ctx.validator,
-          ...actingIdentityOpt(ctx),
-          meta: {
-            requestId: request.requestId,
-            provenance: actingHumanProvenance(),
-            operation: opName,
-            summary: op.targetEntity(parsed) ?? opName,
+        // A retry answers from the ledger before `existing` or `buildPayload` run: the
+        // first call's answer for the identical direct call, else 409 (another call, or the first was staged).
+        const fingerprint = requestFingerprint(opName, args);
+        const prior = getProcessedRequest(ctx.index, request.requestId);
+        if (prior !== null) {
+          const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, ledgerPrincipalOf(principal), prior);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
+        }
+        // A token's buildPayload provenance (created_by) carries its user, as on the staged path.
+        const ectx = { ctx, requestId: request.requestId, provenance: directExecutionProvenance(principal, envelope), batchId: request.requestId, principal };
+        if (op.validateAsync) {
+          const bad = await op.validateAsync(parsed, ectx);
+          if (bad) {
+            sendProblem(reply, bad);
+            return;
+          }
+        }
+        if (op.existing) {
+          const found = await op.existing(parsed, ectx, { direct: true });
+          if (found) return { status: found.status, detail: found.detail, ...(found.ids ?? {}) };
+        }
+        // The person for a session; the token (agent + user) for a token with approve.
+        const provenance = directWriteProvenance(principal, envelope);
+        // create_person stamps `created_by` (the person, not the web's `human-ui` shim).
+        const shape = options.direct ?? {};
+        const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), [shape.provenanceField ?? 'proposed_by']: provenance };
+        const answer = shape.answer ? shape.answer(payload) : { status: 'applied' as const, ...directResultIds(payload) };
+        const write = () => withTransaction(
+          {
+            dataRepoRoot: ctx.dataRepoRoot,
+            index: ctx.index,
+            validator: ctx.validator,
+            ...actingIdentityOpt(ctx),
+            meta: {
+              requestId: request.requestId,
+              provenance,
+              operation: opName,
+              summary: shape.summary ? shape.summary(payload) : (op.targetEntity(parsed) ?? opName),
+            },
+            now: ctx.now,
           },
-          now: ctx.now,
-        },
-        async (tx) => {
-          await op.apply(tx, payload, ctx);
-        },
-      );
-      if (!result.ok) {
-        const msg = result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error';
-        sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
-        return;
-      }
-      if (result.replayed) reply.header('x-replayed', 'true');
-      return { status: 'applied' as const, ...directResultIds(payload) };
+          async (tx) => {
+            await op.apply(tx, payload, ctx);
+            return directLedgerData(opName, fingerprint, answer, ledgerPrincipalOf(principal));
+          },
+        );
+        const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
+        if (!result.ok) {
+          const msg = result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error';
+          sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
+          return;
+        }
+        if (result.replayed) {
+          // A retry that waited for the first call's lock: the same checks, on the stored result.
+          const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, ledgerPrincipalOf(principal), result);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
+        }
+        return answer;
+      });
     }
 
-    // Story 7.2: detect idempotent replays. If this request_id was
+    // Detect idempotent replays. If this request_id was
     // already processed, `stageOperation` short-circuits (no counter
     // bump, no event publish, returns the original response shape).
     // Set `x-replayed: true` so the AI peer can detect dedup without
@@ -143,6 +212,10 @@ export function registerWriteRoute(
       provenance: envelope,
       rawArgs: args,
       ...(batchId !== undefined ? { batchId } : {}),
+      // The web app's `human-ui` shim is the person only for a session, not a token.
+      humanShim: request.principal?.kind !== 'token',
+      // On a branch a person's create_person stamps `created_by`, as its direct write does.
+      ...(options.direct?.provenanceField !== undefined ? { humanProvenanceField: options.direct.provenanceField } : {}),
     });
     if (isProblemDetails(result)) {
       sendProblem(reply, result);
@@ -160,6 +233,7 @@ export function registerWriteRoute(
         'idempotent_replay',
       );
     }
+    if (mode.stagedDetail && result.status === 'staged') return { ...result, detail: mode.stagedDetail };
     return result;
   });
 }
@@ -171,9 +245,6 @@ function omit<T extends Record<string, unknown>>(obj: T, keys: string[]): Partia
   }
   return out as Partial<T>;
 }
-
-/** Mint a fresh request_id (used when handlers need a fresh one mid-flow). */
-export const mintRequestId = newRequestId;
 
 /** The ids a direct write minted or touched, for the caller (e.g. a new photo_id). */
 function directResultIds(payload: Record<string, unknown>): Record<string, unknown> {

@@ -1,12 +1,12 @@
 /**
- * Story 7.6 — Server-Sent Events client for `/api/staged-writes/stream`.
+ * Server-Sent Events client for `/api/staged-writes/stream`.
  *
  * This file is the SINGLE place in the SPA where `new EventSource(...)`
  * may be instantiated (mirroring the `client.ts` no-direct-fetch rule).
  * The `no-direct-fetch.test.ts` allowlist is extended to include this
  * file; consumers go through `connectStagedWritesStream(...)`.
  *
- * Reconnect strategy (AC10):
+ * Reconnect strategy:
  *
  * The browser's native `EventSource` already retries on socket-drop at its
  * default ~3s. On top of that, we layer an explicit exponential backoff
@@ -21,7 +21,7 @@
 
 /**
  * The event union mirrors `core`'s `StagedWriteEvent` shape. We don't import
- * it from `@ancestry-manager/core` because the web package only depends on
+ * it from `@otlet/core` because the web package only depends on
  * the schema package's TS types — not core's runtime — and a re-typed copy
  * keeps the dependency boundary clean.
  */
@@ -34,6 +34,8 @@ export type StagedWriteEvent =
       batch_id: string;
       proposed_by_agent: string;
       proposed_at: string;
+      /** The branch; absent means main. */
+      branch?: string;
     }
   | {
       type: 'batch_started';
@@ -41,17 +43,21 @@ export type StagedWriteEvent =
       started_at: string;
       started_by_agent: string;
       description: string | null;
+      /** The branch; absent means main. */
+      branch?: string;
     }
   | {
       type: 'batch_finished';
       batch_id: string;
       finished_at: string;
       total_writes: number;
+      /** The branch; absent means main. */
+      branch?: string;
     }
   | ChangedEvent;
 
 /**
- * Story 21.2 — a committed write (proposal, approval, direct edit,
+ * A committed write (proposal, approval, direct edit,
  * extraction). Mirrors core's ChangedEvent. Ids only, no content.
  */
 export interface ChangedEvent {
@@ -62,6 +68,8 @@ export interface ChangedEvent {
   actor: { kind: 'human' | 'agent'; label: string };
   entities: Array<{ type: string; id: string; op: 'upsert' | 'delete' }>;
   staged: Array<{ request_id: string; status: string; target_entity: string | null; operation: string | null }>;
+  /** The branch the write landed on; absent means main. */
+  branch?: string;
 }
 
 export interface StagedWritesStreamOptions {
@@ -75,7 +83,7 @@ export interface StagedWritesStreamOptions {
   /** Override the URL (default `/api/staged-writes/stream`). */
   url?: string;
   /**
-   * Story 21.3: called when the stream re-opens after a drop, so callers can
+   * Called when the stream re-opens after a drop, so callers can
    * refetch whatever changed while disconnected. Not called on first connect.
    */
   onReconnect?: () => void;
@@ -129,12 +137,12 @@ export function connectStagedWritesStream(
     try {
       parsed = JSON.parse(rawEvent.data);
     } catch (err) {
-      // AC9 — malformed JSON is non-fatal; signal via onError, don't
+      // Malformed JSON is non-fatal; signal via onError, don't
       // tear down the connection.
       opts.onError?.(err as Error);
       return;
     }
-    // AC10 — successful delivery resets the backoff curve.
+    // Successful delivery resets the backoff curve.
     attempt = 0;
     opts.onEvent(parsed as StagedWriteEvent);
   };
@@ -159,7 +167,7 @@ export function connectStagedWritesStream(
       // a deferred `onerror` from the previous EventSource could mutate
       // the shared `attempt` counter even though the new instance is healthy.
       if (es !== currentEs) return;
-      // AC10: only escalate to manual backoff when the connection is
+      // Only escalate to manual backoff when the connection is
       // PERMANENTLY closed (readyState === 2). For transient drops
       // (readyState === CONNECTING), let EventSource retry natively.
       if (es.readyState !== EventSourceCtor.CLOSED) return;

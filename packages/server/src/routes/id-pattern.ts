@@ -1,4 +1,4 @@
-import type { EntityType } from '@ancestry-manager/core';
+import type { EntityType } from '@otlet/core';
 
 /**
  * Canonical entity-ID regex shared across HTTP routes. A change to the
@@ -17,11 +17,11 @@ export const PREFIX_TO_TYPE: Record<string, EntityType> = {
   P: 'person',
   S: 'source',
   A: 'artifact',
-  /** Story 13.2: artifacts are written as AR- (A- is the legacy prefix). */
+  /** Artifacts are written as AR- (A- is the legacy prefix). */
   AR: 'artifact',
   E: 'event',
   PL: 'place',
-  /** Story 13.1: first-class file-attachment entity. */
+  /** First-class file-attachment entity. */
   AT: 'attachment',
 };
 

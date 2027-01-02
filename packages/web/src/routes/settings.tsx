@@ -1,7 +1,6 @@
 import { Button, Card, CardContent, Stack, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../ui/Link';
 import { McpSettingsPanel } from '../features/settings/McpSettingsPanel';
-import { BranchPanel } from '../features/settings/BranchPanel';
 import { GitHubSyncPanel } from '../features/settings/GitHubSyncPanel';
 import { useSession } from '../auth/session-store';
 import { useCan } from '../auth/use-can';
@@ -9,15 +8,15 @@ import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../api/health';
 
 /**
- * `/settings` — app settings. MCP over HTTP (Story 11.4 follow-up), owner-only
- * in auth mode; Story 27.7 adds "Your account" for every signed-in user.
+ * `/settings` — app settings. MCP over HTTP (follow-up), owner-only
+ * in auth mode; "Your account" for every signed-in user.
  */
 export default function Settings() {
   const mode = useSession((s) => s.mode);
   const user = useSession((s) => s.user);
   const canMcp = useCan('settings');
   const isOwner = useCan('users');
-  // Story 28.6 — Settings → Server, for the owner in server mode (the Docker container).
+  // Settings → Server, for the owner in server mode (the Docker container).
   const health = useQuery({ queryKey: ['health'], queryFn: async ({ signal }) => (await getHealth({ signal })).data, staleTime: 60_000, enabled: mode === 'auth' });
   const serverMode = health.data?.server_mode === true;
   return (
@@ -56,7 +55,6 @@ export default function Settings() {
         </Card>
       ) : null}
       {canMcp && !serverMode ? <GitHubSyncPanel /> : null}
-      {canMcp ? <BranchPanel /> : null}
       {canMcp ? <McpSettingsPanel /> : null}
     </Stack>
   );

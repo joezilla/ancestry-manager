@@ -13,7 +13,7 @@ import {
   StagedWritesEventHub,
   upsertEntity,
   type EntityFile,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -24,7 +24,7 @@ const NOW = '2026-05-11T12:00:00.000Z';
 async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<void> }> {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-backlinks-test-'));
   await initializeDataRepo(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const ctx: ServerContext = {
     dataRepoRoot: dataRoot,
@@ -162,7 +162,7 @@ describe('GET /api/get_backlinks', () => {
 
   // ── Story 6.4: tag-match backlinks over HTTP ──
 
-  it('Rootline 2.0: records that only share tags are not backlinks', async () => {
+  it('Otlet 2.0: records that only share tags are not backlinks', async () => {
     const personId = newPersonId();
     const sourceId = newSourceId();
     // Person tagged place:cologne; Source also tagged place:cologne plus extras.

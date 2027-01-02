@@ -31,14 +31,14 @@ afterEach(() => {
 });
 import { ThemeProvider } from '@mui/material/styles';
 import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { useNavigationGuard } from './use-navigation-guard';
 
 function GuardedPage({ isDirty }: { isDirty: boolean }) {
   const guard = useNavigationGuard(isDirty);
   const navigate = useNavigate();
   return (
-    <ThemeProvider theme={rootlineTheme}>
+    <ThemeProvider theme={otletTheme}>
       <div>
         {/* Use programmatic navigate (avoids react-router v7's <Link>
             data-discover/prefetch path that conflicts with undici's

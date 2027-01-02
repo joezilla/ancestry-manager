@@ -1,7 +1,7 @@
 import { Alert, Box, Button, ButtonBase, Checkbox, Chip, Skeleton, Stack, Typography } from '@mui/material';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { slugifyDisplayName } from '../disambiguation/slug-shim';
 import { createTodosFromIssues, getQualityIssues, type IssueRow, type Lineage } from '../../api/quality';

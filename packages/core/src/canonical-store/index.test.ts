@@ -279,3 +279,13 @@ describe('newFrontmatterBase factory', () => {
     expect(fm.tags).toEqual([]);
   });
 });
+
+describe('serializeFrontmatter — shared objects (Review 35.2)', () => {
+  it('writes an object shared by two fields twice, never as a YAML anchor/alias', () => {
+    const by = { kind: 'agent' as const, model: 'm', version: '1', prompt_template_id: 'p', user: 'eddie' };
+    const out = serializeFrontmatter({ frontmatter: { ...newFrontmatterBase({ id: 'P-01JAAAAAAAAAAAAAAAAAAAAAAA', type: 'person', schemaVersion: 1, now: '2027-01-01T00:00:00.000Z', by }) }, body: '' });
+    expect(out).not.toMatch(/&ref|\*ref/);
+    expect(out.match(/model: m/g)).toHaveLength(2);
+    expect(parseFrontmatter(out).frontmatter.updated_by).toEqual(by);
+  });
+});

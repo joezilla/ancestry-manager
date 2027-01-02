@@ -1,6 +1,10 @@
 import { ERROR_TYPES, isProblemDetails, type ProblemDetails } from './problem-details';
 import { ApiError, newRequestId, type RequestId } from './types';
 import { AUTH_ERROR_TYPES, authHooks } from './auth-hooks';
+import { MAIN_BRANCH, viewedBranch } from '../branch/branch-store';
+
+/** The branch a request works on (server: app.ts). */
+export const BRANCH_HEADER = 'x-otlet-branch';
 
 export interface ApiResult<T> {
   data: T;
@@ -51,6 +55,10 @@ function mergeHeaders(
     }
   }
   out[RESERVED_HEADER] = reservedValue;
+  // The viewed branch (absent: main).
+  const branch = viewedBranch();
+  // Percent-encoded: header values are Latin-1 only, branch names are not (the server decodes it).
+  if (branch !== MAIN_BRANCH && !Object.keys(out).some((k) => k.toLowerCase() === BRANCH_HEADER)) out[BRANCH_HEADER] = encodeURIComponent(branch);
   return out;
 }
 
@@ -132,7 +140,7 @@ async function handleResponse<T>(
       });
     }
     if (isProblemDetails(body)) {
-      // Story 27.7 review: carry Retry-After (seconds) for throttling messages.
+      // Carry Retry-After (seconds) for throttling messages.
       const ra = Number(response.headers.get('retry-after'));
       const problem = response.status === 429 && Number.isFinite(ra) && ra > 0 ? { ...body, retry_after: ra } : body;
       throw new ApiError({ problem, request_id: echoed });
@@ -163,7 +171,7 @@ async function handleResponse<T>(
   });
 }
 
-// ── Story 21.4 — this tab's own writes ───────────────────────────────
+// ── This tab's own writes ───────────────────────────────
 // Live-update notices ("Claude updated this person") skip changes this tab
 // made itself. Writes are matched by request id, and — because some server
 // operations commit under their own ids (bulk-approval chunks) — by time:
@@ -197,7 +205,7 @@ export function __resetOwnWrites(): void {
 }
 
 /**
- * Story 27.7 — auth mode: writes carry the session's CSRF token; a stale token
+ * Auth mode: writes carry the session's CSRF token; a stale token
  * (403 csrf) refreshes the session and retries once; 401 / 503 setup-required /
  * 403 password-change-required are reported to the auth state (api/auth-hooks.ts).
  * In local mode the hooks are no-ops and nothing changes.
@@ -219,6 +227,9 @@ function reportAuthError(err: unknown): void {
   if (t === AUTH_ERROR_TYPES.unauthenticated) authHooks().onAuthError('unauthenticated');
   else if (t === AUTH_ERROR_TYPES.setup_required) authHooks().onAuthError('setup_required');
   else if (t === AUTH_ERROR_TYPES.password_change_required) authHooks().onAuthError('password_change_required');
+  // The owner turned this user's workspace on while the tab was open:
+  // re-read the session, so main turns read only and the workspace becomes the default.
+  else if ((err.problem as { code?: unknown }).code === 'workspace_only') void authHooks().refreshSession();
 }
 
 async function executeFetch<T>(
@@ -286,8 +297,42 @@ export async function apiGet<T>(
   return executeFetch<T>(path, init, requestId);
 }
 
+/** A same-origin `/api/…` URL (the app's own routes, not a blob store or proxy elsewhere). */
+function isAppApiPath(path: string): boolean {
+  try {
+    const base = typeof window === 'undefined' ? 'http://localhost/' : window.location.href;
+    const u = new URL(path, base);
+    return u.origin === new URL(base).origin && u.pathname.startsWith('/api/');
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Story 14.2 — fetch a non-JSON text resource (e.g., transcript bytes served
+ * The content type a URL is served as (a HEAD request), or null
+ * when it can't be reached. Used to learn an unused stored file's type.
+ * Lives here for the no-direct-fetch gate.
+ */
+export async function apiHeadContentType(path: string): Promise<string | null> {
+  try {
+    const branch = viewedBranch();
+    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin', ...(branch !== MAIN_BRANCH ? { headers: { [BRANCH_HEADER]: encodeURIComponent(branch) } } : {}) });
+    // A HEAD has no problem body to say why: for the app's own routes a 401
+    // (expired session?) or 403 (workspace refusal?) re-reads the session, which leads to sign-in or
+    // the workspace only when that is what happened; a 401 from anywhere else signs nobody out.
+    if ((res.status === 401 || res.status === 403) && isAppApiPath(path)) {
+      void authHooks().refreshSession();
+      return null;
+    }
+    if (!res.ok) return null;
+    return res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetch a non-JSON text resource (e.g., transcript bytes served
  * by `/api/serve_attachment/:id` for `kind === 'text'` attachments). Unlike
  * `apiGet`, this does NOT attempt JSON parse + does NOT wrap in `ApiResult`
  * (no per-request id round-trip is meaningful for raw bytes).
@@ -302,22 +347,18 @@ export async function apiGet<T>(
  * Lives in client.ts so the `no-direct-fetch` static-analysis gate
  * (`api/no-direct-fetch.test.ts`) allows it.
  */
-/**
- * Story 32.7 — the content type a URL is served as (a HEAD request), or null
- * when it can't be reached. Used to learn an unused stored file's type.
- * Lives here for the no-direct-fetch gate.
- */
-export async function apiHeadContentType(path: string): Promise<string | null> {
+export async function apiGetText(path: string, opts?: ApiOptions): Promise<string> {
   try {
-    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin' });
-    if (!res.ok) return null;
-    return res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || null;
-  } catch {
-    return null;
+    return await getTextOnce(path, opts);
+  } catch (err) {
+    // The same auth handling as every other call: an expired
+    // session leads to sign-in, a workspace refusal re-reads the session.
+    reportAuthError(err);
+    throw err;
   }
 }
 
-export async function apiGetText(path: string, opts?: ApiOptions): Promise<string> {
+async function getTextOnce(path: string, opts?: ApiOptions): Promise<string> {
   const requestId = opts?.request_id ?? newRequestId();
   const headers = mergeHeaders(
     { accept: 'text/plain, text/*, application/problem+json' },
@@ -329,7 +370,7 @@ export async function apiGetText(path: string, opts?: ApiOptions): Promise<strin
 
   let response: Response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(path, withAuthHeaders(init));
   } catch (err) {
     const isAbort =
       err instanceof DOMException ? err.name === 'AbortError' :
@@ -445,7 +486,7 @@ export async function apiPost<TBody, T>(
 }
 
 /**
- * Story 8.2 — PATCH a JSON body to `path`. Shape mirrors apiPost; the only
+ * PATCH a JSON body to `path`. Shape mirrors apiPost; the only
  * difference is `method: 'PATCH'`. Used by `update_smart_group` and any
  * future partial-update routes.
  */
@@ -519,7 +560,7 @@ export async function apiPut<TBody, T>(
 }
 
 /**
- * Story 8.2 — DELETE `path`. No body. Mirrors apiGet's shape.
+ * DELETE `path`. No body. Mirrors apiGet's shape.
  */
 export async function apiDelete<T>(
   path: string,

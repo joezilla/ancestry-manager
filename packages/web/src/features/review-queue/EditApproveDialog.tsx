@@ -3,15 +3,16 @@ import {
   Box,
   Button,
   CircularProgress,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ulid } from 'ulid';
 import type { ApiError } from '../../api';
 import {
@@ -21,7 +22,7 @@ import {
 import { ProblemDetailsDisplay } from '../../ui';
 import { stagedWriteQueryKey } from './use-staged-write-detail';
 import { invalidatePersonQueries } from '../person/person-query-keys';
-import { isPersonId } from './is-person-id';
+import { isPersonId } from '../../ui/record-ids';
 import {
   EDITABLE_OPERATIONS,
   initialFormStateFromPayload,
@@ -54,16 +55,16 @@ function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Story 7.4 — Edit-then-approve dialog (AC7, AC9, AC12).
+ * Edit-then-approve dialog.
  *
  * Renders the per-op form from EDITABLE_OPERATIONS, pre-populated from the
  * original staged payload. On Save:
- *   - Mints a fresh approval_request_id (per-open ULID, AC8 idempotency).
+ *   - Mints a fresh approval_request_id (per-open ULID, for idempotency).
  *   - Submits `edit_payload` containing ONLY the user-edited fields the
  *     whitelist exposes; system fields (created_by, source_id, ...) are
  *     preserved server-side from the original staged payload.
- *   - Optimistic update + rollback on Problem-Details error (mirrors AC11).
- *   - On success: invalidates caches per AC12; navigates to /review-queue
+ *   - Optimistic update + rollback on Problem-Details error.
+ *   - On success: invalidates caches; navigates to /review-queue
  *     preserving the inbound search string.
  */
 export interface EditApproveDialogProps {
@@ -269,7 +270,7 @@ export function EditApproveDialog({
     // Defensive: the parent should hide the button for non-whitelisted ops,
     // but if we got here, render a clear message rather than a broken form.
     return (
-      <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
+      <AppDialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
         <DialogTitle>Edit then approve — not supported</DialogTitle>
         <DialogContent>
           <Typography>
@@ -280,12 +281,12 @@ export function EditApproveDialog({
         <DialogActions>
           <Button onClick={handleClose}>Close</Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     );
   }
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="md">
+    <AppDialog open={open} onClose={handleClose} fullWidth maxWidth="md">
       <DialogTitle>Edit then approve</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 1 }}>
@@ -330,6 +331,6 @@ export function EditApproveDialog({
           Save and approve
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

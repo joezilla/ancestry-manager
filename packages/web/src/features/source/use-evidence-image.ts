@@ -63,7 +63,7 @@ export function useEvidenceImage(
       break;
     }
     const fm = r.data?.data.frontmatter;
-    // Story 26.4b: any image record, by id (blob records have no local_path).
+    // Any image record, by id (blob records have no local_path).
     if (fm && fm.kind === 'img') {
       chosen = { id: candidates[i]!, url: attachmentFileUrl({ attachment_id: candidates[i]! }) };
       break;

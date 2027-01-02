@@ -1,5 +1,5 @@
 /**
- * Story 2.7 — Recent-Edits dashboard relative-time helper.
+ * Recent-Edits dashboard relative-time helper.
  *
  * Returns a friendly string like "2 minutes ago" / "yesterday" / "3 weeks ago"
  * for an ISO timestamp relative to `now` (default: `new Date()`).
@@ -15,7 +15,7 @@
  *
  * Edge cases:
  *   - Future timestamps (clock skew / test data / manual edit) → "just now"
- *     (AC6 — avoid the confusing "in N minutes")
+ *     (avoid the confusing "in N minutes")
  *   - Invalid ISO input (parses to NaN) → empty string (defensive)
  */
 export function formatRelativeTime(iso: string, now: Date = new Date()): string {
@@ -56,4 +56,23 @@ export function formatRelativeTime(iso: string, now: Date = new Date()): string 
 
   const deltaYear = Math.floor(deltaDay / 365);
   return rtf.format(-deltaYear, 'year');
+}
+
+/**
+ * The short style the review queue uses ("12s ago", "5m ago",
+ * "3h ago", "4d ago"). A future time (clock skew) reads "just now"; a value
+ * that doesn't parse is returned as given.
+ */
+export function formatRelativeTimeShort(iso: string, now: Date = new Date()): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return iso;
+  const diffMs = now.getTime() - t;
+  if (diffMs <= 0) return 'just now';
+  const sec = Math.floor(diffMs / 1000);
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return `${Math.floor(hr / 24)}d ago`;
 }

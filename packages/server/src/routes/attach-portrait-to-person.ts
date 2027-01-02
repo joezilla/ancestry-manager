@@ -1,172 +1,31 @@
-import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import {
-  getProcessedRequestRow,
-  validateBatchId,
-  withTransaction,
-} from '@ancestry-manager/core';
+import type { FastifyInstance } from 'fastify';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { stageOperation } from '../operations/execute.js';
-import {
-  envelopeFromHeaders,
-  validateProvenanceEnvelope,
-} from '../provenance/validate.js';
-import { isProblemDetails, validationProblem } from '../problem-details.js';
-import { sendProblem } from '../plugins/error-handler.js';
-import {
-  attachPortraitToPersonOperation,
-  type AttachPortraitToPersonPayload,
-} from '../operations/attach-portrait-to-person.js';
-import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import type { AttachPortraitToPersonPayload } from '../operations/attach-portrait-to-person.js';
+import { registerWriteRoute } from './write-route-helper.js';
 
 /**
- * Story 12.7 portrait-fix — POST /api/attach_portrait_to_person with
- * dual-mode dispatch (mirrors create-person.ts's Story 12.4 Task 4 pattern).
+ * Portrait-fix — POST /api/attach_portrait_to_person: staged by
+ * default, direct from the web app (`direct_execute: true`).
  *
- * Standard mode (default): body is the operation's args → stages via
- * `stageOperation`. Returns `{request_id, status: 'staged'}`.
+ * The SPA's PhotoUploadModal uses the direct path so the curator's own
+ * portrait pick lands on the page at once, not in the review queue; the
+ * direct answer is `{status: 'attached'}`. (GalleryUploadModal's legacy
+ * filename portrait sends no `direct_execute` and is staged.)
  *
- * Direct-execute mode: body includes `direct_execute: true` → bypasses
- * staging, calls the operation's `apply` inside its own `withTransaction`,
- * and commits with `kind: 'human'` provenance. Returns
- * `{status: 'attached'}` (no request_id since nothing was staged). The
- * SPA's PhotoUploadModal (Story 12.7) uses this path so the curator's
- * own portrait pick lands on the page immediately, not in the review
- * queue — it's a human action on a human-owned UI, not an AI-peer write
- * requiring human review.
- *
- * `direct_execute` is route-only — it is NOT in the operation's
- * argsSchema, so MCP callers cannot trigger the direct-execute path
- * (MCP always stages).
+ * One direct-write path: see `registerWriteRoute`.
  */
 export function registerAttachPortraitToPersonRoute(
   app: FastifyInstance,
   ctx: ServerContext,
   registry: OperationRegistry,
 ): void {
-  app.post(
-    '/api/attach_portrait_to_person',
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const op = registry.get('attach_portrait_to_person');
-      if (!op) {
-        throw new Error(
-          "server misconfigured: operation 'attach_portrait_to_person' is not registered",
-        );
-      }
-      const rawEnvelope = envelopeFromHeaders(
-        request.headers as Record<string, string | string[] | undefined>,
-        request.requestId,
-      );
-      if (isProblemDetails(rawEnvelope)) {
-        sendProblem(reply, rawEnvelope);
-        return;
-      }
-      const envelope = validateProvenanceEnvelope(rawEnvelope, request.requestId);
-      if (isProblemDetails(envelope)) {
-        sendProblem(reply, envelope);
-        return;
-      }
-
-      const body = (request.body as Record<string, unknown> | undefined) ?? {};
-      const directExecute = body.direct_execute === true;
-
-      // Strip route-only and infrastructure fields before parseArgs.
-      const {
-        direct_execute: _ignored,
-        _batch_id: _ignored2,
-        _provenance: _ignored3,
-        ...args
-      } = body;
-
-      if (directExecute) {
-        // Direct-execute path: skip staging, write the entity immediately
-        // with HumanProvenance. The route still requires AI-provenance
-        // headers (SPA sends the human-ui shim); we just don't propagate
-        // them into the commit's `kind` field.
-        const parsed = attachPortraitToPersonOperation.parseArgs(args, request.requestId);
-        if (isProblemDetails(parsed)) {
-          sendProblem(reply, parsed);
-          return;
-        }
-        const payload: AttachPortraitToPersonPayload = {
-          person_id: parsed.person_id,
-          portrait_attachment_id: parsed.attachment_id,
-          proposed_by: actingHumanProvenance(),
-          proposed_at: ctx.now(),
-        };
-        const result = await withTransaction(
-          {
-            dataRepoRoot: ctx.dataRepoRoot,
-            index: ctx.index,
-            validator: ctx.validator,
-            ...actingIdentityOpt(ctx),
-            meta: {
-              requestId: request.requestId,
-              provenance: actingHumanProvenance(),
-              operation: 'attach_portrait_to_person',
-              summary: parsed.attachment_id,
-            },
-            now: ctx.now,
-          },
-          async (tx) => {
-            await attachPortraitToPersonOperation.apply(tx, payload, ctx);
-          },
-        );
-        if (!result.ok) {
-          sendProblem(
-            reply,
-            validationProblem(
-              request.requestId,
-              `attach_portrait_to_person.direct_execute: ${
-                result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error'
-              }`,
-            ),
-          );
-          return;
-        }
-        if (result.replayed) {
-          reply.header('x-replayed', 'true');
-        }
-        return { status: 'attached' as const };
-      }
-
-      // Standard staged path: mirrors registerWriteRoute's body verbatim.
-      let batchId: string | undefined;
-      if (typeof body._batch_id === 'string') {
-        const batchErr = validateBatchId(body._batch_id);
-        if (batchErr) {
-          sendProblem(reply, validationProblem(request.requestId, `_batch_id: ${batchErr}`));
-          return;
-        }
-        batchId = body._batch_id;
-      }
-      const priorRow = getProcessedRequestRow(ctx.index, request.requestId);
-      const isReplay = priorRow !== null;
-      const result = await stageOperation({
-        ctx,
-        op,
-        requestId: request.requestId,
-        provenance: envelope,
-        rawArgs: args,
-        ...(batchId !== undefined ? { batchId } : {}),
-      });
-      if (isProblemDetails(result)) {
-        sendProblem(reply, result);
-        return;
-      }
-      if (isReplay) {
-        reply.header('x-replayed', 'true');
-        request.log.info(
-          {
-            msg: 'idempotent_replay',
-            request_id: request.requestId,
-            original_processed_at: priorRow?.processed_at,
-            operation: 'attach_portrait_to_person',
-          },
-          'idempotent_replay',
-        );
-      }
-      return result;
+  registerWriteRoute(app, ctx, registry, 'attach_portrait_to_person', {
+    allowDirect: true,
+    direct: {
+      // Typed, so a renamed payload field fails the build instead of writing "undefined".
+      summary: (payload) => (payload as unknown as AttachPortraitToPersonPayload).portrait_attachment_id,
+      answer: () => ({ status: 'attached' }),
     },
-  );
+  });
 }

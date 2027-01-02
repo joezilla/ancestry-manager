@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 /**
- * Story 4.1 — Artifact query-key contract.
+ * Artifact query-key contract.
  *
  * Mirrors `SOURCE_QUERY_KEYS` / `PLACE_QUERY_KEYS`. Every cache surface
  * touched by Artifact reads or writes is enumerated here so future stories
@@ -16,7 +16,7 @@ export const ARTIFACT_QUERY_KEYS = {
   recentEdits: ['recent-edits'] as const,
 } as const;
 
-/** Story 25.4: takes only `invalidateQueries`, so live coalescing can collect its filters. */
+/** Takes only `invalidateQueries`, so live coalescing can collect its filters. */
 export function invalidateArtifactQueries(qc: Pick<QueryClient, 'invalidateQueries'>, id: string): void {
   void qc.invalidateQueries({ queryKey: ARTIFACT_QUERY_KEYS.detail(id) });
   void qc.invalidateQueries({ queryKey: ARTIFACT_QUERY_KEYS.backlinks(id) });

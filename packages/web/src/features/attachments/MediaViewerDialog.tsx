@@ -1,4 +1,5 @@
-import { Badge, Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { Badge, Box, Button, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../../ui';
 import { attachmentFileUrl } from '../../api/entities';
@@ -8,7 +9,7 @@ import { TranscriptionPane } from './TranscriptionPane';
 import { useCan } from '../../auth/use-can';
 
 /**
- * Story 21.5/21.6 — the media viewer shared by fact cards and the person
+ * The media viewer shared by fact cards and the person
  * Gallery: images full size, other kinds in the attachment viewer (PDF,
  * audio, video, transcript). Previous/next with buttons or ← →. An optional
  * side panel shows details and actions for the item on screen.
@@ -31,7 +32,7 @@ export function MediaViewerDialog({ ids, current, onNavigate, onClose, titleFor,
   const hasText = (detail.data?.data.body ?? '').trim().length > 0;
   const showText = transcription ?? hasText;
   return (
-    <Dialog
+    <AppDialog
       open={current !== null}
       onClose={() => {
         setTranscription(null);
@@ -63,7 +64,7 @@ export function MediaViewerDialog({ ids, current, onNavigate, onClose, titleFor,
           onToggleText={() => setTranscription(!showText)}
         />
       )}
-    </Dialog>
+    </AppDialog>
   );
 }
 
@@ -79,7 +80,7 @@ function Viewer({
 }: Omit<MediaViewerDialogProps, 'current'> & { current: string; showText: boolean; onToggleText: () => void }) {
   const detail = useAttachmentDetail(current);
   const canWrite = useCan('write');
-  // Story 26.4b review: an image that can't load falls back to the file row.
+  // An image that can't load falls back to the file row.
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const fm = detail.data?.data.frontmatter;
   const body = detail.data?.data.body ?? '';
@@ -144,7 +145,7 @@ function Viewer({
               alt={title}
               onError={() => setFailedImage(current)}
               data-testid="media-viewer-image"
-              sx={{ display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }}
+              sx={{ display: 'block', maxWidth: '100%', maxHeight: '75dvh', mx: 'auto', objectFit: 'contain' }}
             />
           ) : (
             <AttachmentSlot attachment_id={current} />

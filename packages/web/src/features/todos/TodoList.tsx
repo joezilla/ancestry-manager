@@ -31,7 +31,7 @@ import { useCan } from '../../auth/use-can';
 import { useUrlState } from '../../ui/useUrlState';
 
 /**
- * Story 22.1 — research to-dos: things missing, inconsistent or unresolved,
+ * Research to-dos: things missing, inconsistent or unresolved,
  * flagged by you or an agent. Used on a person's To-dos tab (subject set)
  * and on the archive-wide /todos page (subject unset, names shown).
  * Changes are written directly — no approval step.

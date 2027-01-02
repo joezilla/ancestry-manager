@@ -116,7 +116,7 @@ describe('ReviewQueueTable selection column (Story 7.5 AC1)', () => {
   });
 });
 
-/** Rootline 2.0, Story 32.5 — below `sm` the table becomes a list of cards (docs/ui/ui-rules.md §4.4). */
+/** Otlet 2.0, Story 32.5 — below `sm` the table becomes a list of cards (docs/ui/ui-rules.md §4.4). */
 describe('ReviewQueueTable on phones', () => {
   const realMatchMedia = window.matchMedia;
   beforeEach(() => {
@@ -146,5 +146,15 @@ describe('ReviewQueueTable on phones', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: `select staged write ${rows[0]!.request_id}` }));
     expect(useReviewQueueSelectionStore.getState().selectedIds.has(rows[0]!.request_id)).toBe(true);
     expect(screen.getByRole('button', { name: `Copy ID ${rows[0]!.request_id}` })).toBeInTheDocument();
+  });
+});
+
+/** Story 35.9 (ui-rules §5) — icons through <Icon>, no text arrows. */
+describe('ReviewQueueTable open link', () => {
+  it('reads "Open" with a Material Symbol, no text arrow', () => {
+    renderTable([row(1)]);
+    const link = screen.getByRole('link', { name: `open staged write ${row(1).request_id} for review` });
+    expect(link.textContent).not.toMatch(/→/);
+    expect(link.querySelector('.material-symbols-rounded')?.textContent).toBe('arrow_forward');
   });
 });

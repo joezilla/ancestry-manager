@@ -2,7 +2,7 @@ import {
   newFrontmatterBase,
   newSmartGroupId,
   withTransaction,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,
@@ -15,14 +15,14 @@ import { MAX_TEXT_LENGTH, parseSearchQuery } from '../routes/search.js';
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
- * Story 8.2 — `create_smart_group` operation (Task 4).
+ * `create_smart_group` operation (Task 4).
  *
  * Direct-execute write (mirrors export_gedcom_7 / approve_staged_write — NOT a
  * staged op). Smart Groups are user-config authored through the SPA; they are
- * not part of the AI-peer staging surface (Story 8.2 AC23). The git commit is
+ * not part of the AI-peer staging surface. The git commit is
  * attributed `kind: 'human'`.
  *
- * Re-uses `parseSearchQuery` from Story 8.1's search route so the saved
+ * Re-uses `parseSearchQuery` from the search route so the saved
  * `query.text` is validated against the EXACT same FTS5 rules the live search
  * applies (phrase, boolean, prefix, unbalanced-quote degradation). This
  * guarantees that any saved query will run cleanly at open time.
@@ -38,7 +38,7 @@ export const SMART_GROUP_DESCRIPTION_MAX_LENGTH = 2000;
 const CONTROL_CHARS_PATTERN = /[\x00-\x1f]/;
 
 /**
- * P3 review patch: description is a multi-line `&lt;TextField multiline&gt;`,
+ * Description is a multi-line `&lt;TextField multiline&gt;`,
  * so `\n` (0x0A), `\r` (0x0D), and `\t` (0x09) are valid user input. Reject
  * only NUL + the C0 control chars that aren't `\n`/`\r`/`\t`.
  */
@@ -69,7 +69,7 @@ export function parseCreateSmartGroupArgs(
   const v = input as Record<string, unknown>;
 
   // Reject unknown top-level keys at the boundary so callers don't sneak
-  // `id`, `created`, `tags`, etc. through (P14 lesson, Story 2.6).
+  // `id`, `created`, `tags`, etc. through.
   for (const key of Object.keys(v)) {
     if (key !== 'name' && key !== 'description' && key !== 'query') {
       return validationProblem(
@@ -134,7 +134,7 @@ export function parseCreateSmartGroupArgs(
       );
     }
   }
-  // Reuse Story 8.1's parseSearchQuery — same validation rules as live search.
+  // Reuse the parseSearchQuery — same validation rules as live search.
   const parsedQuery = parseSearchQuery(queryObj.text, requestId);
   if (isProblemDetails(parsedQuery)) {
     // Translate the search-prefixed message to a smart_group-prefixed one so
@@ -181,7 +181,7 @@ export async function executeCreateSmartGroup(
   };
   Object.assign(txOpts, actingIdentityOpt(ctx));
 
-  // P1 review patch: id MUST be generated inside the transaction closure so
+  // Id MUST be generated inside the transaction closure so
   // idempotent replays return the original id from the cached result rather
   // than a fresh ULID minted on every call. Earlier code generated `id`
   // outside the closure; on replay the cache short-circuited and the response

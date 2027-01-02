@@ -6,7 +6,7 @@ function Topbar({ onSearch, query }) {
     <header className="topbar">
       <div className="topbar-brand">
         <img src="../../assets/logo-mark.svg" alt="" width="28" height="28"/>
-        <span className="topbar-word">Rootline</span>
+        <span className="topbar-word">Otlet</span>
         <span className="topbar-tree">· O'Sullivan family</span>
       </div>
       <div className="topbar-search">

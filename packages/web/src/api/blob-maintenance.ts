@@ -1,12 +1,12 @@
 import { apiGet, apiPost, type ApiResult } from './client';
 
 /**
- * Story 26.4b — the Storage maintenance screen's API (human-only routes; not
+ * The Storage maintenance screen's API (human-only routes; not
  * MCP tools). Mirrors core's `BlobAuditReport` / `UnreferencedReport` /
  * `DeleteUnreferencedResult` (the web app never imports core).
  */
 
-/** Story 32.7 — a record that uses an attachment, by name. */
+/** A record that uses an attachment, by name. */
 export interface UsedBy {
   id: string;
   type: string | null;
@@ -14,13 +14,13 @@ export interface UsedBy {
   role: string | null;
 }
 
-/** Story 32.7 — an attachment's file name and the records that use it. */
+/** An attachment's file name and the records that use it. */
 export interface AttachmentInfo {
   name: string | null;
   used_by: UsedBy[];
 }
 
-/** Story 32.7 — what history knows about an unused file. */
+/** What history knows about an unused file. */
 export interface LastKnown {
   attachment_id: string | null;
   original_filename: string | null;
@@ -39,7 +39,7 @@ export interface BlobAuditReport {
   shared_blobs: Array<{ sha256: string; attachment_ids: string[] }>;
   invalid_records: Array<{ attachment_id: string; problem: string }>;
   totals: { records: number; blob_records: number; stored_blobs: number; stored_bytes: number; staged_references: number; queued: number };
-  /** Story 32.7 — names for every attachment listed above. */
+  /** Names for every attachment listed above. */
   attachments?: Record<string, AttachmentInfo>;
 }
 
@@ -58,10 +58,12 @@ export interface UnreferencedReport {
   grace_days: number;
   /** What a delete would be checked against (looked up locally, no fetch). */
   upstream?: { name: string | null; remotes: boolean; problem?: string };
-  /** Story 32.7 — by sha256: name, type and last use, when history knows them. */
+  /** By sha256: name, type and last use, when history knows them. */
   last_known?: Record<string, LastKnown>;
-  /** Story 32.7 — the data repo is on this branch, not main: files used only on main look unused, and deleting is refused. */
+  /** The data repo is on this branch, not main: files used only on main look unused, and deleting is refused. */
   off_main_branch?: string | null;
+  /** Why the remote's branches and tags weren't checked (files used only there may be listed), or null. */
+  remote_unchecked?: string | null;
 }
 
 /** Most blobs one delete request may name (the server's cap); larger lists are sent in batches. */
@@ -109,7 +111,7 @@ export async function deleteUnreferencedBlobsInBatches(sha256s: readonly string[
   return merged;
 }
 
-/** Story 32.7 — one stored file's bytes (shown inline only for safe types). */
+/** One stored file's bytes (shown inline only for safe types). */
 export function blobContentUrl(sha256: string): string {
   return `/api/blobs/content/${sha256}`;
 }
@@ -123,7 +125,7 @@ export interface VerifyBlobResult {
   detail?: string;
 }
 
-/** Story 32.7 — read one stored file back and check it against its fingerprint. */
+/** Read one stored file back and check it against its fingerprint. */
 export function verifyBlob(sha256: string): Promise<ApiResult<VerifyBlobResult>> {
   return apiGet<VerifyBlobResult>(`/api/blobs/verify/${sha256}`);
 }

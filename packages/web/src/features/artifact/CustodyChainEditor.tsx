@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -9,6 +8,7 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ulid } from 'ulid';
 import { DateInput } from '../../ui';
 import type {
@@ -20,7 +20,7 @@ import type {
 import { PersonPicker } from './PersonPicker';
 
 /**
- * Story 4.2 — single-entry editor for a `custody_chain[]` link. Used for
+ * Single-entry editor for a `custody_chain[]` link. Used for
  * both add and edit modes by `<CustodyChainTimeline>`. Replace-semantics on
  * the array is enforced by the parent: this dialog returns ONE entry and
  * the parent merges it into the chain array.
@@ -35,7 +35,7 @@ export interface CustodyChainEditorProps {
    * When true, the Save button is disabled (parent is mid-save). Belt-and-
    * braces with the editor's own `isSubmitting` guard: parent flag handles
    * the multi-mutation case (saving record A then chain B); local flag
-   * handles the same-dialog double-click. Story 3.4 P5 lesson.
+   * handles the same-dialog double-click.
    */
   readonly isSaving?: boolean;
 }
@@ -58,7 +58,7 @@ const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 function emptyEntry(): CustodyChainEntry {
   return {
     // REL- IDs are minted client-side (mirrors EV-/CO- pattern). The web
-    // package can't import @ancestry-manager/core (architecture rule), so we
+    // package can't import @otlet/core (architecture rule), so we
     // reach for `ulid` directly — the server validates the prefix + body.
     id: `REL-${ulid()}`,
     kind: 'owned-by',
@@ -85,7 +85,7 @@ export function CustodyChainEditor({
   );
   const [photosError, setPhotosError] = useState<string | null>(null);
   const [isComposing, setIsComposing] = useState(false);
-  // Local guard against double-click / repeated Cmd+Enter (Story 3.4 P5).
+  // Local guard against double-click / repeated Cmd+Enter.
   // The dialog typically closes before the parent's mutation settles, so
   // this guard's window is the time between the first click and the parent
   // closing the dialog — small but real.
@@ -173,7 +173,7 @@ export function CustodyChainEditor({
   }
 
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={onCancel}
       maxWidth="sm"
@@ -293,7 +293,7 @@ export function CustodyChainEditor({
           {initialEntry ? 'Save changes' : 'Add to chain'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }
 

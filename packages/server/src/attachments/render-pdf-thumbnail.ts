@@ -5,7 +5,7 @@
  * width via `unpdf` + `@napi-rs/canvas`. No fs writes, no logging.
  *
  * `PdfThumbnailCache` keeps the PNGs under
- * `<dataRepo>/.ancestry-manager-state/thumbs/` (derived state, next to
+ * `<dataRepo>/.otlet-state/thumbs/` (derived state, next to
  * `index.db`, never part of the tracked data). The file name carries the
  * source file's `mtimeMs` + size, so replacing a PDF changes the key and a
  * stale thumbnail is never served. Concurrent requests for the same key share
@@ -15,9 +15,9 @@
 
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { stateDir } from '@ancestry-manager/core';
+import { stateDir } from '@otlet/core';
 
-/** Story 26.5: CORRUPT_IMAGE and UNSUPPORTED (a format the image decoder can't read, e.g. HEIC) for image thumbnails. */
+/** CORRUPT_IMAGE and UNSUPPORTED (a format the image decoder can't read, e.g. HEIC) for image thumbnails. */
 export type ThumbnailErrorCode = 'TIMEOUT' | 'CORRUPT_PDF' | 'CORRUPT_IMAGE' | 'UNSUPPORTED' | 'TOO_LARGE' | 'UNKNOWN';
 
 export class ThumbnailError extends Error {
@@ -52,7 +52,7 @@ const DEFAULT_MAX_BYTES = 100 * 1024 * 1024;
  * @throws ThumbnailError
  */
 export async function renderPdfThumbnail(
-  /** A file path, or (Story 26.4) the bytes themselves. */
+  /** A file path, or the bytes themselves. */
   source: string | Buffer,
   opts: RenderPdfThumbnailOptions = {},
 ): Promise<Buffer> {
@@ -100,7 +100,7 @@ export interface ThumbnailSource {
   attachmentId: string;
   /** The PDF on disk (git records). */
   absolutePath?: string;
-  /** Story 26.4 — or a reader for its bytes (blob records, via the content accessor). */
+  /** Or a reader for its bytes (blob records, via the content accessor). */
   read?: () => Promise<Buffer>;
   /** Changes whenever the source file changes, e.g. the serve route's `mtime-size` ETag. */
   version: string;
@@ -115,7 +115,7 @@ export class PdfThumbnailCache {
     dataRepoRoot: string,
     private readonly render: (source: string | Buffer, opts: { width?: number }) => Promise<Buffer> = renderPdfThumbnail,
     private readonly width: number = DEFAULT_THUMBNAIL_WIDTH,
-    /** Story 26.5 — image thumbnails share the folder: a key prefix and their file extension. */
+    /** Image thumbnails share the folder: a key prefix and their file extension. */
     private readonly naming: { prefix?: string; ext: string } = { ext: 'png' },
   ) {
     this.dir = path.join(stateDir(dataRepoRoot), 'thumbs');
@@ -166,7 +166,7 @@ export class PdfThumbnailCache {
       throw err;
     }
 
-    // Saving is best effort (review): the rendered thumbnail is served even if the folder vanished.
+    // Saving is best effort: the rendered thumbnail is served even if the folder vanished.
     try {
       await mkdir(this.dir, { recursive: true });
       const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;

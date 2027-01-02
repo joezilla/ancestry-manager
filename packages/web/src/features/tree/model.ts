@@ -2,7 +2,7 @@
  * Tree explorer v4 — data model, relatives, generations and view state.
  *
  * Faithful TypeScript port of the reference implementation
- * `docs/design/rootline-app/TreeExplorer-v4.jsx` (spec: TREE_VIEW_V4_SPEC.md,
+ * `docs/design/otlet-app/TreeExplorer-v4.jsx` (spec: TREE_VIEW_V4_SPEC.md,
  * §2–§4 and §7 "Saved views"). Function boundaries, ordering rules and
  * constants match the reference one-for-one; keep them that way so the two
  * can be diffed when the design changes.
@@ -38,7 +38,7 @@ export interface TreePerson {
   added?: string;
   /** Profile photo path (data-repo relative), served by /api/attachment: a legacy filename portrait, or a git record's path. */
   portrait?: string;
-  /** Story 26.4 — the role-`portrait` Attachment record's id (set for git and blob records; absent for a legacy filename portrait). */
+  /** The role-`portrait` Attachment record's id (set for git and blob records; absent for a legacy filename portrait). */
   portrait_attachment_id?: string;
 }
 export interface TreeUnion {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../theme/rootlineTheme';
+import { otletTheme } from '../../theme/otletTheme';
 import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';
 import { FamilyTab } from './FamilyTab';
 import { HeirloomsTab } from './HeirloomsTab';
@@ -19,7 +19,7 @@ function renderWith(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>
+      <ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>
     </QueryClientProvider>,
   );
 }

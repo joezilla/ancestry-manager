@@ -4,7 +4,7 @@ import {
   readEntity,
   type TransactionContext,
   validateDateValue,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import {
   validationProblem,
   type ProblemDetails,
@@ -28,7 +28,7 @@ const EVIDENCE_REFS_MAX = 100;
 const CONTROL_CHARS_PATTERN = /[\x00-\x1f]/;
 
 /**
- * Review patch (H9) — per-fact value-shape validators. The spec calls out
+ * Per-fact value-shape validators. The spec calls out
  * vital-fact discriminants (born/died/etc. require DateValue), name
  * requires a string, and other facts (event/note/occupation/residence)
  * accept freeform shapes (validated downstream by tx.writeEntity's Ajv
@@ -65,7 +65,7 @@ export interface CreateConclusionArgs {
   reasoning?: string;
   qualifiers?: { start_time?: string; end_time?: string };
   preferred?: boolean;
-  /** Story 21.5 — media on this fact (AT- ids). */
+  /** Media on this fact (AT- ids). */
   attachment_ids?: string[];
 }
 
@@ -139,13 +139,13 @@ function isSurety(value: unknown): value is Surety {
 }
 
 /**
- * Story 12.4 Task 6 — create_conclusion.
+ * create_conclusion.
  *
  * Appends a new Conclusion to a Person's `conclusions[]`. When
  * `preferred: true`, atomically demotes all sibling conclusions with the
  * same `fact` to `preferred: false` in the same write.
  *
- * **Surety-divergence rule (AC6)**: when `evidence_refs` is non-empty AND
+ * **Surety-divergence rule**: when `evidence_refs` is non-empty AND
  * the new conclusion's surety differs from any cited evidence's surety
  * by >1 step in SURETY_RANK, `reasoning` is required. Resolution walks
  * each cited source's `evidence[]` array; unresolvable refs fail the
@@ -198,7 +198,7 @@ export const createConclusionOperation: OperationDefinition<
     if (v.value === undefined || v.value === null) {
       return validationProblem(requestId, 'create_conclusion: value is required');
     }
-    // Review patch (H9) — per-fact value-shape validation at the boundary.
+    // Per-fact value-shape validation at the boundary.
     if (DATE_VALUE_FACTS.has(v.fact)) {
       if (!isPlainObject(v.value)) {
         return validationProblem(
@@ -257,7 +257,7 @@ export const createConclusionOperation: OperationDefinition<
       if (typeof v.reasoning !== 'string') {
         return validationProblem(requestId, 'create_conclusion: reasoning must be a string');
       }
-      // Review patch (LOW): reject empty/whitespace-only reasoning at the
+      // Reject empty/whitespace-only reasoning at the
       // boundary; only divergence-rule callers need to know whether it's
       // present. An empty string would have passed the previous check and
       // confused the divergence error message later.
@@ -275,7 +275,7 @@ export const createConclusionOperation: OperationDefinition<
       }
       reasoning = v.reasoning;
     }
-    // Review patch (H10) — when there is no evidence cited AND surety is
+    // When there is no evidence cited AND surety is
     // 'high' or 'certain', require reasoning. Closes the AI-peer footgun
     // where the schema permits "inferences without underlying Evidence"
     // but the conclusion schema's own comment says "typically have low
@@ -323,7 +323,7 @@ export const createConclusionOperation: OperationDefinition<
         }
         qualifiers.end_time = q.end_time;
       }
-      // Review patch (MED) — mirror update_source_metadata's
+      // Mirror update_source_metadata's
       // `between.from <= between.to` discipline. Reject inverted time
       // bounds so the staged conclusion can't persist a logically
       // impossible date range.

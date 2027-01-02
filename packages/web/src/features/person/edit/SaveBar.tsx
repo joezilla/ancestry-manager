@@ -3,7 +3,7 @@ import { Icon } from '../../../ui';
 import type { SaveStatus } from './EditHeader';
 
 /**
- * Story 12.5 — sticky bottom SaveBar.
+ * Sticky bottom SaveBar.
  *
  * Per the design package's PersonProfileEdit.jsx (lines 492–515) and
  * profile-edit.css (lines 556–608): glass-morphism backdrop, 36px amber
@@ -49,7 +49,10 @@ export function SaveBar({
         gap: 2,
         px: 2,
         py: 1.5,
-        backgroundColor: 'rgba(252, 251, 245, 0.96)',
+        // From the surface token, so dark mode gets a dark bar.
+        // A solid surface first, for browsers without color-mix().
+        background: 'var(--surface)',
+        backgroundColor: 'color-mix(in srgb, var(--surface) 96%, transparent)',
         backdropFilter: 'blur(10px)',
         borderTop: '1px solid var(--border-1)',
         maxWidth: 1080,

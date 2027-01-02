@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -14,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import {
   listStagedWrites,
@@ -22,13 +22,14 @@ import {
 } from '../../api/entities';
 import { EntityLink, ProblemDetailsDisplay, useListKeyboard, operationLabel } from '../../ui';
 import type { ApiError } from '../../api';
-import type { ReviewQueueFilter } from './use-review-queue-filter-store';
+import type { ReviewQueueFilter } from './review-queue-filter';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 const SAMPLE_SIZE = 30;
 const FETCH_LIMIT = 500;
 
 /**
- * Story 7.5 — informational spot-check modal (AC6).
+ * Informational spot-check modal.
  *
  * Samples up to 30 rows from the CURRENT FILTER (not the selection). Marks
  * are per-row local state; closing discards. The parent decides what to do
@@ -54,15 +55,6 @@ function defaultShuffle<T>(arr: readonly T[]): T[] {
   return a;
 }
 
-function relativeTime(isoString: string): string {
-  const t = new Date(isoString).getTime();
-  if (Number.isNaN(t)) return isoString;
-  const diff = Math.floor((Date.now() - t) / 1000);
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86_400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86_400)}d ago`;
-}
 
 export function SpotCheckModal({
   open,
@@ -178,7 +170,7 @@ export function SpotCheckModal({
       : ` (${SAMPLE_SIZE} of ${total})`;
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
+    <AppDialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
         Spot-check sample{headerSuffix}
       </DialogTitle>
@@ -234,7 +226,7 @@ export function SpotCheckModal({
                         aria-label={`proposed at ${row.proposed_at}`}
                         sx={{ fontSize: 11, color: 'text.secondary' }}
                       >
-                        {relativeTime(row.proposed_at)}
+                        {formatRelativeTimeShort(row.proposed_at)}
                       </Box>
                     </Tooltip>
                   </Box>
@@ -285,6 +277,6 @@ export function SpotCheckModal({
       <DialogActions>
         <Button onClick={onClose}>Close and run bulk action</Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

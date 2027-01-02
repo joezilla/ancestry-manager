@@ -1,4 +1,4 @@
-# Rootline — Web UI Kit
+# Otlet — Web UI Kit
 
 The primary product: a desktop-first family tree management application. Material Design 3 inspired.
 

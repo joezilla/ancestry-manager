@@ -1,4 +1,4 @@
-import type { AgentProvenance } from '@ancestry-manager/core';
+import type { AgentProvenance } from '@otlet/core';
 import {
   provenanceProblem,
   type ProblemDetails,

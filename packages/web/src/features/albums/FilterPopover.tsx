@@ -1,6 +1,7 @@
 import { Box, Button, ButtonBase, Chip, Drawer, Popover, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useEffect, useState } from 'react';
 import type { LibraryPhoto } from '../../api/photos';
+import { SheetHandle } from '../../ui/PanelRow';
 import { decades, facets, matches, photoCount, pickDecade, type Facet, type NeedKey, type PhotoFilter } from './library';
 
 /**
@@ -54,7 +55,7 @@ export function FilterPopover({
                       aria-pressed={on}
                       title={`${b.start}s, ${photoCount(b.count)}`}
                       onClick={() => onChange({ ...filter, ...pickDecade(filter, b.start) })}
-                      sx={{ flex: '1 1 0', minWidth: 0, height: 72, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', borderRadius: '4px 4px 0 0', '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+                      sx={{ flex: '1 1 0', minWidth: 0, height: 72, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', borderRadius: '4px 4px 0 0', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
                     >
                       <Box
                         sx={{
@@ -130,11 +131,6 @@ export function FilterPopover({
       </Box>
     </Popover>
   );
-}
-
-/** The grab bar at the top of a bottom sheet. */
-export function SheetHandle() {
-  return <Box aria-hidden sx={{ flexShrink: 0, width: 40, height: 4, mx: 'auto', mt: 1.25, mb: 0.25, borderRadius: 999, backgroundColor: 'var(--border-3)' }} />;
 }
 
 export function GroupTitle({ children }: { children: string }) {

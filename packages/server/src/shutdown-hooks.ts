@@ -5,7 +5,7 @@ interface HookLogger {
 }
 
 /**
- * Story 28.3 — run the shutdown hooks in order within ONE shared time budget
+ * Run the shutdown hooks in order within ONE shared time budget
  * (default 10 s for all of them). When the budget runs out the running hook's
  * signal is aborted and the rest are skipped; a failing hook is logged and
  * shutdown continues. `queueIdle` tells hooks whether the write queue drained.

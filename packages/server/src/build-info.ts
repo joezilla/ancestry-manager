@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appVersion } from '@ancestry-manager/core';
+import { appVersion } from '@otlet/core';
 
 /**
  * What build this server is: version (git describe), commit and build time,
  * written to dist/build-info.json by `pnpm build` (tools/build-info.mjs).
- * ANCESTRY_APP_VERSION (the Docker image's version) wins for the version.
+ * OTLET_APP_VERSION (the Docker image's version) wins for the version.
  * Without a build file (tests, a server started without building), the
  * package version stands in and the commit and build time are unknown.
  */
@@ -33,7 +33,7 @@ function readBuildFile(): Partial<Record<'version' | 'revision' | 'built_at', st
 export function buildInfo(): BuildInfo {
   if (!cached) {
     const f = readBuildFile();
-    const fromImage = process.env.ANCESTRY_APP_VERSION?.trim();
+    const fromImage = process.env.OTLET_APP_VERSION?.trim();
     cached = {
       version: fromImage && fromImage !== 'local' ? fromImage : (f.version ?? appVersion()),
       revision: f.revision ?? null,

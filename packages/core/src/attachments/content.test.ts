@@ -88,7 +88,7 @@ describe('attachment content accessor (Story 26.4)', () => {
     await withAttachmentSource({ dataRepoRoot: repo, blobStore: store }, blob(), record(async (s) => void seen.push(s)));
     expect(seen[0]?.kind).toBe('path');
     expect(seen[0]?.kind === 'path' && seen[0].path.endsWith(path.join('blobs', blobKey(sha(bytes))))).toBe(true);
-    await expect(readdir(path.join(repo, '.ancestry-manager-state', 'tmp'))).rejects.toThrow();
+    await expect(readdir(path.join(repo, '.otlet-state', 'tmp'))).rejects.toThrow();
     // git: the repo file.
     await withAttachmentSource({ dataRepoRoot: repo }, v1(), record(async (s) => void seen.push(s)));
     expect(seen[1]).toMatchObject({ kind: 'path' });
@@ -102,7 +102,7 @@ describe('attachment content accessor (Story 26.4)', () => {
     await withAttachmentSource({ dataRepoRoot: repo, blobStore: neither }, blob(), async (s) => {
       copied = s.kind === 'path' ? s.path : '';
     });
-    expect(copied).toContain(path.join('.ancestry-manager-state', 'tmp'));
+    expect(copied).toContain(path.join('.otlet-state', 'tmp'));
   });
 
   it('Story 26.5 review: a local copy that disappears while the tool reads it falls back to a private verified copy', async () => {
@@ -119,7 +119,7 @@ describe('attachment content accessor (Story 26.4)', () => {
       }
     });
     expect(seenPaths[0]).toBe(vanishing);
-    expect(seenPaths[1]).toContain(path.join('.ancestry-manager-state', 'tmp'));
+    expect(seenPaths[1]).toContain(path.join('.otlet-state', 'tmp'));
   });
 
   it('withAttachmentFile gives a real path (git) or a verified temp copy (blob) that is always removed', async () => {
@@ -131,11 +131,11 @@ describe('attachment content accessor (Story 26.4)', () => {
       expect(path.extname(p)).toBe('.jpg');
       expect((await readAll(Readable.from([await (await import('node:fs/promises')).readFile(p)]))).equals(bytes)).toBe(true);
     });
-    expect(seen).toContain(path.join('.ancestry-manager-state', 'tmp'));
+    expect(seen).toContain(path.join('.otlet-state', 'tmp'));
     await expect(withAttachmentFile({ dataRepoRoot: repo, blobStore: store }, blob(), async () => {
       throw new Error('tool crashed');
     })).rejects.toThrow('tool crashed');
-    expect(await readdir(path.join(repo, '.ancestry-manager-state', 'tmp'))).toEqual([]);
+    expect(await readdir(path.join(repo, '.otlet-state', 'tmp'))).toEqual([]);
   });
 });
 
@@ -145,8 +145,8 @@ describe('sweepAttachmentTemp (Story 26.4)', () => {
     const { utimes } = await import('node:fs/promises');
     const repo = await mkdtemp(path.join(tmpdir(), 'ancestry-sweep-'));
     try {
-      const up = path.join(repo, '.ancestry-manager-state', 'upload-tmp');
-      const tmp = path.join(repo, '.ancestry-manager-state', 'tmp', 'att-old');
+      const up = path.join(repo, '.otlet-state', 'upload-tmp');
+      const tmp = path.join(repo, '.otlet-state', 'tmp', 'att-old');
       await mkdir(up, { recursive: true });
       await mkdir(tmp, { recursive: true });
       await writeFile(path.join(up, '.old.uploading'), 'x');
@@ -156,7 +156,7 @@ describe('sweepAttachmentTemp (Story 26.4)', () => {
       await utimes(tmp, old, old);
       expect(await sweepAttachmentTemp(repo)).toBe(2);
       expect(await readdir(up)).toEqual(['.new.uploading']);
-      expect(await readdir(path.join(repo, '.ancestry-manager-state', 'tmp'))).toEqual([]);
+      expect(await readdir(path.join(repo, '.otlet-state', 'tmp'))).toEqual([]);
     } finally {
       await rm(repo, { recursive: true, force: true });
     }

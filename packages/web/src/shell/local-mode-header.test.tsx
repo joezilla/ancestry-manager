@@ -4,7 +4,7 @@
  * the shell BEFORE the auth UI was added. Regenerate only on purpose:
  * UPDATE_LOCAL_HEADER_FIXTURE=1 pnpm exec vitest run <this file>.
  *
- * Regenerated on purpose for Rootline 2.0 Story 32.2 (2026-12-30): branch
+ * Regenerated on purpose for Otlet 2.0 Story 32.2 (2026-12-30): branch
  * switcher instead of the tree stub, no Share button, menu button and the
  * trimmed user menu (docs/ui/ui-rules.md §1).
  */
@@ -17,7 +17,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { buildRouteTree } from '../router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { useSession } from '../auth/session-store';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +49,7 @@ function renderAt(p: string) {
   const router = createMemoryRouter(buildRouteTree(), { initialEntries: [p] });
   render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,

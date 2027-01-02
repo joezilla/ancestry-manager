@@ -1,5 +1,5 @@
 /**
- * Story 26.9 — `staging:archive`: move every decided proposal out of
+ * `staging:archive`: move every decided proposal out of
  * `staging/` in one commit (26.7 stage D). Their content stays in git
  * history; an index rebuild recovers the decided rows from there.
  *
@@ -11,16 +11,16 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { archiveDecidedStagingFiles, serverLockPath } from '@ancestry-manager/core';
+import { archiveDecidedStagingFiles, serverLockPath } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
 
 const USAGE = 'usage: staging:archive --repo <data repo> [--dry-run]';
 
 /**
- * Story 26.9 review — the repo write lock only works inside one process, so
+ * The repo write lock only works inside one process, so
  * the archive refuses while a server holds this data repo's lock file
- * (`.ancestry-manager-state/server.lock` with a live PID).
+ * (`.otlet-state/server.lock` with a live PID).
  */
 export async function runningServerPid(repo: string): Promise<number | null> {
   let raw: string;

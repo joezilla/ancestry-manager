@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { git, gitEnv, gitPerformanceArgs } from '../git/exec.js';
+import { git, gitEnv, gitPerformanceArgs, GitError } from '../git/exec.js';
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import type { StagedWriteFrontmatter } from './types.js';
 import { USERNAME_RE } from '../auth/store.js';
 
 /**
- * Story 26.9 — decided proposals live in git history, not in `staging/`.
+ * Decided proposals live in git history, not in `staging/`.
  *
  * The commit that records a decision deletes the staging file and carries
  * machine-readable trailers (`staged_decision`, `staged_request_id` or
@@ -31,7 +31,7 @@ export interface DecisionTrailer {
   editedPayload?: unknown;
   /** When the decision was made (absent in older commits: use the author date). */
   decidedAt?: string;
-  /** Story 27.3 — who decided (auth mode only; absent in local mode and older commits). */
+  /** Who decided (auth mode only; absent in local mode and older commits). */
   decidedBy?: string;
 }
 
@@ -208,7 +208,7 @@ export async function catFileBatch(cwd: string, specs: readonly string[]): Promi
     child.on('close', (code) => {
       if (parseError) reject(parseError);
       else if (code === 0) resolve();
-      else reject(new Error(`git cat-file --batch failed (exit ${code ?? '?'}): ${Buffer.concat(errChunks).toString('utf8')}`));
+      else reject(new GitError('cat-file', code, null, Buffer.concat(errChunks).toString('utf8')));
     });
   });
   child.stdin.on('error', () => {
@@ -361,7 +361,7 @@ export interface HistoryWalkOptions {
  * path, handing each to `onDecided` as soon as it is read. The newest
  * deletion of a path is used; when it recorded no decision (a revert of a
  * revert, a manual `git rm`), the newest OLDER deletion that did is used and
- * reported in `warnings` (owner decision, 26.9 review). Paths with no
+ * reported in `warnings` (owner decision). Paths with no
  * decision at all (message NO_DECISION), unreadable files and deleted `.md`
  * files outside `staging/<batch>/<request_id>.md` are returned in `skipped`.
  *

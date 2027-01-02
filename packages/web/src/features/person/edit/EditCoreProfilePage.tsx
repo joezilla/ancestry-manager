@@ -2,15 +2,16 @@ import {
   Alert,
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Skeleton,
 } from '@mui/material';
+import { AppDialog } from '../../../ui/AppDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../../ui/useAppNavigate';
 import { ApiError, ERROR_TYPES } from '../../../api';
 import {
   Icon,
@@ -39,7 +40,7 @@ import { SexEditor, type SexEditorState, type SexValue } from './SexEditor';
 import { VitalConclusionCard, type VitalState } from './VitalConclusionCard';
 
 /**
- * Story 12.5 — `EditCoreProfilePage`: the full edit-core-profile experience.
+ * `EditCoreProfilePage`: the full edit-core-profile experience.
  *
  * Page structure (top → bottom):
  *   1. Sticky EditHeader (breadcrumb + dirty/saved pill)
@@ -47,13 +48,13 @@ import { VitalConclusionCard, type VitalState } from './VitalConclusionCard';
  *   3. Sticky SaveBar (change-count badge + Preview/Discard/Save)
  *
  * Edit semantics: existing Conclusions are read-only for value/place; only
- * reasoning + preferred are in-place patchable (via Story 12.5 AC12 extended
+ * reasoning + preferred are in-place patchable (via the extended
  * update_conclusion). To change other fields, the curator clicks "Add
  * competing interpretation" — opens a draft card that stages create_conclusion
  * on Save.
  */
 
-// Review patch (MED): scope the draft-id counter inside a useRef per
+// Scope the draft-id counter inside a useRef per
 // component instance so it doesn't leak across HMR / two open tabs /
 // remounts. The previous module-level counter could collide React keys
 // between mounts.
@@ -90,7 +91,7 @@ export default function EditCoreProfilePage() {
   const [stagedDraftIds, setStagedDraftIds] = useState<Set<string>>(new Set());
   const newDraftId = useDraftIdMinter();
 
-  // Review patch (H11): hydrate page state inside useEffect (NOT in render)
+  // Hydrate page state inside useEffect (NOT in render)
   // and re-hydrate when the person query refetches (e.g., after Save →
   // invalidate). Only re-hydrates when there are no pending dirty changes
   // — preserves the curator's in-progress edits across refetches.
@@ -230,7 +231,6 @@ export default function EditCoreProfilePage() {
 
   // Save handler — gather all dirty changes + fire operations.
   //
-  // Review patches:
   //   H5  — switch to Promise.allSettled; mark each draft as 'staged' on
   //         success so retry skips it (request_ids are not memoized).
   //   H7  — collectExistingPatches now matches by conclusion ID, not index,
@@ -239,7 +239,7 @@ export default function EditCoreProfilePage() {
   //   H9  — sex_as_recorded uses update_conclusion when an existing
   //         conclusion already exists; only creates a new one on first save.
   //   H10 — sex_as_recorded with surety >= high sends reasoning to avoid
-  //         the Story 12.4 H10 unevidenced-high rejection.
+  //         the server's unevidenced-high rejection.
   //   H12 — clear loadedSnapshot to the post-save state BEFORE navigate,
   //         so the navigation guard sees `dirty === false` and doesn't
   //         block the post-save route swap.
@@ -351,7 +351,7 @@ export default function EditCoreProfilePage() {
     // existing sex_as_recorded conclusion already exists; otherwise
     // create. Avoids unbounded duplicate growth on every save.
     // H10 patch: when surety >= high, include reasoning to satisfy
-    // Story 12.4's unevidenced-high rule (server will 400 otherwise).
+    // the server's unevidenced-high rule (it answers 400 otherwise).
     if (
       pageState.sexState.as_recorded.trim().length > 0 &&
       pageState.sexState.as_recorded !== loadedSnapshot.sexState.as_recorded
@@ -416,8 +416,8 @@ export default function EditCoreProfilePage() {
       });
     }
 
-    // 4. delete_conclusion for every EXISTING conclusion the user removed
-    // (Story 21.7). Matched by conclusion ID, like the patches above.
+    // 4. delete_conclusion for every EXISTING conclusion the user removed.
+    // Matched by conclusion ID, like the patches above.
     const removed = collectRemovedIds(pageState.nameStates, loadedSnapshot.nameStates, 'name')
       .concat(collectRemovedIds(pageState.bornStates, loadedSnapshot.bornStates, 'born'))
       .concat(collectRemovedIds(pageState.diedStates, loadedSnapshot.diedStates, 'died'));
@@ -486,7 +486,7 @@ export default function EditCoreProfilePage() {
   const handleDiscard = useCallback(() => {
     if (!loadedSnapshot) return;
     setPageState(loadedSnapshot);
-    // Review patch (MED) — clear any prior saveStatus/saveError so the
+    // Clear any prior saveStatus/saveError so the
     // header pill returns to idle after Discard.
     setSaveStatus('idle');
     setSaveError(null);
@@ -678,7 +678,7 @@ export default function EditCoreProfilePage() {
       />
 
       {/* Preview dialog */}
-      <Dialog
+      <AppDialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
         fullWidth
@@ -699,7 +699,7 @@ export default function EditCoreProfilePage() {
           <Button
             variant="contained"
             onClick={() => {
-              // Review patch (L7) — don't fire a parallel save if one is
+              // don't fire a parallel save if one is
               // already in flight. Disabling the button when saving + the
               // SaveBar's own disabled guard cover the main path; this
               // is belt-and-suspenders.
@@ -712,10 +712,10 @@ export default function EditCoreProfilePage() {
             Save changes
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
       {/* Discard confirm dialog */}
-      <Dialog
+      <AppDialog
         open={discardConfirmOpen}
         onClose={() => setDiscardConfirmOpen(false)}
         data-testid="discard-confirm-dialog"
@@ -730,7 +730,7 @@ export default function EditCoreProfilePage() {
             Discard changes
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
       {navGuard}
     </Box>
@@ -848,7 +848,7 @@ function countSectionChanges<T extends { kind: 'existing' | 'draft' }>(
 }
 
 /**
- * Review patch (H7) — collect existing-conclusion patches by ID, not by
+ * Collect existing-conclusion patches by ID, not by
  * index position. The prior index-aligned compare silently misattributed
  * patches to the wrong conclusion after a delete (every remaining item
  * shifted up by one, so reasoning typed on conclusion-at-index-3 would
@@ -884,7 +884,7 @@ function collectExistingPatchesById(
 }
 
 /**
- * Story 21.7 — existing conclusions present when the page loaded but
+ * Existing conclusions present when the page loaded but
  * deleted by the user since. Matched by conclusion ID.
  */
 function collectRemovedIds(
@@ -935,7 +935,7 @@ function summarizeChanges(current: PageState | null, original: PageState | null)
       lines.push(`create_conclusion: fact=died preferred=${ds.draft.preferred}`);
     }
   }
-  // Review patch — also include existing-conclusion reasoning/preferred patches.
+  // Also include existing-conclusion reasoning/preferred patches.
   const patches = collectExistingPatchesById(current.nameStates, original.nameStates)
     .concat(collectExistingPatchesById(current.bornStates, original.bornStates))
     .concat(collectExistingPatchesById(current.diedStates, original.diedStates));

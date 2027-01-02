@@ -4,7 +4,7 @@ import { git } from '../git/exec.js';
 import { entityTypeFromPrefix, prefixOf } from '../ids/index.js';
 
 /**
- * Story 32.7 — what the data repo's history knows about stored files no record
+ * What the data repo's history knows about stored files no record
  * uses any more: the name and type of the last Attachment record that pointed
  * at each one, when it stopped, and the record it was attached to then.
  *

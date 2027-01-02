@@ -3,13 +3,13 @@ import {
   KIND_RULES as CORE_KIND_RULES,
   kindForMime as coreKindForMime,
   type AttachmentKind as CoreKind,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { KIND_RULES, kindForMime, type AttachmentKind } from './attachment-rules';
 
 /**
  * Structural parity guard for the web-side mirror of core's `KIND_RULES`
  * table. The mirror file (`attachment-rules.ts`) duplicates the table because
- * the web bundle cannot depend on `@ancestry-manager/core` at runtime (core
+ * the web bundle cannot depend on `@otlet/core` at runtime (core
  * re-exports Node-only modules through its barrel; see `format-fidelity-summary.ts`
  * for the same pattern).
  *

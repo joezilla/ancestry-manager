@@ -1,4 +1,4 @@
-import type { FindPhotosFilter } from '@ancestry-manager/core';
+import type { FindPhotosFilter } from '@otlet/core';
 
 const U = '[0-9A-HJKMNP-TV-Z]{26}';
 const PERSON = new RegExp(`^P-${U}$`);

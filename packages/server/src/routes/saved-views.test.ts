@@ -16,7 +16,7 @@ import {
   gitInit,
   initializeDataRepo,
   newPersonId,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';

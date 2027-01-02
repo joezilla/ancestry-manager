@@ -3,7 +3,7 @@
  * evidence item on a source points at — replace the list, or [] to clear.
  * Each must exist. Staged over MCP; the web app may apply it directly.
  */
-import { getEntityRow, readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { getEntityRow, readEntity, type TransactionContext } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { OperationDefinition } from './types.js';

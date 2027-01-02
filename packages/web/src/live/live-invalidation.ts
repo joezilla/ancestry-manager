@@ -6,7 +6,7 @@ import { invalidateArtifactQueries } from '../features/artifact/artifact-query-k
 import { invalidatePlaceQueries } from '../features/place/place-query-keys';
 
 /**
- * Story 21.3 — what to refresh when the server reports a committed write.
+ * What to refresh when the server reports a committed write.
  *
  * Invalidation only refetches ACTIVE queries (on screen), so broad prefixes
  * are cheap; anything not on screen is just marked stale. Reuses each
@@ -36,7 +36,7 @@ export function invalidateForChange(qc: InvalidatingClient, event: ChangedEvent)
         inv(['source-people', e.id]);
         inv(['person-documents']);
         inv(['source', 'detail', e.id]);
-        inv(['person-gallery']); // "From sources" sections (Story 21.6)
+        inv(['person-gallery']); // "From sources" sections
         break;
       case 'artifact':
         invalidateArtifactQueries(qc, e.id);
@@ -47,7 +47,7 @@ export function invalidateForChange(qc: InvalidatingClient, event: ChangedEvent)
       case 'attachment':
         inv(['attachment', e.id]);
         inv(['attachment-text', e.id]);
-        inv(['person-gallery']); // any gallery may show it (Story 21.6)
+        inv(['person-gallery']); // any gallery may show it
         break;
       case 'saved_view':
         inv(['tree', 'saved-views']);
@@ -102,7 +102,7 @@ export function invalidateForChange(qc: InvalidatingClient, event: ChangedEvent)
 }
 
 /**
- * Story 25.4 — a canonical identity for an invalidation filter, so filters
+ * A canonical identity for an invalidation filter, so filters
  * that mean the same thing dedupe however they were written. Null for
  * filters holding a function (e.g. `predicate`): those are never merged.
  */
@@ -126,7 +126,7 @@ export function mergeFilters(...lists: ReadonlyArray<readonly InvalidateQueryFil
 }
 
 /**
- * Story 25.4 — the invalidations `invalidateForChange` would make for these
+ * The invalidations `invalidateForChange` would make for these
  * events, deduplicated: each filter appears once however many events ask
  * for it. Collected (synchronously) through a stand-in client typed as the
  * rules' `InvalidatingClient`, so a rule that needs another client method

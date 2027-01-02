@@ -12,7 +12,8 @@ import {
   StagedWritesEventHub,
   scanEntityFiles,
   resolveEntityPath,
-} from '@ancestry-manager/core';
+  git,
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -39,7 +40,7 @@ async function makeCtx(): Promise<{
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-person-route-test-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
   const validator = new SchemaValidator();
   await validator.init();
@@ -208,5 +209,33 @@ describe('POST /api/create_person', () => {
     expect(secondBody.person_id).toBe(firstBody.person_id);
     // x-replayed header marks the replay for observability.
     expect(second.headers['x-replayed']).toBe('true');
+  });
+  it('Story 35.10 — direct: created_by is the person (not the human-ui shim) and the commit names the person', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/create_person',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: { display_name: 'Keller, Greta', direct_execute: true },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const body = r.json() as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(['person_id', 'status']);
+    const content = await readFile((await resolveEntityPath(ctx.dataRepoRoot, 'person', String(body.person_id)))!, 'utf8');
+    expect(content).toMatch(/created_by:\n\s+kind: human/);
+    expect(content).not.toContain('human-ui');
+    expect(content).not.toContain('proposed_by');
+    expect(await git(ctx.dataRepoRoot, ['log', '-1', '--format=%B'])).toContain('Keller, Greta');
+  });
+
+  it('Story 35.10 — direct: a malformed _batch_id is refused like on every write route', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/create_person',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: { display_name: 'Keller, Greta', direct_execute: true, _batch_id: '../not a batch' },
+    });
+    expect(r.statusCode).toBe(400);
+    expect(r.body).toContain('_batch_id');
+    expect((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files).toHaveLength(0);
   });
 });

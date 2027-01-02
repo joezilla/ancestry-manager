@@ -1,9 +1,13 @@
 import { MARKDOWN_SUPPORT } from '../mcp-text-format.js';
 import {
+  ARTIFACT_ID_PREFIXES,
+  getEntityRow,
   newArtifactId,
   newFrontmatterBase,
+  ulidBodyOf,
+  type IndexDatabase,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -13,27 +17,39 @@ import type {
 } from './types.js';
 
 /**
- * Story 4.1 — `create_artifact`.
+ * `create_artifact`.
  *
- * Pattern follows `create_source` (Story 1.x) plus Story 3.3's P3 lesson:
+ * Pattern follows `create_source`, and it can
  * accept an optional client-minted `artifact_id` so future two-step flows
  * (e.g., "create artifact + immediately attach photo") can share one id
  * across the staged writes.
  *
  * Required fields at the boundary: `description` (non-empty after trim) and
- * `current_custodian_id` (P-<ULID>). Story 3.4 P7 lesson: whitespace-only
+ * `current_custodian_id` (P-<ULID>). Whitespace-only
  * `display_name` rejects at the boundary; `display_name` itself is optional
  * (falls back to "Untitled artifact").
  */
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
-// Story 14.5 review patch — accept BOTH the legacy single-char `A-` prefix
-// (pre-Story-13.2 entities) AND the migrated `AR-` prefix. Matches the
+// Accept BOTH the legacy single-char `A-` prefix
+// (entities from before the prefix migration) AND the migrated `AR-` prefix. Matches the
 // canonical schema's `^(A|AR)-...$` pattern (artifact.schema.json:12) and
 // the `attach_to_entity` route's accepted target prefix. Without this,
-// Story 14.5's chained-pipeline modal that mints AR- artifacts (post-13.2
-// canonical prefix) cannot create them.
+// the chained-pipeline modal that mints AR- artifacts (the canonical prefix)
+// cannot create them.
 const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
+/**
+ * `A-X` and `AR-X` would be two artifacts with one ULID, so
+ * a client-supplied id is refused when the same body exists under the other
+ * artifact prefix (ids are never renamed, so neither may be "normalised").
+ */
+function twinArtifactIds(id: string): string[] {
+  const body = ulidBodyOf(id);
+  return ARTIFACT_ID_PREFIXES.map((p) => `${p}-${body}`).filter((x) => x !== id);
+}
+const takenBy = (index: IndexDatabase, id: string): string | null =>
+  getEntityRow(index, id) ? id : (twinArtifactIds(id).find((t) => getEntityRow(index, t)) ?? null);
+
 const DISPLAY_NAME_MAX_LENGTH = 1_000;
 const DESCRIPTION_MAX_LENGTH = 10_000;
 const ARTIFACT_TYPE_MAX_LENGTH = 200;
@@ -50,7 +66,7 @@ export interface CreateArtifactArgs {
   artifact_type?: string;
   tags?: string[];
   visibility?: Visibility;
-  /** Story 3.3 P3 — optional client-minted id for two-step flows. */
+  /** Optional client-minted id for two-step flows. */
   artifact_id?: string;
 }
 
@@ -95,7 +111,7 @@ export const createArtifactOperation: OperationDefinition<
 > = {
   name: 'create_artifact',
   description:
-    'Propose a new Artifact entity (medal, bible, photograph, letter, etc.). Mints an A-<ULID> accession id; per FR60 the write is staged.',
+    'Propose a new Artifact entity (medal, bible, photograph, letter, etc.). Mints an AR-<ULID> accession id; per FR60 the write is staged.',
   argsSchema,
   parseArgs(input, requestId): CreateArtifactArgs | ProblemDetails {
     if (!isPlainObject(input)) {
@@ -199,7 +215,7 @@ export const createArtifactOperation: OperationDefinition<
       if (typeof v.artifact_id !== 'string' || !ARTIFACT_ID_PATTERN.test(v.artifact_id)) {
         return validationProblem(
           requestId,
-          'create_artifact: artifact_id must match A-<ULID> or AR-<ULID>',
+          'create_artifact: artifact_id must match AR-<ULID> (or the older A-<ULID>)',
         );
       }
       artifact_id = v.artifact_id;
@@ -213,6 +229,18 @@ export const createArtifactOperation: OperationDefinition<
       ...(visibility !== undefined ? { visibility } : {}),
       ...(artifact_id !== undefined ? { artifact_id } : {}),
     };
+  },
+  async validateAsync(args, ectx: OperationExecutionCtx): Promise<ProblemDetails | null> {
+    if (args.artifact_id === undefined) return null;
+    const twin = twinArtifactIds(args.artifact_id).find((t) => getEntityRow(ectx.ctx.index, t));
+    return twin
+      ? validationProblem(ectx.requestId, `create_artifact: artifact ${twin} already has this id's ULID; ids are never renamed, so refer to it by that id`)
+      : null;
+  },
+  async existing(args, ectx: OperationExecutionCtx) {
+    const id = args.artifact_id;
+    if (id === undefined || !getEntityRow(ectx.ctx.index, id)) return null;
+    return { status: 'exists', detail: `artifact ${id} already exists`, target_entity: id, ids: { artifact_id: id } };
   },
   buildPayload(args, ectx: OperationExecutionCtx): CreateArtifactPayload {
     return {
@@ -231,6 +259,10 @@ export const createArtifactOperation: OperationDefinition<
     return null;
   },
   apply(tx: TransactionContext, payload: CreateArtifactPayload, ctx: ServerContext): void {
+    // Approval may come later (or twice); never overwrite an
+    // existing artifact or make a twin of one.
+    const taken = takenBy(ctx.index, payload.artifact_id);
+    if (taken) throw new Error(`create_artifact.apply: artifact ${taken} already exists`);
     const fm = newFrontmatterBase({
       id: payload.artifact_id,
       type: 'artifact',

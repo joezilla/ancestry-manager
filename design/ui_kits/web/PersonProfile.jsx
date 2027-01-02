@@ -231,7 +231,7 @@ function SourcesColumn({ sources, onHoverSource, hoveredFact }) {
 
       <button className="pp-dashed">
         <span className="material-symbols-rounded">search</span>
-        Search Rootline records
+        Search Otlet records
       </button>
       <button className="pp-dashed">
         <span className="material-symbols-rounded">upload_file</span>

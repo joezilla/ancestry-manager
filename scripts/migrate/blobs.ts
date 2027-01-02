@@ -1,5 +1,5 @@
 /**
- * Story 26.7 — `migrate:blobs`: the one-time migration to the blob store and
+ * `migrate:blobs`: the one-time migration to the blob store and
  * the new layout, one stage per run (docs/operating/migration-26-7.md).
  *
  *   pnpm migrate:blobs <A|B|C|D> --repo <data repo> [--dry-run] [--export <dir>]
@@ -15,7 +15,7 @@
  * - Progress goes to stderr; the report (counts only) to stdout and, when run
  *   from the app checkout, to `_bmad-output/implementation-artifacts/migration/`.
  *   Ids and paths (mismatches, leftovers) go only to a local file in the data
- *   repo's gitignored `.ancestry-manager-state/migration/`.
+ *   repo's gitignored `.otlet-state/migration/`.
  */
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -34,7 +34,7 @@ import {
   loadBlobStoreConfigFromSettings,
   stateDir,
   type BlobStore,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, parseFlags } from '../backup/cli.js';
 import { assertDataRepo, fail as failBlobs, holdServerLock, say as sayBlobs } from '../blobs/store-cli.js';
@@ -61,9 +61,9 @@ async function writeReports(repo: string, stage: Stage, dryRun: boolean, split: 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const name = `${stamp}-stage-${stage}${dryRun ? '-dry-run' : ''}${failed ? '-refused' : ''}.json`;
   const { counts, details } = split;
-  // ANCESTRY_MIGRATION_REPORTS: another folder for the counts report, or
+  // OTLET_MIGRATION_REPORTS: another folder for the counts report, or
   // `off` (tests); by default the app checkout's implementation artifacts.
-  const override = process.env.ANCESTRY_MIGRATION_REPORTS;
+  const override = process.env.OTLET_MIGRATION_REPORTS;
   const artifacts = path.join(APP_ROOT, '_bmad-output', 'implementation-artifacts');
   const reportDir = override === 'off' ? null : override ? path.resolve(override) : (await stat(artifacts).catch(() => null))?.isDirectory() ? path.join(artifacts, 'migration') : null;
   if (reportDir) {
@@ -80,7 +80,7 @@ async function writeReports(repo: string, stage: Stage, dryRun: boolean, split: 
 
 async function openBareStore(repo: string): Promise<{ store: BlobStore; describe: string }> {
   const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
-  if (!config) throw new UsageError('no blob store is configured (set ANCESTRY_BLOB_DRIVER or [blob_store])');
+  if (!config) throw new UsageError('no blob store is configured (set OTLET_BLOB_DRIVER or [blob_store])');
   return { store: await createBlobStore(config, { dataRepoRoot: repo }), describe: describeBlobStoreConfig(config) };
 }
 

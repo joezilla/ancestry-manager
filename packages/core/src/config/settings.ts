@@ -1,14 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readAppSettings, readSecrets, type AppSecrets, type AppSettings, type SettingsWarn } from './app-settings.js';
-import { configDir, configFilePath } from './paths.js';
+import { CONFIG_FILE_NAME, configDir, configFilePath } from './paths.js';
 import { parseTomlTable } from './toml-table.js';
 
 /**
- * Story 28.2 — one place that resolves settings from their four sources
+ * One place that resolves settings from their four sources
  * (ADR-P5 decision 4, server-deployment-spec §3):
  *
- *   environment  >  .ancestry-manager.toml  >  server-settings.json / secrets.json  >  default
+ *   environment  >  .otlet.toml  >  server-settings.json / secrets.json  >  default
  *
  * An empty environment variable counts as unset (as before). A value from the
  * environment or the toml is "locked": the wizard can't change it.
@@ -20,8 +20,10 @@ export type SettingSource = 'env' | 'toml' | 'app' | 'default';
 
 export interface SettingsSnapshot {
   configDir: string;
-  /** The whole `.ancestry-manager.toml` text, or undefined when there is none. */
+  /** The whole `.otlet.toml` text, or undefined when there is none. */
   tomlText: string | undefined;
+  /** The settings file's name as read (the old name while only that one exists); `.otlet.toml` when absent. */
+  tomlFileName?: string;
   app: AppSettings;
   secrets: AppSecrets;
 }
@@ -33,16 +35,16 @@ export class SettingsError extends Error {
   }
 }
 
-/** The toml text from the config folder (`ANCESTRY_CONFIG_DIR`, else `fallback`), or undefined. */
+/** The toml text from the config folder (`OTLET_CONFIG_DIR`, else `fallback`), or undefined. */
 export async function readConfigToml(env: Env = process.env, fallback: string = process.cwd()): Promise<string | undefined> {
-  const file = configFilePath(env, fallback); // a bad ANCESTRY_CONFIG_DIR throws ConfigPathError
+  const file = configFilePath(env, fallback); // a bad OTLET_CONFIG_DIR throws ConfigPathError
   try {
     return await readFile(file, 'utf8');
   } catch (err) {
-    // 28.2 review: only a missing file counts as "no toml"; an unreadable one (EACCES on a
+    // Only a missing file counts as "no toml"; an unreadable one (EACCES on a
     // mounted /config) must not silently drop [auth] and [blob_store].
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw new SettingsError(`.ancestry-manager.toml cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}): check its owner and mode`);
+    throw new SettingsError(`${path.basename(file)} cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}): check its owner and mode`);
   }
 }
 
@@ -65,7 +67,11 @@ export function readTomlTopString(text: string | undefined, key: string): string
 export async function loadSettingsSnapshot(env: Env = process.env, fallback: string = process.cwd(), warn?: SettingsWarn): Promise<SettingsSnapshot> {
   const dir = configDir(env, fallback);
   const [tomlText, app, secrets] = await Promise.all([readConfigToml(env, fallback), readAppSettings(dir, warn), readSecrets(dir, warn)]);
-  return { configDir: dir, tomlText, app, secrets };
+  return { configDir: dir, tomlText, tomlFileName: path.basename(configFilePath(env, fallback)), app, secrets };
+}
+
+function tomlName(snap: SettingsSnapshot): string {
+  return snap.tomlFileName ?? CONFIG_FILE_NAME;
 }
 
 const envValue = (env: Env, key: string): string | undefined => {
@@ -89,15 +95,15 @@ function pick<T>(envV: T | undefined, tomlV: T | undefined, appV: T | undefined,
 
 export function resolveDataRepoRoot(snap: SettingsSnapshot, env: Env = process.env): Resolved<string> {
   let toml = readTomlTopString(snap.tomlText, 'data_repo_root') || undefined;
-  // 28.2 review: with ANCESTRY_CONFIG_DIR set, a relative toml path is relative to that folder
+  // With OTLET_CONFIG_DIR set, a relative toml path is relative to that folder
   // (without it, the historical start-folder behaviour stays).
-  if (toml !== undefined && !path.isAbsolute(toml) && envValue(env, 'ANCESTRY_CONFIG_DIR') !== undefined) toml = path.resolve(snap.configDir, toml);
-  return pick(envValue(env, 'ANCESTRY_DATA_REPO_ROOT'), toml, snap.app.data_repo_root);
+  if (toml !== undefined && !path.isAbsolute(toml) && envValue(env, 'OTLET_CONFIG_DIR') !== undefined) toml = path.resolve(snap.configDir, toml);
+  return pick(envValue(env, 'OTLET_DATA_REPO_ROOT'), toml, snap.app.data_repo_root);
 }
 
 export function resolveGitIdentity(snap: SettingsSnapshot, env: Env = process.env): { name: string; email: string } | undefined {
-  const name = pick(envValue(env, 'ANCESTRY_GIT_NAME'), readTomlTopString(snap.tomlText, 'git_identity_name') || undefined, snap.app.git_identity_name).value;
-  const email = pick(envValue(env, 'ANCESTRY_GIT_EMAIL'), readTomlTopString(snap.tomlText, 'git_identity_email') || undefined, snap.app.git_identity_email).value;
+  const name = pick(envValue(env, 'OTLET_GIT_NAME'), readTomlTopString(snap.tomlText, 'git_identity_name') || undefined, snap.app.git_identity_name).value;
+  const email = pick(envValue(env, 'OTLET_GIT_EMAIL'), readTomlTopString(snap.tomlText, 'git_identity_email') || undefined, snap.app.git_identity_email).value;
   return name && email ? { name, email } : undefined;
 }
 
@@ -112,11 +118,43 @@ function parseInterval(raw: string | undefined, where: string): number | undefin
 
 export function resolvePushIntervalMinutes(snap: SettingsSnapshot, env: Env = process.env): Resolved<number> {
   return pick(
-    parseInterval(envValue(env, 'ANCESTRY_PUSH_INTERVAL_MINUTES'), 'ANCESTRY_PUSH_INTERVAL_MINUTES'),
-    parseInterval(tomlTopRaw(snap.tomlText, 'push_interval_minutes'), 'push_interval_minutes in .ancestry-manager.toml'),
+    parseInterval(envValue(env, 'OTLET_PUSH_INTERVAL_MINUTES'), 'OTLET_PUSH_INTERVAL_MINUTES'),
+    parseInterval(tomlTopRaw(snap.tomlText, 'push_interval_minutes'), `push_interval_minutes in ${tomlName(snap)}`),
     snap.app.push_interval_minutes,
     DEFAULT_PUSH_INTERVAL_MINUTES,
   );
+}
+
+/** git-refs-spec §3 — the branch pool's limits. */
+export const DEFAULT_MAX_OPEN_BRANCHES_SETTING = 8;
+export const DEFAULT_BRANCH_IDLE_MINUTES = 30;
+
+function parseWhole(raw: string | undefined, where: string, min: number, max: number, unit: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const t = raw.trim();
+  if (!/^\d{1,5}$/.test(t) || Number(t) < min || Number(t) > max) throw new SettingsError(`${where} must be a whole number${unit} from ${min} to ${max}`);
+  return Number(t);
+}
+
+/**
+ * `max_open_branches` (1–32, default 8) and `branch_idle_minutes` (1–1440,
+ * default 30), from OTLET_MAX_OPEN_BRANCHES / OTLET_BRANCH_IDLE_MINUTES
+ * or the top level of `.otlet.toml`.
+ */
+export function resolveBranchPoolSettings(snap: SettingsSnapshot, env: Env = process.env): { maxOpen: number; idleMinutes: number } {
+  const maxOpen = pick(
+    parseWhole(envValue(env, 'OTLET_MAX_OPEN_BRANCHES'), 'OTLET_MAX_OPEN_BRANCHES', 1, 32, ''),
+    parseWhole(tomlTopRaw(snap.tomlText, 'max_open_branches'), `max_open_branches in ${tomlName(snap)}`, 1, 32, ''),
+    undefined,
+    DEFAULT_MAX_OPEN_BRANCHES_SETTING,
+  ).value as number;
+  const idleMinutes = pick(
+    parseWhole(envValue(env, 'OTLET_BRANCH_IDLE_MINUTES'), 'OTLET_BRANCH_IDLE_MINUTES', 1, 1440, ' of minutes'),
+    parseWhole(tomlTopRaw(snap.tomlText, 'branch_idle_minutes'), `branch_idle_minutes in ${tomlName(snap)}`, 1, 1440, ' of minutes'),
+    undefined,
+    DEFAULT_BRANCH_IDLE_MINUTES,
+  ).value as number;
+  return { maxOpen, idleMinutes };
 }
 
 /**
@@ -143,7 +181,7 @@ function tomlTopRaw(text: string | undefined, key: string): string | undefined {
  */
 export function blobStoreAppLayer(snap: SettingsSnapshot, env: Env = process.env): Record<string, string> {
   const out: Record<string, string> = {};
-  // 28.2 review: the app-written blob store (and its keys) is used as a whole or not at all.
+  // The app-written blob store (and its keys) is used as a whole or not at all.
   // Once the environment or the toml sets any blob-store setting, the wizard's values are
   // ignored, so saved credentials are never sent to an endpoint someone else configured.
   if (blobStoreSetOutsideApp(snap, env) !== null) return out;
@@ -160,7 +198,7 @@ export function blobStoreAppLayer(snap: SettingsSnapshot, env: Env = process.env
   return out;
 }
 
-const BLOB_ENV_KEYS = ['ANCESTRY_BLOB_DRIVER', 'ANCESTRY_BLOB_DIR', 'ANCESTRY_S3_ENDPOINT', 'ANCESTRY_S3_BUCKET', 'ANCESTRY_S3_REGION', 'ANCESTRY_S3_ACCESS_KEY_ID', 'ANCESTRY_S3_SECRET_ACCESS_KEY'];
+const BLOB_ENV_KEYS = ['OTLET_BLOB_DRIVER', 'OTLET_BLOB_DIR', 'OTLET_S3_ENDPOINT', 'OTLET_S3_BUCKET', 'OTLET_S3_REGION', 'OTLET_S3_ACCESS_KEY_ID', 'OTLET_S3_SECRET_ACCESS_KEY'];
 const BLOB_TOML_KEYS = ['driver', 'dir', 's3_endpoint', 's3_bucket', 's3_region', 's3_access_key_id', 's3_secret_access_key'];
 
 /** 'env' or 'toml' when either sets a blob-store connection setting (then the app layer is off), else null. Throws on a broken [blob_store]. */
@@ -175,17 +213,17 @@ export function blobStoreSetOutsideApp(snap: SettingsSnapshot, env: Env = proces
 
 /** The fields the wizard and Settings → Server can write (spec §3), in a stable order. */
 export const WIZARD_FIELDS = [
-  { key: 'data_repo_root', env: 'ANCESTRY_DATA_REPO_ROOT', secret: false },
-  { key: 'git_identity_name', env: 'ANCESTRY_GIT_NAME', secret: false },
-  { key: 'git_identity_email', env: 'ANCESTRY_GIT_EMAIL', secret: false },
-  { key: 'push_interval_minutes', env: 'ANCESTRY_PUSH_INTERVAL_MINUTES', secret: false },
-  { key: 'blob_store.driver', env: 'ANCESTRY_BLOB_DRIVER', secret: false },
-  { key: 'blob_store.dir', env: 'ANCESTRY_BLOB_DIR', secret: false },
-  { key: 'blob_store.s3_endpoint', env: 'ANCESTRY_S3_ENDPOINT', secret: false },
-  { key: 'blob_store.s3_bucket', env: 'ANCESTRY_S3_BUCKET', secret: false },
-  { key: 'blob_store.s3_region', env: 'ANCESTRY_S3_REGION', secret: false },
-  { key: 'blob_store.s3_access_key_id', env: 'ANCESTRY_S3_ACCESS_KEY_ID', secret: true },
-  { key: 'blob_store.s3_secret_access_key', env: 'ANCESTRY_S3_SECRET_ACCESS_KEY', secret: true },
+  { key: 'data_repo_root', env: 'OTLET_DATA_REPO_ROOT', secret: false },
+  { key: 'git_identity_name', env: 'OTLET_GIT_NAME', secret: false },
+  { key: 'git_identity_email', env: 'OTLET_GIT_EMAIL', secret: false },
+  { key: 'push_interval_minutes', env: 'OTLET_PUSH_INTERVAL_MINUTES', secret: false },
+  { key: 'blob_store.driver', env: 'OTLET_BLOB_DRIVER', secret: false },
+  { key: 'blob_store.dir', env: 'OTLET_BLOB_DIR', secret: false },
+  { key: 'blob_store.s3_endpoint', env: 'OTLET_S3_ENDPOINT', secret: false },
+  { key: 'blob_store.s3_bucket', env: 'OTLET_S3_BUCKET', secret: false },
+  { key: 'blob_store.s3_region', env: 'OTLET_S3_REGION', secret: false },
+  { key: 'blob_store.s3_access_key_id', env: 'OTLET_S3_ACCESS_KEY_ID', secret: true },
+  { key: 'blob_store.s3_secret_access_key', env: 'OTLET_S3_SECRET_ACCESS_KEY', secret: true },
 ] as const;
 
 export type WizardFieldKey = (typeof WIZARD_FIELDS)[number]['key'];

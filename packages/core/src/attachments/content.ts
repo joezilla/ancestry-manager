@@ -11,7 +11,7 @@ import type { BlobRef, BlobStore } from '../blobs/types.js';
 import { stateDir } from '../config/paths.js';
 
 /**
- * Story 26.4 — the ONLY way to reach an Attachment's binary bytes (spec §4,
+ * The ONLY way to reach an Attachment's binary bytes (spec §4,
  * ADR-P1 c, e). Nothing else may build a path from `local_path` or read the
  * blob store for an attachment directly (a guard test enforces this).
  *
@@ -51,16 +51,16 @@ export class AttachmentContentError extends Error {
 
 const ATTACHMENTS_PREFIX = 'attachments/';
 const TMP_DIR = 'tmp';
-/** Story 26.4 — where blob uploads are spooled before they go to the store (inside the gitignored state folder). */
+/** Where blob uploads are spooled before they go to the store (inside the gitignored state folder). */
 export const UPLOAD_TMP_DIR = 'upload-tmp';
 
-/** Story 28.2 — the upload spool folder (in the state folder). */
+/** The upload spool folder (in the state folder). */
 export function uploadTmpDir(dataRepoRoot: string): string {
   return path.join(stateDir(dataRepoRoot), UPLOAD_TMP_DIR);
 }
 
 /**
- * Story 26.4 — remove temp files a crash left in the state folder's `tmp/`
+ * Remove temp files a crash left in the state folder's `tmp/`
  * (accessor copies) and `upload-tmp/` (upload spools), older than `maxAgeMs`.
  * Best effort; never throws.
  */
@@ -192,7 +192,7 @@ export async function readAttachmentBuffer(ctx: AttachmentContentContext, fm: Re
 /**
  * Run `fn` with a local file path for the binary, for tools that need one
  * (ffprobe, exifr). git: the real file. blob: a verified temporary copy under
- * `<repo>/.ancestry-manager-state/tmp/`, removed afterwards even when `fn` throws.
+ * `<repo>/.otlet-state/tmp/`, removed afterwards even when `fn` throws.
  */
 export async function withAttachmentFile<T>(ctx: AttachmentContentContext, fm: Record<string, unknown>, fn: (filePath: string) => Promise<T>): Promise<T> {
   const loc = attachmentContent(fm);
@@ -212,11 +212,11 @@ export async function withAttachmentFile<T>(ctx: AttachmentContentContext, fm: R
   }
 }
 
-/** Story 26.5 — where a tool can read an attachment's bytes without a copy. */
+/** Where a tool can read an attachment's bytes without a copy. */
 export type AttachmentSource = { kind: 'path'; path: string } | { kind: 'url'; url: string };
 
 /**
- * Story 26.5 — run `fn` with a way to read the binary that avoids copying it
+ * Run `fn` with a way to read the binary that avoids copying it
  * (deferred 26.4: ffprobe copied whole videos):
  * - git: the repo file;
  * - blob: a complete local copy if the store has one (`localPath`: the local
@@ -239,7 +239,7 @@ export async function withAttachmentSource<T>(
     try {
       return await fn({ kind: 'path', path: local });
     } catch (err) {
-      // Review fix: a cache or outbox copy can disappear while the tool reads it
+      // A cache or outbox copy can disappear while the tool reads it
       // (evicted, or promoted after upload). Then use a private verified copy.
       if (!(await exists(local))) return withAttachmentFile(ctx, fm, (p) => fn({ kind: 'path', path: p }));
       throw err;

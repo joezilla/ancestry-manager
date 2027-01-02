@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ancestry-manager.dev/schemas/v1/artifact.json",
   "title": "Artifact",
-  "description": "A physical family artifact (medal, bible, photograph, letter, jewelry, furniture, etc.). First-class entity with permanent accession ID and full custody chain. File lives at `artifacts/A-<ULID>.md`. FR19–FR21.",
+  "description": "A physical family artifact (medal, bible, photograph, letter, jewelry, furniture, etc.). First-class entity with permanent accession ID and full custody chain. File lives at `artifacts/AR-<ULID>.md` (artifacts created before Story 35.5 may be `artifacts/A-<ULID>.md`; those ids stay valid and are never renamed). FR19–FR21.",
   "allOf": [
     { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
     {

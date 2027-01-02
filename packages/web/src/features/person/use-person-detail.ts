@@ -18,7 +18,7 @@ export interface UsePersonDetailResult {
  *     the page doesn't wait on both before painting display_name.
  *
  * Components read each query's `isLoading` / `data` / `error` separately and
- * surface independent loading/error states (FactsPanel vs BacklinksPanel).
+ * surface independent loading/error states (facts vs backlinks).
  */
 export function usePersonDetail(id: string | undefined): UsePersonDetailResult {
   const entityQuery = useQuery({

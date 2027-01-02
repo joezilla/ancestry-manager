@@ -1,5 +1,5 @@
 /**
- * Story 32.7 — names for the Storage maintenance screen, so it can say which
+ * Names for the Storage maintenance screen, so it can say which
  * file and which record each problem is about (never fingerprints alone).
  *
  * - `attachmentInfo`: for Attachment ids in the audit report, the file name
@@ -9,7 +9,7 @@
  *   knows (core `describeBlobsFromHistory`), with the current name of the
  *   record it was last attached to when that record still exists.
  */
-import { describeBlobsFromHistory, type BlobLastKnown, type IndexDatabase } from '@ancestry-manager/core';
+import { describeBlobsFromHistory, type BlobLastKnown, type IndexDatabase } from '@otlet/core';
 
 export interface UsedBy {
   id: string;

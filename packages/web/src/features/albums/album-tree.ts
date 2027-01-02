@@ -2,7 +2,7 @@ import type { AlbumNode } from '../../api/photos';
 
 /** Epic 24 — albums nest through parent_id. Drag an album onto another to move it inside. */
 
-export const ALBUM_DRAG_TYPE = 'application/x-rootline-album';
+export const ALBUM_DRAG_TYPE = 'application/x-otlet-album';
 
 export function childrenOf(albums: AlbumNode[]): Map<string | null, AlbumNode[]> {
   const ids = new Set(albums.map((a) => a.album_id));

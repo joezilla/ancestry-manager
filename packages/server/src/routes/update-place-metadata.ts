@@ -4,7 +4,7 @@ import type { OperationRegistry } from '../operations/registry.js';
 import { registerWriteRoute } from './write-route-helper.js';
 
 /**
- * Story 5.1 — Update Place metadata (display_name, names, hierarchy,
+ * Update Place metadata (display_name, names, hierarchy,
  * coordinates, tags, visibility). Per FR60 the write is staged; human
  * approval commits via `approve_staged_write`.
  *

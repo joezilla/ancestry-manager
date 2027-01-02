@@ -8,14 +8,14 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import { NavLink } from 'react-router';
+import { NavLink } from '../../ui/Link';
 import { useSmartGroupList } from './use-smart-group-list';
 import { Icon } from '../../ui';
 
 const SIDEBAR_LIMIT = 50;
 
 /**
- * Story 8.2 — left-rail "Saved Groups" section rendered inside the AppShell
+ * Left-rail "Saved Groups" section rendered inside the AppShell
  * drawer below the main nav items. Per UX spec §8.2 line 556, Smart Groups
  * sits between Review Queue and Settings.
  */
@@ -42,7 +42,7 @@ export function SmartGroupSidebar() {
           ))}
         </Box>
       )}
-      {/* P10 review patch: show a calm error message instead of rendering
+      {/* Show a calm error message instead of rendering
           nothing on fetch failures. */}
       {list.isError && (
         <Box sx={{ px: 2, pb: 2 }}>

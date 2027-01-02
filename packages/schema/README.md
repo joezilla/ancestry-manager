@@ -1,6 +1,6 @@
-# @ancestry-manager/schema
+# @otlet/schema
 
-The native schema specification for `ancestry_manager` — a GEDCOM-7-superset for personal genealogy archives with first-class artifacts, three-layer evidence, and AI-peer provenance.
+The native schema specification for Otlet — a GEDCOM-7-superset for personal genealogy archives with first-class artifacts, three-layer evidence, and AI-peer provenance.
 
 ## What's in this package
 

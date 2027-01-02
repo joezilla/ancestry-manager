@@ -1,5 +1,5 @@
 /**
- * Story 22.1 — research to-dos: things missing, inconsistent or unresolved
+ * Research to-dos: things missing, inconsistent or unresolved
  * about a record (usually a Person), flagged by the researcher or an agent.
  *
  * To-dos are notes about the research, not claims about the family, so they
@@ -19,7 +19,7 @@ import {
   withTransaction,
   type Provenance,
   type TodoRow,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
@@ -32,8 +32,10 @@ export type TodoPriority = (typeof TODO_PRIORITIES)[number];
 export type TodoStatus = (typeof TODO_STATUSES)[number];
 
 export const TODO_ID = /^TD-[0-9A-HJKMNP-TV-Z]{26}$/;
-const SUBJECT_ID = /^(P|S|AR|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$/;
-const REF = /^(P|S|AR|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+const SUBJECT_ID = /^(P|S|AR|A|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$/;
+/** A to-do ref (artifacts `AR-` or the older `A-`); quality to-dos use it too. */
+export const TODO_REF = /^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+const REF = TODO_REF;
 const TITLE_MAX = 200;
 const DETAILS_MAX = 20_000;
 const RESOLUTION_MAX = 2000;
@@ -65,7 +67,7 @@ export interface CreateTodoArgs {
   priority?: TodoPriority;
   details?: string;
   refs?: string[];
-  /** Story 23.4: the tree-quality check that raised it. */
+  /** The tree-quality check that raised it. */
   check?: string;
 }
 
@@ -122,7 +124,7 @@ export const TODO_TOOL_DEFS = [
     inputSchema: {
       type: 'object',
       properties: {
-        subject: { type: 'string', pattern: SUBJECT_ID.source, description: 'The record it is about: P-… (person), S-…, AR-…, PL-…, E-….' },
+        subject: { type: 'string', pattern: SUBJECT_ID.source, description: 'The record it is about: P-… (person), S-…, AR-… (or an older A-…), PL-…, E-….' },
         ...prop,
         check: {
           type: 'string',
@@ -235,7 +237,7 @@ export function parseCreateTodoArgs(input: unknown, requestId: string): CreateTo
     if (!['subject', 'title', 'kind', 'priority', 'details', 'refs', 'check'].includes(k)) return validationProblem(requestId, `add_todo: unexpected property '${k}'`);
   }
   if (typeof v.subject !== 'string' || !SUBJECT_ID.test(v.subject)) {
-    return validationProblem(requestId, 'add_todo: subject must be a record id (P-…, S-…, AR-…, PL-…, E-…)');
+    return validationProblem(requestId, 'add_todo: subject must be a record id (P-…, S-…, AR-… or A-…, PL-…, E-…)');
   }
   if (v.title === undefined) return validationProblem(requestId, 'add_todo: title is required');
   if (v.kind === undefined) return validationProblem(requestId, `add_todo: kind is required (${TODO_KINDS.join(', ')})`);

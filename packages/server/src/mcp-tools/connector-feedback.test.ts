@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newRequestId } from '@ancestry-manager/core';
+import { newRequestId } from '@otlet/core';
 import { makeHarness, PROV, type Harness } from './test-harness.js';
 
 /**

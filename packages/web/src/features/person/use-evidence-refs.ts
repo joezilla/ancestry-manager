@@ -10,7 +10,7 @@ import type { Evidence, SourceResponse } from './types';
  * - `source === null` AND `error !== null`: the Source fetch failed.
  * - `source !== null` AND `evidence === null`: the Source loaded but the
  *   `EV-...` portion of the ref isn't present in its evidence array
- *   (Story 2.5 AC7 — broken composite ref, defensive).
+ *   (broken composite ref, defensive).
  * - `source !== null` AND `evidence !== null`: happy path.
  */
 export interface ResolvedEvidenceRef {
@@ -42,7 +42,7 @@ function parseRef(refId: string): ParsedRef | null {
  * Resolve a flat list of `Conclusion.evidence_refs` (composite
  * `S-...#EV-...`) into per-Source fetches + per-ref lookups.
  *
- * - **Deduplication (AC6):** multiple refs pointing to the same Source share
+ * - **Deduplication:** multiple refs pointing to the same Source share
  *   a single `useQuery` cache entry (`queryKey: ['source', sourceId]`).
  *   `useQueries` is used so TanStack stays in charge of the per-Source
  *   request lifecycle.
@@ -51,11 +51,10 @@ function parseRef(refId: string): ParsedRef | null {
  *   indexing into a Map (simpler render-loop ergonomics).
  *
  * Malformed refs (no `#`, empty halves) surface with both source/evidence
- * null + an error sentinel — the EvidenceClaim component renders a
- * "broken ref" caption.
+ * null + an error sentinel, so a caller can render a "broken ref" caption.
  */
 export function useEvidenceRefs(evidenceRefs: string[]): ResolvedEvidenceRef[] {
-  // Story 2.5 review patch P10: memoize parse + unique-source-id derivation
+  // Memoize parse + unique-source-id derivation
   // so re-renders without a real input change don't churn allocations.
   const parsed = useMemo(
     () =>

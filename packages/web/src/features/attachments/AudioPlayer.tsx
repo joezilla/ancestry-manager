@@ -19,9 +19,9 @@ function mediaErrorMessage(code: number | undefined): string {
 }
 
 /**
- * Story 14.2 — Inline HTML5 audio player for Attachments with `kind === 'audio'`.
+ * Inline HTML5 audio player for Attachments with `kind === 'audio'`.
  *
- * Resolves the Attachment entity via `useAttachmentDetail` (Story 14.1 hook
+ * Resolves the Attachment entity via `useAttachmentDetail` (hook
  * — `staleTime: Infinity`, AbortSignal threaded), then renders a native
  * `<audio controls preload="metadata">` pointed at the ID-based serve route.
  * No library — HTML5 controls cover play/pause/seek/volume natively and

@@ -3,8 +3,8 @@ import type { KeyboardEvent } from 'react';
 import type { Surety } from '../features/person/types';
 
 /**
- * Story 12.5 AC8 — `<SuretyControl>`: clickable 5-bar variant of
- * `<SuretyMeter>` (Story 12.3). Curators click any of the 5 bars to set
+ * `<SuretyControl>`: clickable 5-bar variant of
+ * `<SuretyMeter>`. Curators click any of the 5 bars to set
  * the surety level for the parent Conclusion (or other surety-bearing
  * entity). Keyboard accessible: Tab to focus, Arrow Left/Right to
  * decrement/increment, Home/End to jump to min/max.

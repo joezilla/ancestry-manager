@@ -22,6 +22,7 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { EntityLink } from './EntityLink';
 import './markdown.css';
+import { hrefWithBranch } from '../branch/branch-store';
 
 /** Same token grammar as render-citations.tsx: `[[<type>:<ID>[#<EVID>][|<alias>]]]`. */
 const CITATION =
@@ -106,7 +107,7 @@ const COMPONENTS: Components = {
     if (!href) return <>{children}</>;
     const external = /^https?:\/\//i.test(href);
     return (
-      <a href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+      <a href={external ? href : hrefWithBranch(href)} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
         {children}
       </a>
     );

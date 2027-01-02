@@ -1,34 +1,34 @@
 /**
- * Story 13.5 — `attach_to_entity` MCP operation.
+ * `attach_to_entity` MCP operation.
  *
- * Binds an existing Attachment entity (Story 13.4) to a parent entity
+ * Binds an existing Attachment entity to a parent entity
  * (Person / Source / Artifact / Event / Place) by stable ID. Many-to-many:
  * the same Attachment can be referenced by multiple parents, with different
  * roles per parent (e.g., a Source's scan referenced as `primary_scan` on
  * the Source and `portrait` on a Person depicted in it).
  *
- * Args (v0.5 / Story 13.5 shape — REPLACES the v0.1 inline-binary shape):
- *   - target_entity: a P-/S-/AR-/E-/PL- ULID
- *   - attachment_id: an AT-ULID (Story 13.4's create_attachment registered it)
+ * Args (v0.5 shape — REPLACES the v0.1 inline-binary shape):
+ *   - target_entity: a P-/S-/AR- (or older A-)/E-/PL- ULID
+ *   - attachment_id: an AT-ULID (the create_attachment registered it)
  *   - role?: one of the AttachmentRole enum, validated against the target type
  *   - caption?: free-text caption (length-capped + control-char-filtered)
  *
  * v0.1 callers passing `target_id`, `attachment_kind`, or an inline
  * `attachment` field are rejected with a Problem Details 400 directing
  * them to the new two-step (HTTP upload + MCP create_attachment + MCP
- * attach_to_entity) pattern. See AC #2 in the story spec.
+ * attach_to_entity) pattern.
  *
  * Apply behavior CHANGED vs v0.1: the old apply appended `[[<type>:<id>]]`
  * to the entity BODY. The new apply mutates the FRONTMATTER `attachments[]`
  * array. Legacy body references on existing entities are NOT removed by
- * Story 13.5 — a future cleanup story may sweep them.
+ * A future cleanup story may sweep them.
  *
  * Duplicate semantics: multiple `(attachment_id, role)` tuples on the same
  * parent are permitted (the schema doesn't forbid them, and different views
  * of the same file under different roles is a legitimate use case). The
  * staging layer's request_id-based idempotency handles retried calls.
  *
- * Schema-vs-API role divergence (Story 13.5 review P4): the published
+ * Schema-vs-API role divergence (review P4): the published
  * `argsSchema` declares `role` as the full `AttachmentRole` enum (all 8
  * values) for compatibility with MCP clients that generate input forms
  * from the schema. The operation, however, ENFORCES a stricter per-target-
@@ -44,7 +44,7 @@ import {
   readEntity,
   type AttachmentRole,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -54,8 +54,11 @@ import type {
 } from './types.js';
 import { actingHumanProvenance } from '../auth/acting.js';
 
-/** Story 13.5: post-Story-13.2 prefix set. `A-` artifact prefix migrated to `AR-`. */
-const TARGET_ENTITY_PATTERN = /^(P|S|AR|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+/**
+ * Artifacts are `AR-`, or the older `A-` (those ids stay valid;
+ * `create_artifact` once minted `A-`).
+ */
+const TARGET_ENTITY_PATTERN = /^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
 const CAPTION_MAX_LENGTH = 500;
 /** ASCII control chars (\x00-\x1f) + Unicode format/control category code points. */
@@ -67,13 +70,14 @@ const PREFIX_TO_TYPE: Record<string, TargetEntityType> = {
   P: 'person',
   S: 'source',
   AR: 'artifact',
+  A: 'artifact',
   E: 'event',
   PL: 'place',
 };
 
 /**
  * Per-target-type allowlist of `role` values. Schema permits any role on any
- * parent; this table is the API-layer policy. Story 13.5 AC #4.
+ * parent; this table is the API-layer policy.
  *
  * Future extensions (new SmartGroup target, new roles) update this table.
  */
@@ -133,10 +137,9 @@ const argsSchema: JsonSchemaFragment = {
 };
 
 function targetTypeFromId(id: string): TargetEntityType | null {
-  // Match the two-char `AR-` prefix first; otherwise the leading char.
-  if (id.startsWith('AR-')) return PREFIX_TO_TYPE['AR'] ?? null;
-  const ch = id[0];
-  return ch ? (PREFIX_TO_TYPE[ch] ?? null) : null;
+  // The whole prefix before the dash (`AR`, `A`, `PL`, `P`, …).
+  const dash = id.indexOf('-');
+  return dash > 0 ? (PREFIX_TO_TYPE[id.slice(0, dash)] ?? null) : null;
 }
 
 export const attachToEntityOperation: OperationDefinition<
@@ -154,7 +157,7 @@ export const attachToEntityOperation: OperationDefinition<
     }
     const v = input as Record<string, unknown>;
 
-    // Story 13.5 AC #2: reject v0.1 args with helpful redirects.
+    // Reject v0.1 args with helpful redirects.
     if (v.target_id !== undefined) {
       return validationProblem(
         requestId,
@@ -178,7 +181,7 @@ export const attachToEntityOperation: OperationDefinition<
     if (typeof v.target_entity !== 'string' || !TARGET_ENTITY_PATTERN.test(v.target_entity)) {
       return validationProblem(
         requestId,
-        "attach_to_entity: target_entity must match a known entity ID pattern (P-, S-, AR-, E-, PL- followed by a 26-char ULID). Legacy 'A-' Artifact IDs were renamed to 'AR-' by Story 13.2's migration.",
+        "attach_to_entity: target_entity must match a known entity ID pattern (P-, S-, AR- or the older A- for artifacts, E-, PL- followed by a 26-char ULID).",
       );
     }
     const targetType = targetTypeFromId(v.target_entity);
@@ -232,7 +235,7 @@ export const attachToEntityOperation: OperationDefinition<
           'attach_to_entity: caption must be a non-empty string when provided',
         );
       }
-      // Story 13.5 review P5: whitespace-only captions are visually empty and
+      // Whitespace-only captions are visually empty and
       // defeat the non-empty-string intent. Reject explicitly.
       if (v.caption.trim().length === 0) {
         return validationProblem(
@@ -252,7 +255,7 @@ export const attachToEntityOperation: OperationDefinition<
           'attach_to_entity: caption must not contain NUL, ASCII controls, or Unicode format/control code points',
         );
       }
-      // Story 13.5 review P6: normalize to Unicode NFC before storage so
+      // Normalize to Unicode NFC before storage so
       // equality/dedup/search are consistent across NFD and NFC inputs.
       out.caption = v.caption.normalize('NFC');
     }
@@ -261,16 +264,16 @@ export const attachToEntityOperation: OperationDefinition<
   },
 
   async validateAsync(args, ectx): Promise<ProblemDetails | null> {
-    // Story 13.5 AC #5: assert the Attachment entity exists in the canonical-store index.
-    // Story 13.6 extends this: when the Attachment isn't in the canonical
+    // Assert the Attachment entity exists in the canonical-store index.
+    // When the Attachment isn't in the canonical
     // store yet, fall back to checking whether a sibling `create_attachment`
     // staged write in the SAME `_batch_id` proposes that AT-ULID. This
     // permits the chained `upload → create_attachment → attach_to_entity`
     // flow to validateAsync before the Attachment has been applied.
     const row = getEntityRow(ectx.ctx.index, args.attachment_id);
     if (!row) {
-      // Story 13.6 AC #3 — same-batch staged Attachment detection.
-      // Story 13.6 review P13 — pass the logger so corrupt-payload skips
+      // Same-batch staged Attachment detection.
+      // Pass the logger so corrupt-payload skips
       // surface in operator diagnostics.
       const stagedSibling = await findStagedAttachmentInBatch(
         ectx.ctx.dataRepoRoot,
@@ -288,7 +291,7 @@ export const attachToEntityOperation: OperationDefinition<
         requestId: ectx.requestId,
       });
     }
-    // Story 13.5 review P3: defense-in-depth — the row's `type` must be
+    // Defense-in-depth — the row's `type` must be
     // 'attachment'. An ID collision is impossible today given ULID + prefix
     // disjointness, but a corrupted index could surface a non-attachment row.
     if (row.type !== 'attachment') {
@@ -330,7 +333,7 @@ export const attachToEntityOperation: OperationDefinition<
       );
     }
 
-    // Story 13.5 review P1: re-verify Attachment existence at apply time.
+    // Re-verify Attachment existence at apply time.
     // Closes the propose→approve TOCTOU window. validateAsync passes when the
     // proposal is made; the staged write may sit in the queue for hours/days
     // and the Attachment can be deleted out-of-band before approval. Without
@@ -349,7 +352,7 @@ export const attachToEntityOperation: OperationDefinition<
 
     const entity = await readEntity(ctx.dataRepoRoot, targetType, payload.target_entity);
 
-    // Story 13.5 review P7: assert the parent's stored `type` matches the type
+    // Assert the parent's stored `type` matches the type
     // derived from the ID prefix. A mismatch indicates canonical-store
     // corruption (file moved, wrong rebuild, etc.); refuse to mutate.
     const storedType = (entity.frontmatter as unknown as Record<string, unknown>)['type'];
@@ -359,9 +362,9 @@ export const attachToEntityOperation: OperationDefinition<
       );
     }
 
-    // Story 13.5 AC #8: mutate the frontmatter `attachments[]` array.
+    // Mutate the frontmatter `attachments[]` array.
     // (v0.1 appended `[[<type>:<id>]]` to body; that path is now removed.)
-    // Story 13.5 review P2: throw on a non-array existing `attachments` value
+    // Throw on a non-array existing `attachments` value
     // — silently overwriting (the previous `Array.isArray(existing) ? ... : []`
     // form) would erase corrupt data instead of surfacing it.
     const fm = entity.frontmatter as unknown as Record<string, unknown>;
@@ -375,7 +378,7 @@ export const attachToEntityOperation: OperationDefinition<
       Array.isArray(existing)
         ? [...(existing as Array<{ attachment_id: string; role?: string; caption?: string }>)]
         : [];
-    // Story 26.4b review (owner decision): one profile photo. Attaching a
+    // Owner decision: one profile photo. Attaching a
     // person's portrait demotes any other portrait entry and clears the legacy
     // filename portrait (the old file stays in git until the 26.7 migration).
     const newPortrait = targetType === 'person' && payload.role === 'portrait';

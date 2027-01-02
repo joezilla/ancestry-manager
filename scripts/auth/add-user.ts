@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { checkPasswordPolicy, hashPassword, ROLES, type Role } from '@ancestry-manager/core';
+import { checkPasswordPolicy, hashPassword, ROLES, type Role } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore, readNewPassword, readPassword, say, type PasswordReader } from './shared.js';
 

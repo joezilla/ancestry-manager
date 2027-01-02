@@ -1,6 +1,6 @@
 # Path B — Claude Desktop Prompts
 
-Paste each prompt into Claude Desktop while the `ancestry-manager` MCP server and a browser-control MCP are both connected. Each prompt is designed to drive **one** of the three required v0.1 extractions: a stored note, a hint, and an Ancestry-hosted source image.
+Paste each prompt into Claude Desktop while the `otlet` MCP server and a browser-control MCP are both connected. Each prompt is designed to drive **one** of the three required v0.1 extractions: a stored note, a hint, and an Ancestry-hosted source image.
 
 **Each prompt explicitly instructs Claude to STAGE the write and STOP — humans approve via a separate `approve_staged_write` call.** Do not let Claude auto-approve.
 
@@ -16,8 +16,8 @@ Use the browser-control MCP to log into Ancestry.com (I'll handle the login in t
 1. Navigate to the Person page for {{Person Full Name OR Ancestry person URL}}.
 2. Find the "Notes" section (it may be under "Story", "Comments", or similar).
 3. Pick ONE existing note from that person's page. Read its text verbatim.
-4. Call the `ancestry-manager` MCP server's `create_note` tool with:
-   - target_id: P-{{the canonical Person ID from Path A's import, look it up via the ancestry-manager `query` tool by name first if you don't know it}}
+4. Call the `otlet` MCP server's `create_note` tool with:
+   - target_id: P-{{the canonical Person ID from Path A's import, look it up via the Otlet `query` tool by name first if you don't know it}}
    - body: the verbatim note text
    - _provenance: { model: "{{your-model-id}}", version: "{{date}}", prompt_template_id: "path-b/extract-note/v1" }
    - _batch_id: batch-acceptance-{{YYYY-MM-DD}}-{{any short token}}
@@ -61,7 +61,7 @@ Use the browser-control MCP to navigate Ancestry.com. Then:
 1. Open the same Person page.
 2. Find the "Sources" or "Gallery" tab — pick ONE source that has an attached image (photograph, document scan, census image, etc.).
 3. Note the image's Ancestry URL (right-click → copy image URL, or use the browser-control MCP's URL-introspection tool).
-4. If a Source for this image doesn't already exist (check by querying `ancestry-manager`'s `query` tool by ancestry_source_id), call `create_source`:
+4. If a Source for this image doesn't already exist (check by querying Otlet's `query` tool by ancestry_source_id), call `create_source`:
    - title: source title from Ancestry
    - source_type: best fit (e.g., "photograph", "newspaper")
    - external_image_url: the Ancestry-hosted URL

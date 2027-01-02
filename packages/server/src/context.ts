@@ -1,7 +1,7 @@
 import type { Logger } from 'pino';
 import type { GitSyncScheduler } from './git-sync/scheduler.js';
 import type { ServerSetupState } from './server-setup/runtime.js';
-import pino from 'pino';
+import { createServerLogger } from './log-redaction.js';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -13,12 +13,14 @@ import {
   IndexDatabase,
   loadBlobStoreConfig,
   loadSettingsSnapshot,
+  resolveBranchPoolSettings,
   describeWizardFields,
   type SettingsSnapshot,
   resolveDataRepoRoot,
   resolveGitIdentity,
   blobStoreAppLayer,
   stateDir,
+  registerRedactionRoot,
   serverLockPath,
   backfillCollectionTables,
   backfillAttachmentNames,
@@ -34,7 +36,13 @@ import {
   SchemaValidator,
   repoLayout,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+  BranchPool,
+  countShadowedSnapshotBranches,
+  ensureMainCheckout,
+  migrateDiscardedRefs,
+  isGitWorkTree,
+} from '@otlet/core';
+import { actingBranch, installBranchAccessors, runInBranch, type MainHandles } from './branch/acting-branch.js';
 
 /**
  * Per-process server context. Built once at startup, shared by every route
@@ -47,7 +55,7 @@ import {
  */
 export type LifecycleStatus = 'starting' | 'setup-required' | 'ready';
 
-/** Story 28.3 — a named step run at shutdown after the write queue drains, before the index closes. */
+/** A named step run at shutdown after the write queue drains, before the index closes. */
 export interface ShutdownHookContext {
   /** Aborted when the shutdown time budget runs out; hooks must stop then. */
   signal: AbortSignal;
@@ -60,22 +68,10 @@ export interface ShutdownHook {
   run: (ctx: ShutdownHookContext) => Promise<void>;
 }
 
-/** Story 28.3 — pino redaction: S3 keys, passwords, tokens and auth headers, at any depth pino supports. */
-const SECRET_KEYS = [
-  's3_access_key_id', 's3_secret_access_key', 'accessKeyId', 'secretAccessKey', 'sessionToken',
-  'password', 'currentPassword', 'newPassword', 'current_password', 'new_password', 'password_hash',
-  'token', 'access_token', 'refresh_token', 'token_hash', 'secret', 'client_secret', 'apiKey', 'api_key',
-  'authorization', 'cookie', 'setup_code', 'setupCode',
-];
-export const LOG_REDACT_PATHS = [
-  ...SECRET_KEYS,
-  ...SECRET_KEYS.map((k) => `*.${k}`),
-  ...SECRET_KEYS.map((k) => `*.*.${k}`),
-  ...SECRET_KEYS.map((k) => `*.*.*.${k}`),
-  'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'headers["set-cookie"]',
-];
+/** Pino redaction by key; lives in log-redaction.ts (re-exported here). */
+export { LOG_REDACT_PATHS } from './log-redaction.js';
 
-/** Story 28.3 — the source of each setting for the startup summary. */
+/** The source of each setting for the startup summary. */
 export function settingsSources(settings: SettingsSnapshot, dataRepoRoot: string, fromOptions = false): Record<string, string> {
   const fields = describeWizardFields(settings);
   const out: Record<string, string> = {
@@ -88,33 +84,43 @@ export function settingsSources(settings: SettingsSnapshot, dataRepoRoot: string
 }
 
 export interface ServerContext {
-  /** Story 28.3 — server mode (ADR-P5); false or absent in local mode. */
+  /** Server mode (ADR-P5); false or absent in local mode. */
   serverMode?: boolean;
-  /** Story 28.3 — what /api/health reports; absent means ready. */
+  /** What /api/health reports; absent means ready. */
   lifecycle?: { status: LifecycleStatus };
-  /** Story 28.3 — run by the ordered shutdown (28.5 adds the final push). */
+  /** Run by the ordered shutdown (28.5 adds the final push). */
   shutdownHooks?: ShutdownHook[];
-  /** Story 28.5 — the push scheduler (server mode with an origin remote only). */
+  /** The push scheduler (server mode with an origin remote only). */
   gitSync?: GitSyncScheduler;
-  /** Story 28.6 — first-run setup state (server mode only). */
+  /** First-run setup state (server mode only). */
   serverSetup?: ServerSetupState;
-  /** Story 28.6 — record an audit event (auth mode), e.g. git.sync.conflict, server.setup.finished. */
+  /** Record an audit event (auth mode), e.g. git.sync.conflict, server.setup.finished. */
   audit?: (action: string, detail: Record<string, unknown>) => void;
+  /**
+   * The acting branch's checkout and index (accessors over the
+   * request's branch context, see branch/acting-branch.ts); main's outside any
+   * branch. For app state use `ctx.main.root` (or core's `stateDir`, which maps
+   * a worktree to main).
+   */
   dataRepoRoot: string;
   index: IndexDatabase;
+  /** main's checkout, index and state folder (set by buildServerContext). */
+  main?: MainHandles;
+  /** Open branch contexts (worktrees beside main). */
+  branches?: BranchPool;
   validator: SchemaValidator;
   logger: Logger;
   identity?: { name: string; email: string };
   port: number;
   now: () => string;
   /**
-   * Story 7.1 — in-process event hub for batch lifecycle and staged-write
-   * notifications. Story 7.6 will subscribe a `text/event-stream` writer
+   * In-process event hub for batch lifecycle and staged-write
+   * notifications. The `text/event-stream` route subscribes a writer
    * to deliver these events to the SPA's review queue.
    */
   eventHub: StagedWritesEventHub;
   /**
-   * Story 7.2 — per-batch in-memory commit buffer for chunked git commits.
+   * Per-batch in-memory commit buffer for chunked git commits.
    * Stages against an OPEN lifecycle-managed batch defer their git commit
    * to a periodic flush (every CHUNK_SIZE writes) or on `end_batch`. The
    * batches table is the gate — free-form `_batch_id` ids keep
@@ -123,7 +129,7 @@ export interface ServerContext {
   batchCommitBuffer: BatchCommitBuffer;
   /**
    * Single-writer enforcement — releases the per-process PID lockfile at
-   * `<data_repo_root>/.ancestry-manager-state/server.lock`. Wired into the
+   * `<data_repo_root>/.otlet-state/server.lock`. Wired into the
    * graceful-shutdown handler in `index.ts`. Tests that build a context
    * via `buildServerContext` get this auto-populated; tests that
    * construct a `ServerContext` literal can omit it (treated as no-op).
@@ -136,9 +142,9 @@ export interface ServerContext {
    */
   releaseLock?: () => void;
   /**
-   * Story 13.3 — test-only override for per-kind validation rules in the
+   * Test-only override for per-kind validation rules in the
    * `upload_attachment` route. Production always uses `KIND_RULES` from
-   * `@ancestry-manager/core`. Tests inject a shrunken table here (e.g.,
+   * `@otlet/core`. Tests inject a shrunken table here (e.g.,
    * `doc.hard_max = 200` bytes) so they can exercise the per-kind size-cap
    * + practical-cap-warning paths without uploading megabytes.
    *
@@ -146,7 +152,7 @@ export interface ServerContext {
    */
   kindRulesOverride?: { readonly [K in AttachmentKind]: KindRule };
   /**
-   * Story 14.3 — in-process FIFO queue for PDFs deferred from the synchronous
+   * In-process FIFO queue for PDFs deferred from the synchronous
    * extraction path (size > 10 MiB OR page_count > 50). Concurrency 1, no
    * external job system. Populated by `buildServerContext`; tests that
    * construct a ServerContext literal can omit this — `create_attachment`
@@ -155,26 +161,76 @@ export interface ServerContext {
    */
   extractionQueue?: import('./attachments/extraction-queue.js').ExtractionQueue;
   /**
-   * Story 14.4 — one-shot `ffprobe`-in-PATH probe result, cached at server
+   * One-shot `ffprobe`-in-PATH probe result, cached at server
    * startup. `create_attachment.apply()` consults this to decide whether to
    * invoke `extractAvMetadata` for audio/video kinds. Absent on test
    * contexts that build a ctx literal — treated as "not available".
    */
   ffprobeStatus?: import('./attachments/ffprobe-availability.js').FfprobeStatus;
   /**
-   * Story 26.3 — the configured blob store (`[blob_store]` / `ANCESTRY_BLOB_*`),
+   * The configured blob store (`[blob_store]` / `OTLET_BLOB_*`),
    * or undefined when none is configured (binaries stay in git). Nothing
-   * reads or writes through it until Story 26.4.
+   * reads or writes through it unless a store is configured.
    */
   blobStore?: BlobStore;
-  /** Story 26.3 — for S3: the cache + outbox around it (drainer, `outboxStatus()`). */
+  /** For S3: the cache + outbox around it (drainer, `outboxStatus()`). */
   blobCache?: CachedBlobStore;
-  /** Story 26.5 — signed URL lifetime in seconds (default 900). */
+  /** For S3: refuse an upload (507) when the outbox volume would keep less free space than this; 0 or unset = no check. */
+  blobOutboxMinFreeBytes?: number;
+  /** Signed URL lifetime in seconds (default 900). */
   signedUrlSeconds?: number;
-  /** Story 26.5 review — signed URL lifetime for audio, video and PDF (default 21600 = 6 h). */
+  /** Signed URL lifetime for audio, video and PDF (default 21600 = 6 h). */
   signedUrlMediaSeconds?: number;
-  /** Story 26.5 — serve S3 blobs by 302 to a signed URL (default true; `ANCESTRY_BLOB_REDIRECT=off` streams). */
+  /** Serve S3 blobs by 302 to a signed URL (default true; `OTLET_BLOB_REDIRECT=off` streams). */
   blobRedirect?: boolean;
+}
+
+/**
+ * `ctx.dataRepoRoot` / `ctx.index` follow the request's branch,
+ * and `ctx.branches` opens branches beside main. Call once, on main's handles.
+ */
+export function enableBranches(ctx: ServerContext, opts: { maxOpen?: number; idleMinutes?: number } = {}): void {
+  const folder = stateDir(ctx.dataRepoRoot);
+  const main = installBranchAccessors(ctx, folder);
+  // Every live event says its branch (spec §5): events
+  // published while a request acts on a branch of this repo get `branch`.
+  const hub = ctx.eventHub;
+  const publish = hub.publish.bind(hub);
+  hub.publish = (event) => {
+    const bc = actingBranch();
+    if (event.branch !== undefined || !bc || bc.isMain || path.resolve(bc.mainRoot) !== path.resolve(main.root)) return publish(event);
+    return publish({ ...event, branch: bc.name });
+  };
+  ctx.branches = new BranchPool({
+    mainRoot: ctx.dataRepoRoot,
+    mainIndex: ctx.index,
+    mainStateFolder: folder,
+    ...(opts.maxOpen !== undefined ? { maxOpen: opts.maxOpen } : {}),
+    ...(opts.idleMinutes !== undefined ? { idleMs: opts.idleMinutes * 60_000 } : {}),
+    // A crash can leave staging files uncommitted in a
+    // worktree too: commit them (as at start on main) before anyone uses it.
+    recover: async (bc) => {
+      const { recoverOrphanStagingFiles } = await import('./recovery.js');
+      await recoverOrphanStagingFiles({ dataRepoRoot: bc.root, index: bc.index, logger: ctx.logger, ...(ctx.identity ? { identity: ctx.identity } : {}) });
+    },
+    // …and attachments still waiting for extraction on that branch are queued again.
+    opened: (bc) => {
+      const queue = ctx.extractionQueue;
+      if (!queue) return;
+      void import('./attachments/extraction-resume.js')
+        .then(({ resumePendingExtractions }) => runInBranch(bc, () => resumePendingExtractions(ctx, queue)))
+        .catch((err: unknown) => ctx.logger.warn({ err }, 'extraction_resume: branch scan failed'));
+      // The branch index's PDF text (seeded from main's; restored if missing).
+      void import('./attachments/text-restore.js')
+        .then(({ restoreAttachmentTextOnOpen, errorCode }) =>
+          runInBranch(bc, () => restoreAttachmentTextOnOpen(ctx, queue, { where: 'branch' })).catch((err: unknown) =>
+            ctx.logger.warn({ err_code: errorCode(err) }, 'attachment_text_restore: branch restore failed'),
+          ),
+        )
+        .catch(() => undefined);
+    },
+    log: (msg, fields) => ctx.logger.info(fields, msg),
+  });
 }
 
 export interface BuildServerContextOptions {
@@ -189,8 +245,8 @@ export interface BuildServerContextOptions {
   /** Custom now() for deterministic tests. */
   now?: () => string;
   /**
-   * Story 26.3 — blob-store settings (test injection). Default: read from the
-   * environment and `[blob_store]` in `.ancestry-manager.toml`. `null` = none.
+   * Blob-store settings (test injection). Default: read from the
+   * environment and `[blob_store]` in `.otlet.toml`. `null` = none.
    */
   blobStoreConfig?: BlobStoreConfig | null;
 }
@@ -200,8 +256,8 @@ export interface BuildServerContextOptions {
  *
  * Resolution order for `dataRepoRoot`:
  *   1. `options.dataRepoRoot`
- *   2. `ANCESTRY_DATA_REPO_ROOT` env var
- *   3. `.ancestry-manager.toml` `data_repo_root` key (cwd-relative)
+ *   2. `OTLET_DATA_REPO_ROOT` env var
+ *   3. `.otlet.toml` `data_repo_root` key (cwd-relative)
  *
  * If none of those produce a valid directory, throws — the bootstrap script
  * is expected to log a clear message and exit.
@@ -209,21 +265,27 @@ export interface BuildServerContextOptions {
 export async function buildServerContext(
   options: BuildServerContextOptions = {},
 ): Promise<ServerContext> {
-  // Story 28.2 — settings from env > .ancestry-manager.toml > app-written files (ADR-P5 decision 4).
+  // Settings from env > .otlet.toml > app-written files (ADR-P5 decision 4).
   const settings = await loadSettingsSnapshot(process.env);
   const dataRepoRoot = options.dataRepoRoot ?? resolveDataRepoRoot(settings).value;
   if (!dataRepoRoot || dataRepoRoot.length === 0) {
     throw new Error(
-      'data_repo_root is not configured. Set ANCESTRY_DATA_REPO_ROOT env var or add data_repo_root="<path>" to .ancestry-manager.toml.',
+      'data_repo_root is not configured. Set OTLET_DATA_REPO_ROOT env var or add data_repo_root="<path>" to .otlet.toml.',
     );
   }
 
-  // Story 26.6 — read the entity folder layout marker now: an unknown value
+  // Paths under the data repo (and its state folder, which holds
+  // branch worktrees) are printed as <data-repo>/… in every log line.
+  // registerRedactionRoot adds the real path too when the folder exists (server setup registers again once it does).
+  registerRedactionRoot(dataRepoRoot);
+  registerRedactionRoot(stateDir(dataRepoRoot), '<state>');
+
+  // Read the entity folder layout marker now: an unknown value
   // or broken JSON stops startup with its message (never a silent guess).
   repoLayout(dataRepoRoot);
 
   const identity = resolveGitIdentity(settings);
-  // Story 26.3 — blob-store settings. Read (and validated) before anything is
+  // Blob-store settings. Read (and validated) before anything is
   // opened: a BlobConfigError fails startup with its message (never secrets).
   const blobConfig =
     options.blobStoreConfig !== undefined ? options.blobStoreConfig : loadBlobStoreConfig(process.env, settings.tomlText, blobStoreAppLayer(settings));
@@ -235,14 +297,9 @@ export async function buildServerContext(
   // reports parse errors. Standard rule for stdio MCP servers.
   const logger =
     options.logger ??
-    pino(
-      {
-        level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'development' ? 'debug' : 'info'),
-        // Story 28.3 — secrets never reach the log, whatever object carries them.
-        redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' },
-      },
-      process.stderr,
-    );
+    // Secrets never reach the log, whatever object carries them;
+    // Nor record ids, data-repo paths, URL credentials or git argv (child bindings too).
+    createServerLogger(process.env.LOG_LEVEL || (process.env.NODE_ENV === 'development' ? 'debug' : 'info'), process.stderr);
 
   // Single-writer enforcement via PID lockfile. Two MCP servers opening
   // the same data repo would silently deadlock on the next write (WAL
@@ -250,9 +307,9 @@ export async function buildServerContext(
   // message instead. In-memory test mode bypasses (each test has its
   // own context). Returns a release function the caller wires into the
   // shutdown path.
-  // Story 28.3 review: validate the state folder on purpose (not as a side effect of a log line).
+  // Validate the state folder on purpose (not as a side effect of a log line).
   stateDir(dataRepoRoot);
-  // Story 28.3 — where each setting came from (never a value of a secret).
+  // Where each setting came from (never a value of a secret).
   try {
     logger.info({ settings: settingsSources(settings, dataRepoRoot, options.dataRepoRoot !== undefined) }, 'settings');
   } catch (err) {
@@ -262,6 +319,22 @@ export async function buildServerContext(
   let releaseLock: () => void = () => {};
   if (!options.useInMemoryIndex) {
     releaseLock = await acquireServerLock(dataRepoRoot);
+  }
+
+  // The checkout stays on main; other branches open beside it.
+  if (await isGitWorkTree(dataRepoRoot)) {
+    try {
+      const moved = await ensureMainCheckout(dataRepoRoot);
+      if (moved.action === 'moved-to-main') logger.warn({ previous_branch_key: moved.previous_branch_key }, 'branches: the data repo was on another branch and is now on main; open that branch from the branch switcher');
+      const migrated = await migrateDiscardedRefs(dataRepoRoot);
+      if (migrated > 0) logger.info({ count: migrated }, 'branches: kept discarded branch tips as tags');
+      // `snap/…` always means a snapshot: older branches of that name are shadowed (count only, no names).
+      const shadowed = await countShadowedSnapshotBranches(dataRepoRoot);
+      if (shadowed > 0) logger.warn({ count: shadowed }, 'branches: some local branches are named snap/… and cannot be opened (the name means a snapshot); rename them with git');
+    } catch (err) {
+      releaseLock();
+      throw err;
+    }
   }
 
   const index = options.useInMemoryIndex
@@ -278,7 +351,7 @@ export async function buildServerContext(
     } catch (err) {
       logger.warn({ err: (err as Error).message }, 'index: could not fill the collection tables; run pnpm index:rebuild');
     }
-    // Story 32.7 — attachments named by their file name (indexes built before had none).
+    // Attachments named by their file name (indexes built before had none).
     try {
       const named = await backfillAttachmentNames(index, dataRepoRoot);
       if (named.ran) logger.info({ attachments: named.attachments }, 'index: named the attachments by file name (one-time)');
@@ -290,9 +363,9 @@ export async function buildServerContext(
   const validator = new SchemaValidator();
   await validator.init();
 
-  // Story 7.1: in-process event hub. Listener errors flow to the logger
+  // In-process event hub. Listener errors flow to the logger
   // at warn-level so a broken downstream subscriber (e.g., a slow SSE
-  // consumer in Story 7.6) doesn't disrupt the write path.
+  // consumer) doesn't disrupt the write path.
   const eventHub = new StagedWritesEventHub({
     onListenerError: (err, event) => {
       logger.warn(
@@ -302,15 +375,15 @@ export async function buildServerContext(
     },
   });
 
-  // Story 7.2: per-batch chunked-commit buffer. Default chunk size 10;
+  // Per-batch chunked-commit buffer. Default chunk size 10;
   // overridable via env var for operations tuning.
-  const chunkSizeEnv = process.env.ANCESTRY_BATCH_CHUNK_SIZE;
+  const chunkSizeEnv = process.env.OTLET_BATCH_CHUNK_SIZE;
   const chunkSize = chunkSizeEnv ? Number.parseInt(chunkSizeEnv, 10) : 10;
   const batchCommitBuffer = new BatchCommitBuffer({
     chunkSize: Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : 10,
   });
 
-  // Story 7.2: startup-recovery for orphaned uncommitted staging files.
+  // Startup-recovery for orphaned uncommitted staging files.
   // If the previous server process crashed mid-batch (chunked-commit
   // pending), the staging files are on disk but uncommitted. Rollup-
   // commit them now so subsequent stages don't accidentally bundle them
@@ -339,27 +412,29 @@ export async function buildServerContext(
     batchCommitBuffer,
     releaseLock,
   };
+  enableBranches(ctx, resolveBranchPoolSettings(settings));
 
-  // Story 26.4 — remove attachment temp files a crash left behind (upload spools, accessor copies).
+  // Remove attachment temp files a crash left behind (upload spools, accessor copies).
   try {
-    const { sweepAttachmentTemp } = await import('@ancestry-manager/core');
+    const { sweepAttachmentTemp } = await import('@otlet/core');
     const removed = await sweepAttachmentTemp(dataRepoRoot);
     if (removed > 0) logger.info({ removed }, 'removed stale attachment temp files');
   } catch (err) {
     logger.warn({ err }, 'attachment temp sweep failed; continuing');
   }
 
-  // Story 26.3 — open the configured blob store (S3 behind the cache + outbox).
+  // Open the configured blob store (S3 behind the cache + outbox).
   // The drainer is started by index.ts once the server listens.
   try {
-    const configured = await openConfiguredBlobStore({ config: blobConfig, dataRepoRoot, logger });
+    const configured = await openConfiguredBlobStore({ config: blobConfig, dataRepoRoot, logger, uploadMode: 'background' });
     if (configured) {
       ctx.blobStore = configured.store;
       if (configured.cached) ctx.blobCache = configured.cached;
+      if (configured.outboxMinFreeBytes !== undefined) ctx.blobOutboxMinFreeBytes = configured.outboxMinFreeBytes;
       ctx.signedUrlSeconds = configured.signedUrlSeconds;
       ctx.signedUrlMediaSeconds = configured.signedUrlMediaSeconds;
       ctx.blobRedirect = configured.redirect;
-      // Story 26.5 — thumbnails now live in the store (derived blobs); the old
+      // Thumbnails now live in the store (derived blobs); the old
       // folder is derived state nobody reads any more. Remove it once.
       // Once (a marker records it): records without a usable sha256 still use the folder afterwards.
       const marker = path.join(stateDir(dataRepoRoot), 'thumbs-retired');
@@ -379,7 +454,7 @@ export async function buildServerContext(
     throw err;
   }
 
-  // Story 14.3 — instantiate the extraction queue + scan for pending PDFs
+  // Instantiate the extraction queue + scan for pending PDFs
   // left over from a previous crash. Resume is non-fatal; the server starts
   // either way.
   const { ExtractionQueue } = await import('./attachments/extraction-queue.js');
@@ -390,8 +465,18 @@ export async function buildServerContext(
   } catch (err) {
     logger.warn({ err }, 'extraction_resume: top-level error — continuing startup');
   }
+  // PDF text of an index built anew: from the text cache, and the
+  // PDFs still missing read again, all in the background (the server does not
+  // wait for it; the restore yields between chunks). Counts-only log; an
+  // error is logged by its code only (a message can carry a path, 35.6).
+  {
+    const { restoreAttachmentTextOnOpen, errorCode } = await import('./attachments/text-restore.js');
+    void restoreAttachmentTextOnOpen(ctx, ctx.extractionQueue, { where: 'start' }).catch((err: unknown) => {
+      logger.warn({ err_code: errorCode(err) }, 'attachment_text_restore: failed — continuing; run pnpm index:rebuild');
+    });
+  }
 
-  // Story 14.4 — one-shot ffprobe-availability probe. Result attached to
+  // One-shot ffprobe-availability probe. Result attached to
   // ctx; never re-probed (server restart picks up newly-installed binaries).
   const { probeFfprobeAvailability } = await import('./attachments/ffprobe-availability.js');
   try {
@@ -407,18 +492,9 @@ export async function buildServerContext(
       },
       'ffprobe_probe',
     );
-    // Review patch P2 (H1) — pin fluent-ffmpeg's runtime binary to the probed
-    // one. Without this, fluent-ffmpeg re-searches PATH on each invocation;
-    // PATH mutation or FFPROBE_PATH appearing post-probe would resolve to a
-    // DIFFERENT binary than was probed. Also closes the Windows `.bat`-in-
-    // PATHEXT surface (review L12) since we now ignore PATH entirely at
-    // runtime.
-    if (ctx.ffprobeStatus.available) {
-      const ffmpegModule = await import('fluent-ffmpeg');
-      (ffmpegModule.default as unknown as {
-        setFfprobePath: (p: string) => void;
-      }).setFfprobePath(ctx.ffprobeStatus.binary_path);
-    }
+    // `create_attachment` runs
+    // `ctx.ffprobeStatus.binary_path` itself, so the binary run is always the
+    // one probed here; PATH is never searched again at run time.
   } catch (err) {
     logger.warn({ err }, 'ffprobe_probe: top-level error — assuming not_in_path');
     ctx.ffprobeStatus = { available: false, reason: 'spawn_error' };
@@ -429,7 +505,7 @@ export async function buildServerContext(
 
 /**
  * Acquire the per-process PID lockfile under
- * `<data_repo_root>/.ancestry-manager-state/server.lock`.
+ * `<data_repo_root>/.otlet-state/server.lock`.
  *
  * Behavior:
  *   - If the lockfile doesn't exist: create it exclusively (O_EXCL) with
@@ -453,8 +529,8 @@ export async function buildServerContext(
 const heldLocks = new Set<string>();
 
 export async function acquireServerLock(dataRepoRoot: string): Promise<() => void> {
-  // Story 28.2 review: one lock per repo, always in the repo's own (ignored) state
-  // folder, so a server and a CLI with different ANCESTRY_STATE_DIR still see each other.
+  // One lock per repo, always in the repo's own (ignored) state
+  // folder, so a server and a CLI with different OTLET_STATE_DIR still see each other.
   const lockPath = serverLockPath(dataRepoRoot);
   const lockDir = path.dirname(lockPath);
   await mkdir(lockDir, { recursive: true });
@@ -488,7 +564,7 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
         continue;
       }
       const existingPid = holder.pid;
-      // Story 28.4: our own pid in a lock this process doesn't hold is a leftover from a killed
+      // Our own pid in a lock this process doesn't hold is a leftover from a killed
       // earlier run that had the same pid (containers number processes from 1 on every start).
       if (existingPid === myPid && !heldLocks.has(lockPath)) {
         try {
@@ -503,7 +579,7 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
       const alive = lockHolderAlive(holder);
       if (alive) {
         throw new Error(
-          `ancestry-manager server is already running (pid ${existingPid}) against data_repo_root=${dataRepoRoot}. Stop the other process or point this one at a different data_repo_root.`,
+          `otlet server is already running (pid ${existingPid}) against data_repo_root=${dataRepoRoot}. Stop the other process or point this one at a different data_repo_root.`,
         );
       }
       // Stale: silently overwrite and continue (standard Unix pidfile

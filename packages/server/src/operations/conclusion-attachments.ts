@@ -1,9 +1,9 @@
-import { findStagedAttachmentInBatch, getEntityRow } from '@ancestry-manager/core';
+import { findStagedAttachmentInBatch, getEntityRow } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { OperationExecutionCtx } from './types.js';
 
 /**
- * Story 21.5 — every AT- id put on a fact must be an existing Attachment, or
+ * Every AT- id put on a fact must be an existing Attachment, or
  * one being created (create_attachment) in the same _batch_id.
  */
 export async function checkFactAttachments(

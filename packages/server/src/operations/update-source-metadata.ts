@@ -1,6 +1,6 @@
 import { readEntity, type TransactionContext,
   validateDateValue,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -17,11 +17,11 @@ const TAGS_MAX_COUNT = 200;
 const TAG_MAX_LENGTH = 200;
 
 /**
- * Story 3.4 — fields the SPA's metadata editor is allowed to touch.
+ * Fields the SPA's metadata editor is allowed to touch.
  *
  * Whitelisted at the op boundary so callers can't sneak `id`, `created`,
  * `created_by`, `regions`, `evidence`, or any other system-owned field
- * through `frontmatter` (Story 2.6 review patch P14 lesson — reject extra
+ * through `frontmatter` (lesson — reject extra
  * properties at parseArgs, not in stage()).
  */
 const EDITABLE_FIELDS = [
@@ -330,10 +330,10 @@ export const updateSourceMetadataOperation: OperationDefinition<
     const merged: Record<string, unknown> = { ...source.frontmatter, ...(payload.frontmatter as Record<string, unknown>) };
     // document_date: null clears it.
     if (merged.document_date === null) delete merged.document_date;
-    // Merge semantics (Story 3.4):
+    // Merge semantics:
     //   - scalar fields and the DateValue object: REPLACE
-    //   - tags array: REPLACE (form is authoritative — Open Question 3 of
-    //     the story explicitly chose replace over union)
+    //   - tags array: REPLACE (form is authoritative; replace was chosen
+    //     over union)
     // We never *concat* arrays — the user removing a tag from the form is
     // an explicit deletion that union-merge would silently undo.
     tx.writeEntity('source', {

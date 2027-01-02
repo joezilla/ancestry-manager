@@ -1,5 +1,5 @@
 /**
- * Story 23.1 / 23.6 — the tree-quality engine. Pure: no file or index access.
+ * The tree-quality engine. Pure: no file or index access.
  *
  *   analyzeBase(input)        → per-person issues that don't depend on whose
  *                               tree it is (everything except no-parents)

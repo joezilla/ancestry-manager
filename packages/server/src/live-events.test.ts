@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newPersonId, type ChangedEvent, type StagedWriteEvent } from '@ancestry-manager/core';
+import { newPersonId, type ChangedEvent, type StagedWriteEvent } from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { buildDefaultRegistry } from './operations/index.js';

@@ -1,13 +1,13 @@
 import { createReadStream } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newFrontmatterBase, initializeDataRepo, writeEntityFile } from '../canonical-store/write.js';
 import { git } from '../git/exec.js';
 import { gitInit } from '../git/commit.js';
+import { buildTemplate, copyTemplate, type TemplateHandle } from '../git/test-repo.js';
 import { newAttachmentId, newPersonId, newSourceId, newRequestId } from '../ids/index.js';
 import { buildStagingBody, serializeStagingFile } from '../staging/serialize.js';
 import type { StagedWriteFrontmatter } from '../staging/types.js';
@@ -131,9 +131,20 @@ describe('full export and import (Story 26.8)', () => {
   let root: string;
   let repo: string;
 
+  // The synthetic repo is built once; each test works on its own copy (its remote URL is not a path).
+  let template: TemplateHandle | undefined;
+  beforeAll(async () => {
+    template = await buildTemplate('ancestry-backup-template-', async (dir) => {
+      await makeRepo(dir);
+    });
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
+
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'ancestry-backup-'));
-    repo = await makeRepo(root);
+    root = await copyTemplate(template!.dir, 'ancestry-backup-');
+    repo = path.join(root, 'data');
   });
 
   afterEach(async () => {
@@ -512,14 +523,25 @@ describe('export modes: data-only and full with blobs (Story 26.7 T10a)', () => 
   const B = Buffer.from('scan B, a census page — longer');
   const T = Buffer.from('a text transcript kept in git');
 
+  // Built once (the repo plus four blob records); each test works on its own copy.
+  let template: TemplateHandle | undefined;
+  beforeAll(async () => {
+    template = await buildTemplate('ancestry-backup-modes-template-', async (dir) => {
+      const r = await makeRepo(dir);
+      await writeRecord(r, A);
+      await writeRecord(r, A); // two records, one file
+      await writeRecord(r, B);
+      await writeRecord(r, T, 'git');
+      await commitAll(r, 'blob records');
+    });
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
+
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'ancestry-backup-modes-'));
-    repo = await makeRepo(root);
-    await writeRecord(repo, A);
-    await writeRecord(repo, A); // two records, one file
-    await writeRecord(repo, B);
-    await writeRecord(repo, T, 'git');
-    await commitAll(repo, 'blob records');
+    root = await copyTemplate(template!.dir, 'ancestry-backup-modes-');
+    repo = path.join(root, 'data');
   });
 
   afterEach(async () => {

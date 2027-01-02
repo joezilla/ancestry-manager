@@ -1,6 +1,6 @@
 import type { IndexDatabase } from './database.js';
 
-/** Story 22.1 — a to-do row from the derived `todos` table. */
+/** A to-do row from the derived `todos` table. */
 export interface TodoRow {
   id: string;
   subject_id: string;
@@ -11,7 +11,7 @@ export interface TodoRow {
   created: string | null;
   updated: string | null;
   created_by: string | null;
-  /** Story 23.4: the quality check that raised it, if any. */
+  /** The quality check that raised it, if any. */
   check_id: string | null;
 }
 
@@ -56,12 +56,7 @@ export function listTodos(idx: IndexDatabase, filter: ListTodosFilter = {}): { r
   return { rows, total };
 }
 
-/** Open to-do counts per subject (for badges). */
-export function countOpenTodos(idx: IndexDatabase, subjectId: string): number {
-  return (idx.db.prepare("SELECT COUNT(*) AS n FROM todos WHERE subject_id = ? AND status = 'open'").get(subjectId) as { n: number }).n;
-}
-
-/** Story 23.4 — open to-dos per subject: total, and which quality checks they cover. */
+/** Open to-dos per subject: total, and which quality checks they cover. */
 export function openTodoIndex(idx: IndexDatabase): Map<string, { count: number; checks: Set<string> }> {
   const out = new Map<string, { count: number; checks: Set<string> }>();
   const rows = idx.db

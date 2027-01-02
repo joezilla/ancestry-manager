@@ -4,7 +4,7 @@ import { ConclusionCard } from './ConclusionCard';
 import type { Conclusion, DateValue, Surety } from '../types';
 
 /**
- * Story 12.5 AC2 — `<NameFormCard>`: per-name-Conclusion editor.
+ * `<NameFormCard>`: per-name-Conclusion editor.
  *
  * For EXISTING name conclusions: name + form picker + "when in use"
  * date editor render read-only; only reasoning + preferred are
@@ -144,14 +144,14 @@ export function NameFormCard({ state, isOnlyForFact, onChange, onDelete }: NameF
           fullWidth
           slotProps={{ htmlInput: { 'aria-label': `name for ${conclusionId}` } }}
         />
-        {/* Review patch (H4) — form picker is rendered for design
+        {/* Form picker is rendered for design
             fidelity but DISABLED in v0.5. The conclusion schema's
             qualifiers allowlist permits only start_time/end_time, so
             persisting `form` requires either a schema extension OR
             encoding the form into the conclusion's value/reasoning. To
             avoid silently losing data, the picker is disabled with a
             tooltip; the curator can still see the design but knows the
-            field isn't persisted yet. Tracked as Story 12.6/12.7 follow-up. */}
+            field isn't persisted yet. */}
         <Tooltip title="Form selection arrives in a future story (requires conclusion-qualifier schema extension)">
           <span>
             <TextField

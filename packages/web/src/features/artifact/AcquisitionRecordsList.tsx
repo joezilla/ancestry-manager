@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -13,6 +12,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { EntityLink, ProvenanceBadge, Icon } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
 import { renderCitations } from '../../ui/render-citations';
@@ -26,7 +26,7 @@ import { AcquisitionRecordEditor } from './AcquisitionRecordEditor';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 4.3 — read-side list for `acquisition_records[]`. Sorts by `date`
+ * Read-side list for `acquisition_records[]`. Sorts by `date`
  * (open-ended `date` sorts to the bottom); within same-date, by `id`.
  * Hosts the `<AcquisitionRecordEditor>` dialog for add/edit and a confirm
  * dialog for delete. Backstory renders as plain text in v0.5 (markdown
@@ -252,7 +252,7 @@ export function AcquisitionRecordsList({
         isSaving={disabled}
       />
 
-      <Dialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
+      <AppDialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
         <DialogTitle>Remove this acquisition record?</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -265,7 +265,7 @@ export function AcquisitionRecordsList({
             Remove record
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Box>
   );
 }

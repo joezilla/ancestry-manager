@@ -1,15 +1,15 @@
 /**
- * Story 26.4b — the Storage maintenance screen's HTTP routes. Human-only:
+ * The Storage maintenance screen's HTTP routes. Human-only:
  * these are not MCP tools and not in the operation registry (deleting blobs
  * stays off MCP, owner decision in 26.4).
  *
  *   GET  /api/blobs/audit                      -> auditBlobs (no verify: CLI only)
  *   GET  /api/blobs/unreferenced?grace_days=N  -> findUnreferencedBlobs
  *   POST /api/blobs/delete_unreferenced        { sha256s, confirmed: true } -> deleteUnreferencedBlobs
- *   GET  /api/blobs/content/:sha256            -> one stored file's bytes (Story 32.7: view an unused file)
- *   GET  /api/blobs/verify/:sha256             -> verifyStoredBlob (Story 32.7: check one file)
+ *   GET  /api/blobs/content/:sha256            -> one stored file's bytes (view an unused file)
+ *   GET  /api/blobs/verify/:sha256             -> verifyStoredBlob (check one file)
  *
- * Story 32.7 — the audit names the attachments it lists (`attachments`), and
+ * The audit names the attachments it lists (`attachments`), and
  * the unused-file list carries what history knows about each file (`last_known`).
  *
  * Guards (like the settings routes): the client must be this machine, the
@@ -39,9 +39,12 @@ import {
   notOnMainReason,
   upstreamName,
   upstreamStatus,
+  remoteTipsForGc,
+  remoteTipsUnreadMessage,
   verifyStoredBlob,
   withRepoWriteLock,
-} from '@ancestry-manager/core';
+  safeErrorSummary,
+} from '@otlet/core';
 import { attachmentInfo, lastKnownInfo } from './blob-maintenance-names.js';
 import { detectMimeFromStream } from './upload-attachment-validate.js';
 import { RangeNotSatisfiableError, sendRanged, servedType } from '../attachments/serving-policy.js';
@@ -49,19 +52,18 @@ import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { hostAllowed, isLoopbackIp } from '../transport/http-exposure.js';
+import { DEFAULT_LOCAL_HOSTS, FORWARDING_HEADERS, isCrossSite, originAllowed } from '../transport/local-origin-guard.js';
 import { BlobGcGateTimeoutError, blobGcGate } from '../attachments/blob-gc-gate.js';
 import { actingIdentityOpt } from '../auth/acting.js';
 
-const DEFAULT_ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 /** Most blobs one delete request may name (the screen sends what it listed). */
 export const DELETE_UNREFERENCED_MAX = 10_000;
 const SHA256 = /^[0-9a-f]{64}$/;
-const FORWARDING_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip'] as const;
 /** How long a delete waits for in-flight uploads before answering busy (it holds nothing meanwhile). */
 export const GC_GATE_WAIT_MS = 30_000;
 
 export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerContext, opts: { allowedHosts?: readonly string[] | undefined; authMode?: boolean } = {}): void {
-  const allowedHosts = [...(opts.allowedHosts ?? DEFAULT_ALLOWED_HOSTS)];
+  const allowedHosts = [...(opts.allowedHosts ?? DEFAULT_LOCAL_HOSTS)];
 
   const guard = (request: FastifyRequest, reply: FastifyReply, needsJson: boolean): boolean => {
     const forbid = (why: string) => {
@@ -74,22 +76,14 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     // from this machine", which can't hold behind Docker's port mapping.
     if (!opts.authMode) {
       if (!isLoopbackIp(request.ip) || !hostAllowed(request.headers.host, allowedHosts)) return forbid('not addressed to this machine');
-      // Review fix: a reverse proxy on this machine (tailscale serve, cloudflared,
+      // A reverse proxy on this machine (tailscale serve, cloudflared,
       // Caddy) makes remote clients look local — refuse anything forwarded.
       if (FORWARDING_HEADERS.some((h) => request.headers[h] !== undefined)) return forbid('forwarded through a proxy');
     }
-    // Review fix: a page on another site can't drive these routes from a local browser.
-    if (request.headers['sec-fetch-site'] === 'cross-site') return forbid('sent from another site');
-    const origin = request.headers.origin;
-    if (origin !== undefined && !opts.authMode) {
-      let originHost = '';
-      try {
-        originHost = new URL(origin).host;
-      } catch {
-        // unparseable origin ("null") — refused below
-      }
-      if (!originHost || !hostAllowed(originHost, allowedHosts)) return forbid('sent from another origin');
-    }
+    // A page on another site can't drive these routes from a local browser.
+    // The same checks as the global local-mode guard (transport/local-origin-guard.ts).
+    if (isCrossSite(request.headers)) return forbid('sent from another site');
+    if (!opts.authMode && !originAllowed(request.headers.origin, allowedHosts)) return forbid('sent from another origin');
     if (needsJson && !String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
       sendProblem(reply, problem({ type: ERROR_TYPES.validation, title: 'Unsupported media type', status: 415, detail: 'blob maintenance: send application/json', requestId: request.requestId }));
       return false;
@@ -183,23 +177,40 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       }
       graceDays = Number(raw);
     }
-    const report = await findUnreferencedBlobs(actx(), graceDays !== undefined ? { graceDays } : {});
+    // Storage review (2027-01-01): the list is checked against the remote's branches
+    // and tags, as the delete is, so a file used only on GitHub is never shown as unused.
+    // When the remote can't be read the list says so (and the delete refuses anyway).
+    let remote_unchecked: string | null = null;
+    let tips: Awaited<ReturnType<typeof remoteTipsForGc>> | null = null;
+    try {
+      tips = await remoteTipsForGc(ctx.dataRepoRoot);
+      if (tips.unread > 0) remote_unchecked = remoteTipsUnreadMessage(tips.unread, tips.remote);
+    } catch (err) {
+      remote_unchecked = 'the branches and tags on GitHub could not be read, so files used only there may be listed here';
+      request.log.warn({ request_id: request.requestId, err: (err as Error).message.split('\n')[0] }, 'blobs/unreferenced: could not read the remote tips');
+    }
+    let report: Awaited<ReturnType<typeof findUnreferencedBlobs>>;
+    try {
+      report = await findUnreferencedBlobs(actx(), { ...(graceDays !== undefined ? { graceDays } : {}), ...(tips && tips.tips.length ? { extraTips: tips.tips } : {}) });
+    } finally {
+      await tips?.release();
+    }
     // What a delete would be checked against (local lookup, no fetch), so the screen can say so beforehand.
     let upstream: { name: string | null; remotes: boolean; problem?: string };
     try {
       const n = await upstreamName(ctx.dataRepoRoot);
       upstream = n.upstream !== null ? { name: n.upstream, remotes: true } : { name: null, remotes: n.remotes, ...(n.reason ? { problem: n.reason } : {}) };
     } catch (err) {
-      upstream = { name: null, remotes: true, problem: (err as Error).message };
+      upstream = { name: null, remotes: true, problem: safeErrorSummary(err) };
     }
-    // Story 32.7 — names, types and last use from the data repo's history.
+    // Names, types and last use from the data repo's history.
     let last_known: Awaited<ReturnType<typeof lastKnownInfo>> = {};
     try {
       last_known = await lastKnownInfo(ctx.dataRepoRoot, ctx.index, [...report.deletable, ...report.within_grace, ...report.age_unknown].map((b) => b.sha256));
     } catch (err) {
       request.log.warn({ request_id: request.requestId, err: (err as Error).message }, 'blobs/unreferenced: could not read the history for file names');
     }
-    // Story 31.2/32.7 — off main, files used only on main look unused (and the delete is refused): say so up front.
+    // Off main, files used only on main look unused (and the delete is refused): say so up front.
     let branch: string | null = null;
     try {
       const why = await notOnMainReason(ctx.dataRepoRoot);
@@ -207,7 +218,8 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     } catch {
       // unknown: the delete re-checks
     }
-    return { ...report, upstream, last_known, off_main_branch: branch };
+    // Files used on other branches count as used (core audit), so other branches no longer block a delete.
+    return { ...report, upstream, last_known, off_main_branch: branch, remote_unchecked };
   });
 
   app.post('/api/blobs/delete_unreferenced', async (request, reply) => {
@@ -224,9 +236,11 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
 
     const refuse = (title: string, detail: string) =>
       sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title, status: 409, detail, requestId: request.requestId }));
-    // Story 31.2: only on main (another branch hides records used only on main).
+    // Only on main (another branch hides records used only on main).
     const offMain = await notOnMainReason(ctx.dataRepoRoot);
     if (offMain) return refuse('Not on the main branch', offMain);
+    // Files used at the tip of any branch, snapshot or kept tip, or
+    // in an open branch's folder, are referenced (core audit): branches no longer block.
     let upstream: string | null;
     try {
       const status = await upstreamStatus(ctx.dataRepoRoot);
@@ -248,6 +262,19 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     // every other write. Inside both, re-check the local ahead/behind count:
     // a commit may have landed since the fetch. The gated upload section
     // never takes the repo write lock (so this order cannot deadlock).
+    // Every branch and tag on the remote (another copy's, or one deleted
+    // here but kept there) counts: its tips are read, fetched if missing; unreadable ones refuse.
+    let remoteTips: Awaited<ReturnType<typeof remoteTipsForGc>>;
+    try {
+      remoteTips = await remoteTipsForGc(ctx.dataRepoRoot);
+    } catch (err) {
+      if (err instanceof UpstreamFetchError) return refuse('Could not check this copy is up to date', `${err.message}; nothing was deleted`);
+      return refuse('Could not read the branches and tags on GitHub', 'the remote could not be listed or fetched, so files used only on its branches or snapshots could look unused (nothing was deleted)');
+    }
+    if (remoteTips.unread > 0) {
+      await remoteTips.release();
+      return refuse('Could not read the branches and tags on GitHub', remoteTipsUnreadMessage(remoteTips.unread, remoteTips.remote));
+    }
     let result;
     try {
       result = await blobGcGate(ctx).exclusive(
@@ -259,7 +286,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
             }
             return deleteUnreferencedBlobs(
               { ...actx(), index: ctx.index, validator: ctx.validator, ...actingIdentityOpt(ctx) },
-              { sha256s: shas, confirmed: true },
+              { sha256s: shas, confirmed: true, extraTips: remoteTips.tips },
             );
           }),
         { timeoutMs: GC_GATE_WAIT_MS },
@@ -272,6 +299,8 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       }
       if (err instanceof UpstreamFetchError) return refuse('Could not check this copy is up to date', `${err.message}; nothing was deleted`);
       throw err;
+    } finally {
+      await remoteTips.release();
     }
     if ('refused' in result) return refuse('This copy is not up to date', result.refused);
     request.log.info({ request_id: request.requestId, deleted: result.deleted.length, skipped: result.skipped.length, reclaimed_bytes: result.reclaimed_bytes }, 'blob clean-up from the maintenance screen');

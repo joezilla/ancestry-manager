@@ -1,10 +1,9 @@
 /**
- * Story 14.5 — shared upload helpers extracted from SourceUploadModal so
+ * Shared upload helpers extracted from SourceUploadModal so
  * ArtifactUploadModal can reuse the kind-aware upload pattern without
  * duplicating the per-MIME / per-extension lookup tables.
  *
- * Originally introduced in Story 13.7 inside SourceUploadModal. Story 14.5
- * lifts these into a per-modal-shared module — both modals now import from
+ * Originally written inside SourceUploadModal, then lifted into a per-modal-shared module — both modals now import from
  * here; no per-file behavior change for SourceUploadModal.
  */
 
@@ -13,7 +12,7 @@ import { KIND_RULES, kindForMime, type AttachmentKind } from './attachment-rules
 /**
  * `<input accept>` value derived from `KIND_RULES` so the modal advertises
  * every supported MIME without a hardcoded duplicate list. Server validates
- * the actual content via magic-byte sniff (Story 13.3).
+ * the actual content via magic-byte sniff.
  */
 export const ACCEPT_ATTR = Object.values(KIND_RULES)
   .flatMap((r) => r.mimes)
@@ -59,7 +58,7 @@ function kindForExt(name: string): AttachmentKind | null {
   return KIND_FOR_EXT[ext] ?? null;
 }
 
-/** Detect AttachmentKind from a browser File (Story 13.7 AC #4). */
+/** Detect AttachmentKind from a browser File. */
 export function kindForFile(file: File): AttachmentKind {
   if (file.type) {
     const k = kindForMime(file.type);

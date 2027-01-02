@@ -18,18 +18,19 @@
  * Keyboard: ⌘K / Ctrl+K focuses the box from anywhere; ↑ ↓ move through the
  * options; Enter picks (or picks the first person as soon as results arrive).
  *
- * Narrow screens (below `md`, Rootline 2.0 Story 32.2): the box collapses to a
+ * Narrow screens (below `md`, Otlet 2.0): the box collapses to a
  * search icon; tapping it opens the box across the header, with a close
  * button. Escape or picking an option collapses it again.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../ui/useAppNavigate';
 import { useQuery } from '@tanstack/react-query';
 import { searchEntities } from '../api/search';
 import { listSmartGroups } from '../api/smart-groups';
 import { getRecentEdits } from '../api/entities';
 import { routeForEntity } from '../features/search/entity-route';
 import { useSearchKeyboard } from '../features/search/use-search-keyboard';
+import { ChangeMark } from '../ui/ChangeMark';
 
 interface PersonHit {
   id: string;
@@ -46,6 +47,8 @@ type Option =
       to: string;
       icon: string;
       meta?: string;
+      /** The record the option opens (its branch marker shows). */
+      record?: string;
     };
 
 const TYPE_ICON: Record<string, string> = {
@@ -96,6 +99,7 @@ function useQuickLinks(enabled: boolean): Option[] {
       to: routeForEntity(r.id)!,
       icon: TYPE_ICON[r.type] ?? 'description',
       meta: r.type,
+      record: r.id,
     });
   }
   out.push({
@@ -305,6 +309,11 @@ export function ShellSearch() {
                     </span>
                     <span>{o.label}</span>
                     {o.meta && <span className="sh-opt-m">{o.meta}</span>}
+                    {o.record && (
+                      <span className="sh-opt-mark">
+                        <ChangeMark id={o.record} iconOnly inRow testId={`search-change-mark-${o.record}`} />
+                      </span>
+                    )}
                   </button>
                 </div>
               ) : o.kind === 'person' ? (
@@ -323,6 +332,9 @@ export function ShellSearch() {
                     person
                   </span>
                   <span>{o.p.name}</span>
+                  <span className="sh-opt-mark">
+                    <ChangeMark id={o.p.id} iconOnly inRow testId={`search-change-mark-${o.p.id}`} />
+                  </span>
                 </button>
               ) : (
                 <div key="all" role="presentation">

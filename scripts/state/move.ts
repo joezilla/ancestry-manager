@@ -1,5 +1,5 @@
 /**
- * Story 28.2 — `pnpm state:move --to <absolute dir> [--data-repo <path>]`
+ * `pnpm state:move --to <absolute dir> [--data-repo <path>]`
  * (server-deployment-spec §5). Moves the app's state folder (index, auth
  * database, MCP settings, blob cache and upload queue …) out of the data repo,
  * for example before running the app in a container with a `/state` volume.
@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { StateMoveError, moveStateDir } from '@ancestry-manager/core';
+import { StateMoveError, moveStateDir } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
 import { resolveDataRepoRoot } from '../shared.js';
@@ -32,7 +32,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     say(`copied ${result.databases} database(s) and ${result.files} other file(s) (${(result.bytes / 1e6).toFixed(1)} MB) to ${result.to}`, 'state');
     if (result.movedAside) say(`the old folder is kept at ${result.movedAside}; delete it once the app runs from the new place`, 'state');
     if (result.warning) say(result.warning, 'state');
-    process.stdout.write(`export ANCESTRY_STATE_DIR=${JSON.stringify(result.to)}\n`);
+    process.stdout.write(`export OTLET_STATE_DIR=${JSON.stringify(result.to)}\n`);
   } catch (err) {
     fail(err, USAGE, 'state');
   }

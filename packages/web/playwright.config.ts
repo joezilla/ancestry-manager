@@ -1,14 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Rootline 2.0, Story 32.6 — real-browser checks at phone, tablet and desktop
+ * Otlet 2.0, Story 32.6 — real-browser checks at phone, tablet and desktop
  * widths (docs/ui/ui-rules.md §4.8): no page scrolls sideways, every menu
  * destination can be reached, Back returns to where you were.
  *
- *   pnpm build && pnpm --filter @ancestry-manager/web e2e
+ *   pnpm build && pnpm --filter @otlet/web e2e
  *
  * Runs against a scratch archive with invented records (e2e/serve.mjs), never
  * the owner's data.
+ *
+ * Story 35.15: a CI retry can pass (every spec names what it creates per
+ * project and try, e2e/helpers.ts `runTag`), no fixed sleeps (`open` waits for
+ * the screen to settle), and the server runs in an isolated environment.
  */
 const PORT = Number(process.env.E2E_PORT ?? 3997);
 
@@ -27,8 +31,19 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     env: { E2E_PORT: String(PORT) },
+    // Review: SIGTERM, not SIGKILL, so serve.mjs stops the server and removes its temp folder.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
   },
   projects: [
+    // Story 35.15 — ui-rules: every page works from 360 px. The narrowest phones run
+    // the checks tagged @narrow (every route's sideways check, the menu, the person
+    // header, the branch and snapshot banners, a full-screen dialog), not the
+    // stateful flows, which the 390 px project already covers at phone layout.
+    {
+      name: 'phone-360',
+      grep: /@narrow/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 360, height: 800 }, hasTouch: true },
+    },
     {
       name: 'phone',
       use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true },

@@ -5,11 +5,12 @@ import Database, { type Database as DatabaseType } from 'better-sqlite3';
 import { ulid } from 'ulid';
 import { STATE_DIR_GITIGNORE } from '../index-db/database.js';
 import { stateDir } from '../config/paths.js';
+import { applyPreferencesPatch, cleanPreferences, type Preferences, type PreferencesPatch } from './preferences.js';
 
 /**
- * Story 27.2 — the identity store `auth.db` (ADR-P4 decision 2, spec §2).
+ * The identity store `auth.db` (ADR-P4 decision 2, spec §2).
  *
- * It lives in `<data repo>/.ancestry-manager-state/auth.db` (mode 0600), is
+ * It lives in `<data repo>/.otlet-state/auth.db` (mode 0600), is
  * never committed (the state dir's .gitignore is `*`), and is separate from
  * `index.db`: index rebuilds, recovery and backup imports never touch it. It
  * has its own better-sqlite3 connection, outside the git write lock. Used by
@@ -36,6 +37,8 @@ export interface UserRow {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  /** The user's workspace (`work/<username>/main`), or null (off, the default). */
+  default_branch: string | null;
 }
 
 /** A user without secrets, safe to return from the API. */
@@ -52,6 +55,8 @@ export interface PublicUser {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  /** The stored workspace branch (acts only for editors; see `effectiveWorkspace`). */
+  default_branch: string | null;
 }
 
 export interface SessionRow {
@@ -191,7 +196,40 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, addr)
   );
   `,
+  /* 3 — a per-user workspace: that user's web writes go to
+     work/<username>/main. Nullable, no default: off for everyone. */ `
+  ALTER TABLE users ADD COLUMN default_branch TEXT;
+  `,
+  /* 4 — display preferences per person (dark mode, branch markers), so they
+     follow the person to every device: a JSON object of known keys. */ `
+  CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    prefs      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `,
 ];
+
+/** The one workspace branch a user may be given: `work/<username>/main`. */
+export function workspaceBranchName(username: string): string {
+  return `work/${username}/main`;
+}
+
+/**
+ * Can git use this username as one path part of a ref? Usernames
+ * are lower case `[a-z0-9._-]`; git refuses `..` and a part ending `.lock`.
+ */
+export function usernameFitsRef(username: string): boolean {
+  return !username.includes('..') && !username.endsWith('.lock') && !username.endsWith('.');
+}
+
+/**
+ * The workspace that acts for a user: the stored one, for editors
+ * only (an owner's changes are not reviewed; a viewer changes nothing).
+ */
+export function effectiveWorkspace(u: { role: Role; default_branch?: string | null }): string | null {
+  return u.role === 'editor' && typeof u.default_branch === 'string' && u.default_branch ? u.default_branch : null;
+}
 
 export interface AuthStoreOptions {
   /** Clock, for tests. */
@@ -214,6 +252,8 @@ export interface UserPatch {
   commit_email?: string;
   role?: Role;
   status?: UserStatus;
+  /** `work/<username>/main` (only for an editor) or null. */
+  default_branch?: string | null;
 }
 
 export class AuthStore {
@@ -316,6 +356,7 @@ export class AuthStore {
       last_login_at: u.last_login_at,
       created_at: u.created_at,
       updated_at: u.updated_at,
+      default_branch: u.default_branch ?? null,
     };
   }
   publicUser(u: UserRow): PublicUser {
@@ -396,10 +437,17 @@ export class AuthStore {
         commit_email: patch.commit_email ?? u.commit_email,
         role: patch.role ?? u.role,
         status: patch.status ?? u.status,
+        default_branch: patch.default_branch !== undefined ? patch.default_branch : (u.default_branch ?? null),
       };
+      // A workspace is `work/<username>/main`, given to an editor only.
+      if (patch.default_branch !== undefined && patch.default_branch !== null) {
+        if (patch.default_branch !== workspaceBranchName(u.username)) throw new AuthStoreError(`the workspace must be ${workspaceBranchName(u.username)}`, 'invalid');
+        if (next.role !== 'editor') throw new AuthStoreError('workspaces are for editors: an owner’s changes are not reviewed, a viewer changes nothing', 'invalid');
+        if (!usernameFitsRef(u.username)) throw new AuthStoreError('this username can’t name a branch (it holds “..” or ends with “.lock”); this user can’t have a workspace', 'invalid');
+      }
       this.db
-        .prepare('UPDATE users SET display_name = ?, email = ?, commit_email = ?, role = ?, status = ?, updated_at = ? WHERE id = ?')
-        .run(next.display_name, next.email, next.commit_email, next.role, next.status, this.iso(), id);
+        .prepare('UPDATE users SET display_name = ?, email = ?, commit_email = ?, role = ?, status = ?, default_branch = ?, updated_at = ? WHERE id = ?')
+        .run(next.display_name, next.email, next.commit_email, next.role, next.status, next.default_branch, this.iso(), id);
       if (ownersBefore > 0 && this.activeOwnerCount() === 0) throw new AuthStoreError('there must always be at least one active owner', 'last_owner');
       return this.getUser(id)!;
     }).immediate();
@@ -415,6 +463,31 @@ export class AuthStore {
     }).immediate();
   }
 
+  /* ---------------- preferences ---------------- */
+
+  /** A user's stored preferences (only what they set; no row is none). */
+  getPreferences(userId: string): Preferences {
+    const row = this.db.prepare<[string], { prefs: string }>('SELECT prefs FROM user_preferences WHERE user_id = ?').get(userId);
+    if (!row) return {};
+    try {
+      return cleanPreferences(JSON.parse(row.prefs));
+    } catch {
+      return {};
+    }
+  }
+
+  /** Apply a validated change (null clears a key) and return the result. */
+  patchPreferences(userId: string, patch: PreferencesPatch): Preferences {
+    return this.db.transaction((): Preferences => {
+      if (!this.getUser(userId)) throw new AuthStoreError('no such user', 'not_found');
+      const next = applyPreferencesPatch(this.getPreferences(userId), patch);
+      this.db
+        .prepare('INSERT INTO user_preferences (user_id, prefs, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = excluded.updated_at')
+        .run(userId, JSON.stringify(next), this.iso());
+      return next;
+    }).immediate();
+  }
+
   setPassword(id: string, passwordHash: string, mustChange: boolean): void {
     const r = this.db
       .prepare('UPDATE users SET password_hash = ?, must_change_password = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?')
@@ -424,8 +497,8 @@ export class AuthStore {
   }
 
   /**
-   * Count a failed login for this user FROM this client address (27.2 review:
-   * per user + address, so a stranger can only lock themselves out). Failures
+   * Count a failed login for this user FROM this client address
+   * (per user + address, so a stranger can only lock themselves out). Failures
    * older than `windowMs` no longer count. At `limit` the pair is locked for
    * `lockMs`. Returns true when this failure locked it.
    */
@@ -510,7 +583,7 @@ export class AuthStore {
     return this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(this.iso()).changes;
   }
 
-  /* ---------------- personal tokens (Story 27.4) ---------------- */
+  /* ---------------- personal tokens ---------------- */
 
   /** Create a token row (the caller hashes the plain token). Enforces `maxActive` in the same transaction. */
   createToken(r: { userId: string; name: string; scopes: Scope[]; sha256: string; hint: string; expiresAt: string | null; source?: TokenSource; createdAt?: string }, maxActive = 20): TokenRow {
@@ -528,7 +601,7 @@ export class AuthStore {
         throw err;
       }
       return this.getToken(id)!;
-    }).immediate(); // 27.4 review: IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
+    }).immediate(); // IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
   }
 
   getToken(id: string): TokenRow | undefined {
@@ -560,7 +633,7 @@ export class AuthStore {
       .get(userId, this.iso())!.n;
   }
 
-  /** Revoke every active token of a user (27.4 review: on a password reset). Returns how many. */
+  /** Revoke every active token of a user (on a password reset). Returns how many. */
   revokeAllTokens(userId: string): number {
     return this.db.prepare('UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(this.iso(), userId).changes;
   }

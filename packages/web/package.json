@@ -1,10 +1,16 @@
 {
-  "name": "@ancestry-manager/web",
-  "version": "2.1.0",
+  "name": "@otlet/web",
+  "version": "3.0.0",
   "private": true,
-  "description": "React + Material UI single-page application for ancestry_manager. Calls the @ancestry-manager/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
+  "description": "React + Material UI single-page application for Otlet. Calls the @otlet/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./src/main.tsx",
+    "./src/storage-rename.ts",
+    "./src/features/attachments/pdf-worker.ts"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -34,7 +40,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@ancestry-manager/core": "workspace:*",
+    "@otlet/core": "workspace:*",
     "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

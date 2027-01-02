@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { ExportGedcom7View } from './ExportGedcom7View';
-import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { otletTheme as theme } from '../../theme/otletTheme';
 import type { ProblemDetails } from '../../api/problem-details';
 
 function jsonResponse(body: unknown, headers: Record<string, string> = {}): Response {
@@ -38,7 +38,7 @@ function renderView() {
 
 const SUCCESS_BODY = {
   ok: true as const,
-  gedcom_file_path: 'exports/ancestry-manager-2026-05-14T15-00-00-000Z.ged',
+  gedcom_file_path: 'exports/otlet-2026-05-14T15-00-00-000Z.ged',
   fidelity_report_path: 'reports/gedcom-export-2026-05-14T15-00-00-000Z.md',
   commit_sha: '0123456789abcdef0123456789abcdef01234567',
   entities_emitted: { persons: 3, sources: 1, artifacts: 2, places: 0, events: 0 },

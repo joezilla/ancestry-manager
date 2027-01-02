@@ -7,7 +7,7 @@
  * `emitGedcom7()` call and asserts wall-clock < 120s.
  *
  * Skipped by default so `pnpm test` stays fast. Runnable via:
- *   SKIP_BENCH=0 pnpm --filter @ancestry-manager/core test emitter-7.bench
+ *   SKIP_BENCH=0 pnpm --filter @otlet/core test emitter-7.bench
  *
  * Single-threaded (real filesystem I/O); do NOT use `it.concurrent`.
  */

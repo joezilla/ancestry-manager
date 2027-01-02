@@ -17,15 +17,15 @@ import type { ArtifactMetadataPatch } from '../../api/entities';
 import { PersonPicker } from './PersonPicker';
 
 /**
- * Story 4.1 — Artifact metadata editor.
+ * Artifact metadata editor.
  *
- * Mirrors `<SourceMetadataEditor>` (Story 3.4): hand-validated form, only
+ * A hand-validated form: only
  * emit fields that CHANGED, server is the authoritative validator. Whitelist
  * matches the server's `update_artifact_metadata` op.
  *
  * `current_custodian_id` change semantics (story open question 2): we do
  * NOT append a custody-chain entry on change. The user makes that
- * transition explicitly through Story 4.2's chain editor when they want it
+ * transition explicitly through the chain editor when they want it
  * tracked there.
  */
 

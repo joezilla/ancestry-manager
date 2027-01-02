@@ -1,5 +1,5 @@
 /**
- * Story 6.1 — Walk a `DataTransferItem` (file or folder) and return every
+ * Walk a `DataTransferItem` (file or folder) and return every
  * regular file underneath as a `File`.
  *
  * Folder drops are read via the WebKit-prefixed `webkitGetAsEntry` API
@@ -54,7 +54,7 @@ async function walkEntry(entry: FileSystemEntry, into: File[]): Promise<void> {
   if (SKIP_BASENAMES.has(entry.name) || entry.name.startsWith('.')) return;
 
   if (entry.isFile) {
-    // P5 review patch: a single unreadable file (moved/deleted mid-walk,
+    // A single unreadable file (moved/deleted mid-walk,
     // permission denied) must not abort the entire walk. Swallow per-file
     // and keep going.
     try {
@@ -69,7 +69,7 @@ async function walkEntry(entry: FileSystemEntry, into: File[]): Promise<void> {
   if (entry.isDirectory) {
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     // readEntries returns a batch of children at a time. Loop until empty.
-    // P5 review patch: a single subfolder's read failure (e.g. permission
+    // A single subfolder's read failure (e.g. permission
     // denied) must not lose the rest of the tree. Catch the batch error and
     // treat the subfolder as empty.
     for (;;) {

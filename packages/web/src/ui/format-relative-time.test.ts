@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRelativeTime } from './format-relative-time';
+import { formatRelativeTime, formatRelativeTimeShort } from './format-relative-time';
 
 const NOW = new Date('2026-05-11T12:00:00.000Z');
 
@@ -63,5 +63,20 @@ describe('formatRelativeTime', () => {
   it('invalid ISO input → empty string (defensive)', () => {
     expect(formatRelativeTime('not-a-date', NOW)).toBe('');
     expect(formatRelativeTime('', NOW)).toBe('');
+  });
+});
+
+describe('formatRelativeTimeShort (Story 35.13)', () => {
+  const now = new Date('2027-01-01T12:00:00Z');
+  const ago = (s: number) => new Date(now.getTime() - s * 1000).toISOString();
+  it('seconds, minutes, hours, days', () => {
+    expect(formatRelativeTimeShort(ago(12), now)).toBe('12s ago');
+    expect(formatRelativeTimeShort(ago(5 * 60), now)).toBe('5m ago');
+    expect(formatRelativeTimeShort(ago(3 * 3600), now)).toBe('3h ago');
+    expect(formatRelativeTimeShort(ago(400 * 86400), now)).toBe('400d ago');
+  });
+  it('a future time is "just now"; an unparseable value is returned as given', () => {
+    expect(formatRelativeTimeShort(new Date(now.getTime() + 3000).toISOString(), now)).toBe('just now');
+    expect(formatRelativeTimeShort('not-a-date', now)).toBe('not-a-date');
   });
 });

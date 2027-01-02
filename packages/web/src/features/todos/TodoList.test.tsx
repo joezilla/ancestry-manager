@@ -81,7 +81,7 @@ describe('TodoList', () => {
     );
   });
 
-  // Rootline 2.0, Story 32.3: the filters live in the URL, so a reload or a link keeps them.
+  // Otlet 2.0, Story 32.3: the filters live in the URL, so a reload or a link keeps them.
   it('reads its filters from the URL', async () => {
     renderList(undefined, '/todos?todo_view=closed&todo_kind=missing');
     await waitFor(() =>

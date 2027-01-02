@@ -9,7 +9,7 @@ import { githubKnownHosts } from './github-host-keys.js';
 const execFileAsync = promisify(execFile);
 
 /**
- * Story 28.5 — the server's GitHub deploy key (ADR-P5 decision 7,
+ * The server's GitHub deploy key (ADR-P5 decision 7,
  * server-deployment-spec §6). One ed25519 key in `<config>/ssh/`, made by
  * `ssh-keygen`, never overwritten without `rotate`; `known_hosts` is written
  * from GitHub's pinned host keys. Only the public key and its fingerprint are
@@ -75,9 +75,9 @@ export async function ensureDeployKey(configDir: string, opts: { rotate?: boolea
     await ensureKnownHosts(configDir);
     return existing;
   }
-  // 28.5 review: generate into a temp name first, so a failed keygen never leaves the server
+  // Generate into a temp name first, so a failed keygen never leaves the server
   // without a key, and ssh-keygen never stops to ask "Overwrite (y/n)?".
-  const comment = opts.comment ?? `ancestry-manager@${os.hostname()}`;
+  const comment = opts.comment ?? `otlet@${os.hostname()}`;
   const tmp = `${keyPath(configDir)}.new-${process.pid}`;
   await rm(tmp, { force: true });
   await rm(`${tmp}.pub`, { force: true });
@@ -109,7 +109,7 @@ export async function sshCommandFor(configDir: string): Promise<string | null> {
   const q = (p: string): string => `'${p.replace(/'/g, `'\\''`)}'`;
   return [
     'ssh',
-    // 28.5 review: no user or system ssh config, and only the pinned host keys.
+    // No user or system ssh config, and only the pinned host keys.
     '-F', '/dev/null',
     '-o', 'GlobalKnownHostsFile=/dev/null',
     '-i', q(keyPath(configDir)),

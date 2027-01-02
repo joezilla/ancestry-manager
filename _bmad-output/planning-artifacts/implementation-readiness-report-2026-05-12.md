@@ -227,9 +227,9 @@ The epics document already provides an authoritative FR-coverage map; I cross-ch
 | FR | Epic.Story | Status |
 |---|---|---|
 | FR54 git audit trail | 1.6 (commit message format) | ✅ |
-| FR55 git revert | 1.3 (gitRevert) + 10.4 (merge revert) | ✅ |
+| FR55 git revert | 1.3 (gitRevert) + 10.4 (merge revert) | ✅ *(2027-01-01: `gitRevert` removed in 35.11 as unused; FR55 now rests on standard git and `undo_merge`; a revert by hand (`git revert` in the data repo) has none of these checks: stop the server first (the index catches up from `index-head` at the next start) and don't revert a commit from before the reshard)* |
 | FR56 push to private remote | 10.1 | ✅ |
-| FR57 encrypted backup | 10.2 | ✅ |
+| FR57 encrypted backup | 10.2 | ✅ *(2027-01-01: covered by a story, not built yet: backup bundles are unencrypted until Epic 10)* |
 | FR58 restore + verify | 10.3 | ✅ |
 | FR59 audit-protected merges | 10.4 | ✅ |
 | FR60 no silent autocorrect | 1.6 + 2.6 (staged on conflict edit) | ✅ |

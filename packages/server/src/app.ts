@@ -1,12 +1,13 @@
 import { attachLiveEvents } from './live-events.js';
 import path from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
-import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
+import { KIND_RULES, perfEnabled } from '@otlet/core';
 import { PerfAggregator } from './perf/aggregator.js';
 import { registerPerfRoutes } from './routes/perf-stats.js';
 import { registerBlobMaintenanceRoutes } from './routes/blob-maintenance.js';
-import { LOG_REDACT_PATHS, type ServerContext } from './context.js';
+import { type ServerContext } from './context.js';
+import { redactingChildLoggerFactory, serverLoggerOptions } from './log-redaction.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
 import { registerRequestIdPlugin } from './plugins/request-id.js';
@@ -15,21 +16,40 @@ import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
+import { registerLocalOriginGuard } from './transport/local-origin-guard.js';
 import { recordRejectedToken, registerAuth, type AuthRuntime } from './auth/plugin.js';
-import { assertRouteListed } from './auth/permissions.js';
+import { assertRouteListed, capabilityFor } from './auth/permissions.js';
+import { BranchError } from '@otlet/core';
+import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
+import { branchProblem } from './routes/branches.js';
+import { countWorkspaceBranches } from './branch/workspace.js';
+import { assertWritePolicyListed, decideRefWrite, isReadCapability, refWriteRefusalByName, routeWritePolicy } from './auth/branch-write-policy.js';
+
+/**
+ * Routes about the app or the repo as a whole, not one branch's
+ * records: they always run on main, whatever branch the request names
+ * (accounts, settings, sync with GitHub, blob maintenance, the live stream,
+ * the branch list itself).
+ */
+const MAIN_ONLY = /^\/api\/(auth|me|users|tokens|settings|server|sync|blobs|blob_queue|branches|diff|snapshots|health|events|audit|perf_stats|perf_reset|staged-writes\/stream)(\/|$)/;
+export function isMainOnlyRoute(url: string): boolean {
+  return MAIN_ONLY.test(url);
+}
 import { runAs } from './auth/acting.js';
+import { rawEnvelopeFromHeaders, runAsTokenWrite } from './auth/direct-write-policy.js';
 import { tokenPrincipal } from './auth/tokens.js';
-import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
+import { LOCAL_PRINCIPAL, type Principal } from '@otlet/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { registerServerSyncRoutes } from './routes/server-sync.js';
 import { registerDataSyncRoutes } from './routes/data-sync.js';
 import { registerServerSetupRoutes } from './routes/server-setup.js';
+import { registerPreferencesRoutes } from './routes/preferences.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
 import { sendProblem } from './plugins/error-handler.js';
 
 /**
- * Story 13.3 — multipart plugin-level upload cap.
+ * Multipart plugin-level upload cap.
  *
  * Set to the maximum hard_max across all AttachmentKinds in KIND_RULES so
  * that any kind's largest legitimate file (video at 500 MB) can flow through
@@ -40,18 +60,11 @@ export const UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES = Math.max(
   ...Object.values(KIND_RULES).map((r) => r.hard_max),
 );
 
-/**
- * @deprecated Story 13.3 replaced the global 50 MiB cap with per-kind
- * caps sourced from KIND_RULES. Kept as an alias of the plugin-level
- * ceiling for any test or doc reference that still imports it.
- */
-export const UPLOAD_ATTACHMENT_MAX_BYTES = UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES;
-
 export interface BuildAppOptions {
   ctx: ServerContext;
   registry: OperationRegistry;
   /**
-   * Story 11.4 — network exposure (transport/http-exposure.ts). When it enables
+   * Network exposure (transport/http-exposure.ts). When it enables
    * Streamable HTTP, the MCP server is mounted at /mcp. When the bind address
    * is reachable from the network, every route except /mcp answers 403 to
    * non-loopback clients: the REST API and web app stay local-only.
@@ -63,8 +76,8 @@ export interface BuildAppOptions {
    */
   mcpSettings?: McpHttpSettings;
   /**
-   * Story 27.2 — auth mode (auth/plugin.ts). Given only when ANCESTRY_AUTH=on:
-   * login, sessions, CSRF and the interim role rule. It replaces Story 11.4's
+   * Auth mode (auth/plugin.ts). Given only when OTLET_AUTH=on:
+   * login, sessions, CSRF and the interim role rule. It replaces the earlier
    * "only /mcp from other machines" hook. Omitted (local mode): no auth code runs.
    */
   auth?: AuthRuntime;
@@ -82,7 +95,7 @@ export interface BuildAppOptions {
  *   4. routes      — last, after middleware is in place
  *
  * Per project-context.md: NO CORS (localhost-only, single-origin). The
- * static-spa plugin is deferred to Story 2.1 (web app shell).
+ * static-spa plugin serves the web app (plugins/static-spa.ts).
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const { ctx, registry, exposure, mcpSettings, auth } = options;
@@ -99,41 +112,117 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // for MCP JSON-RPC frames when the server runs under Claude Desktop's stdio
   // transport — any log byte there corrupts the protocol stream.
   const app = Fastify({
-    // Story 28.3 review: request-path logs are redacted like ctx.logger.
-    logger: { level: logLevel, stream: process.stderr, redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' } },
+    // Request-path logs are redacted like ctx.logger, through the same
+    // redactor (log-redaction.ts).
+    logger: { ...serverLoggerOptions(logLevel), stream: process.stderr },
+    // A request logger's bindings skip the log hook: redacted here (ids, paths).
+    childLoggerFactory: redactingChildLoggerFactory,
     // We emit our own request/response logs from the logging plugin so they
     // carry our standard structured fields; the default ones would duplicate.
-    disableRequestLogging: true,
-    // Story 27.2 — trust X-Forwarded-* only from the configured proxy hops (never `true`).
+    // (Through a LogController: the top-level `disableRequestLogging` option
+    // is deprecated in Fastify 5, FSTDEP023.)
+    logController: new LogController({ disableRequestLogging: true }),
+    // Trust X-Forwarded-* only from the configured proxy hops (never `true`).
     ...(auth && auth.mode.trustProxy.length > 0 ? { trustProxy: auth.mode.trustProxy } : {}),
   });
 
-  // Story 27.3 — the permission table (auth/permissions.ts). Registration time
+  // The permission table (auth/permissions.ts). Registration time
   // only (no per-request cost): a route with no entry stops the server here, in
   // both modes. In auth mode each handler also runs as its request's principal
   // (auth/acting.ts), so writes are authored by the acting user.
   app.decorateRequest('principal', auth ? null : { getter: () => LOCAL_PRINCIPAL, setter: () => undefined });
+  app.decorateRequest('writeDecision', null);
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
-    for (const m of methods) assertRouteListed(m, route.url);
-    if (auth) {
-      const handler = route.handler;
-      route.handler = function (this: unknown, request, reply) {
-        const p = request.principal;
-        return p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply);
-      };
+    // A route acts on the request's ref unless it is about the app or main's refs.
+    const refScoped = route.url.startsWith('/api/') && !isMainOnlyRoute(route.url);
+    for (const m of methods) {
+      assertRouteListed(m, route.url);
+      // Every route that isn't a read has an entry of the right kind in the branch-write policy's table.
+      assertWritePolicyListed(m, route.url, capabilityFor(m, route.url), refScoped);
     }
+    const handler = route.handler;
+    // One capability and entry for every method of the route (startup stops otherwise).
+    const { capability: cap, entry: policy } = routeWritePolicy(methods, route.url, capabilityFor);
+    const allowDirect = route.config?.allowDirect === true;
+    if (allowDirect && !(policy?.scope === 'ref' && policy.main === 'stage')) {
+      throw new Error(`route ${methods[0]} ${route.url} allows direct_execute but has no staged form in HTTP_WRITE_POLICY`);
+    }
+    // Every handler runs on the request's branch (X-Otlet-Branch,
+    // else ?branch=, else main), holding that branch open while it runs; in auth
+    // mode also as its principal. Routes about the app or the repo as a
+    // whole run on main. `/mcp` passes the header's branch on as each tool
+    // call's default (a tool's `branch` argument wins), see mcp-tools/register.ts.
+    if (route.url === '/mcp') {
+      route.handler = function (this: unknown, request, reply) {
+        const p = auth ? request.principal : null;
+        const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        return runInMain(run);
+      };
+      return;
+    }
+    // direct-write-policy.ts: a token's request is recorded as the token in every
+    // write it makes, and a token that can't approve can't delete records.
+    const asPrincipal = (p: Principal, request: FastifyRequest, call: () => unknown) =>
+      runAs(p, () => runAsTokenWrite(p, rawEnvelopeFromHeaders(request.headers as Record<string, string | string[] | undefined>, request.requestId), request.requestId, call));
+    if (isMainOnlyRoute(route.url) || !route.url.startsWith('/api/')) {
+      route.handler = function (this: unknown, request, reply) {
+        const p = auth ? request.principal : null;
+        const run = () => (p ? asPrincipal(p, request, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        return runInMain(run);
+      };
+      return;
+    }
+    route.handler = async function (this: unknown, request, reply) {
+      let lease;
+      try {
+        const wanted = requestedBranch(request.headers, request.query);
+        // Someone else's workspace is refused by its name, before the branch is looked up.
+        if (policy?.scope === 'ref' && !isReadCapability(cap)) {
+          const refused = refWriteRefusalByName({ principal: auth ? request.principal : null, name: wanted, entry: policy, capability: cap, requestId: request.requestId });
+          if (refused) return sendProblem(reply, refused);
+        }
+        lease = await acquireBranch(ctx.branches, wanted);
+      } catch (err) {
+        if (err instanceof BranchError) return branchProblem(request, reply, err, 'Branch not available');
+        throw err;
+      }
+      try {
+        const bc = lease?.ctx;
+        const p = auth ? request.principal : null;
+        // The one branch-write policy (auth/branch-write-policy.ts) for every route that
+        // changes something on the request's ref: read-only refs, workspaces, ai/ ownership, main.
+        if (policy?.scope === 'ref' && !isReadCapability(cap)) {
+          const body = request.body as Record<string, unknown> | null | undefined;
+          const decision = await decideRefWrite({
+            principal: p,
+            ref: bc,
+            entry: policy,
+            capability: cap,
+            wantsDirect: allowDirect && !!body && typeof body === 'object' && body.direct_execute === true,
+            mainRoot: ctx.main?.root ?? ctx.dataRepoRoot,
+            requestId: request.requestId,
+          });
+          if (decision.outcome === 'refuse') return sendProblem(reply, decision.problem);
+          request.writeDecision = decision;
+        }
+        const run = () => (p ? asPrincipal(p, request, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        return await (bc ? runInBranch(bc, run) : run());
+      } finally {
+        lease?.release();
+      }
+    };
   });
 
   await registerRequestIdPlugin(app);
   await registerLoggingPlugin(app);
   await registerErrorHandlerPlugin(app);
 
-  // Story 6.1 + 13.3 + 13.6 — multipart parser for `/api/upload_attachment`.
+  // Multipart parser for `/api/upload_attachment`.
   // Limit to one file per request; cap each file at UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES
   // (the maximum across all kinds). Per-kind hard caps are enforced inside
   // the route after magic-byte detection classifies the upload's kind.
-  // Story 13.6 raises `fields` to 1 so the upload route can accept an optional
+  // Raises `fields` to 1 so the upload route can accept an optional
   // `_batch_id` form field alongside the file. `fieldSize` caps the value at
   // 200 bytes — a ULID is 26 chars; the budget leaves room for future shape
   // extension while bounding the buffer.
@@ -148,6 +237,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   if (auth) {
+    // A new account can't take the username of a workspace that is still there.
+    auth.workspaceBranchCount ??= (username) => countWorkspaceBranches(ctx.main?.root ?? ctx.dataRepoRoot, username);
     await registerAuth(app, auth);
   } else if (exposure?.networkExposed) {
     app.addHook('onRequest', async (request, reply) => {
@@ -168,8 +259,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return reply;
     });
   }
+  if (!auth) {
+    // Local mode has no sign-in, so every request must be addressed to this
+    // machine by name and come from its own pages: no DNS rebinding, no cross-site or
+    // other-port (multipart) requests, no framing, no proxies. /mcp keeps its own Host
+    // rule. See transport/local-origin-guard.ts.
+    registerLocalOriginGuard(app, { allowedHosts: exposure?.allowedHosts });
+  }
 
-  // Story 28.6 — until the first-run server setup finishes, only health, sign-in, the setup API
+  // Until the first-run server setup finishes, only health, sign-in, the setup API
   // and the web app answer; everything else is 503 server-setup-required (ADR-P5 decision 6).
   app.addHook('onRequest', async (request, reply) => {
     if (ctx.lifecycle?.status !== 'setup-required') return;
@@ -182,8 +280,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await registerAllRoutes(app, ctx, registry);
+  // Display preferences per person (auth.db), or one shared record in local mode.
+  registerPreferencesRoutes(app, ctx, auth?.store);
 
-  // Story 25.1 — perf mode (ANCESTRY_PERF=1): aggregate core's timing events,
+  // Perf mode (OTLET_PERF=1): aggregate core's timing events,
   // monitor the event loop, and serve /api/perf_stats (404 when off).
   const perf = perfEnabled() ? new PerfAggregator({ logger: ctx.logger }) : null;
   if (perf) {
@@ -194,12 +294,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   }
   registerPerfRoutes(app, perf);
-  // Story 26.4b — Storage maintenance screen (human-only; never MCP).
+  // Storage maintenance screen (human-only; never MCP).
   registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts, authMode: auth !== undefined });
-  // Story 28.5 — scheduled sync status and controls (404 in local mode).
+  // Scheduled sync status and controls (404 in local mode).
   registerServerSyncRoutes(app, ctx);
   registerDataSyncRoutes(app, ctx);
-  // Story 28.6 — first-run server setup and Settings → Server (404 in local mode).
+  // First-run server setup and Settings → Server (404 in local mode).
   registerServerSetupRoutes(app, ctx);
 
   if (mcpSettings) {
@@ -207,14 +307,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     registerSettingsMcpRoutes(app, mcpSettings, { authMode: auth !== undefined });
   }
 
-  // Story 2.1: SPA must be registered AFTER routes so `/api/*` wins. In dev
+  // SPA must be registered AFTER routes so `/api/*` wins. In dev
   // mode (NODE_ENV=development) or with STATIC_SPA_DISABLED=1, this is a
   // no-op — Vite's dev server hosts the SPA separately on port 5173 and
   // proxies `/api` back to this server.
   await registerStaticSpaPlugin(app);
 
 
-  // Story 21.2: every committed write becomes a `changed` event (live UI).
+  // Every committed write becomes a `changed` event (live UI).
   const detachLiveEvents = attachLiveEvents(ctx);
   app.addHook('onClose', async () => {
     detachLiveEvents();
@@ -223,9 +323,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   return app;
 }
 
-/** Story 28.6 — what answers while the server setup is unfinished. */
+/** What answers while the server setup is unfinished. */
 export function setupAllowed(method: string, url: string): boolean {
-  // 28.6 review: match what the router will match: percent-decoded, dot segments resolved.
+  // Match what the router will match: percent-decoded, dot segments resolved.
   let p = url.split('?')[0] ?? '';
   try {
     p = decodeURIComponent(p);

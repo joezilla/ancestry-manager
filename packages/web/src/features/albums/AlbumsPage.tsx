@@ -6,8 +6,6 @@ import {
   Button,
   ButtonBase,
   Checkbox,
-  Drawer,
-  Fab,
   FormControlLabel,
   IconButton,
   LinearProgress,
@@ -22,9 +20,13 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ConfirmDeleteDialog, Icon, IdCopy, Markdown, ProblemDetailsDisplay } from '../../ui';
+import { useParams } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
+import { ConfirmDeleteDialog, Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
+import { PanelToggle, SidePanelLayout, useSidePanel } from '../../ui/side-panel';
+import { AddFab, TitleBar, type Head } from '../../ui/TitleBar';
 import {
   createAlbum,
   deleteAlbum,
@@ -45,8 +47,15 @@ import { useUploadQueue } from './use-upload-queue';
 import { Can } from '../../auth/Can';
 import { useCan } from '../../auth/use-can';
 import { AlbumsPanel, PANEL_WIDTH, type AlbumsView } from './AlbumsPanel';
-import { FilterPopover, SheetHandle } from './FilterPopover';
-import { PhotoWall } from './PhotoWall';
+import { FilterPopover } from './FilterPopover';
+import { ChangeBadge, PhotoWall } from './PhotoWall';
+import { CompareDialog } from '../../ui/CompareDialog';
+import { ChangedFailed, DeletedGroup } from '../../branch/ChangedParts';
+import { useBranchCompareProps } from '../../branch/use-branch-compare';
+import { useViewedBranchSettled } from '../../branch/workspace-default';
+import { changedEmpty, changedFailed, changedMeta, changedNotListed, changedTitle, deletedFront, deletedHeading, deletedMatches, libraryCount, useDeletedRecords, useLibraryChanges, type LibraryChanges } from '../../branch/changed-view';
+import type { ChangePlace } from '../../branch/branch-words';
+import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 import {
   activeChips,
   albumCount,
@@ -71,10 +80,11 @@ import {
  * Upload by dropping files on an album. Your own edits apply at once.
  *
  * URL: /albums (gallery), /albums?view=photos (all photos), /albums/:albumId;
- * filters: from, to, people, places, needs (comma lists).
+ * filters: from, to, people, places, needs (comma lists); off main,
+ * /albums?view=changed shows what the viewed branch changed.
  */
 
-const PANEL_KEY = 'rootline.albums.panelHidden';
+const PANEL_KEY = 'otlet.albums.panelHidden';
 const isImage = (f: File) => /^image\//.test(f.type) || /\.(jpe?g|png|tiff?|heic|heif|webp)$/i.test(f.name);
 
 export function AlbumsPage() {
@@ -90,29 +100,20 @@ export function AlbumsPage() {
   const albums = useMemo(() => tree.data?.data.albums ?? [], [tree.data]);
   const lib = useMemo(() => buildLibrary(libQ.data?.data, albums), [libQ.data, albums]);
   const filter = readFilter(url.get);
-  const view: AlbumsView = albumId ? { kind: 'album', albumId } : url.get('view') === 'photos' ? { kind: 'photos' } : { kind: 'gallery' };
+  const changed = useLibraryChanges('photo');
+  const viewParam = url.get('view');
+  const settled = useViewedBranchSettled();
+  const view: AlbumsView = albumId ? { kind: 'album', albumId } : viewParam === 'photos' ? { kind: 'photos' } : viewParam === 'changed' && (changed.active || !settled) ? { kind: 'changed' } : { kind: 'gallery' };
+  // The Changed view is only off main: on main or a snapshot the parameter leaves the URL (ui-rules §2.4),
+  // once the tab's branch is known (a workspace user's default is opened after the first render).
+  const staleChanged = !albumId && viewParam === 'changed' && !changed.active && settled;
+  useEffect(() => {
+    if (staleChanged) url.set({ view: null }, 'replace');
+  }, [staleChanged, url]);
   const filterSearch = new URLSearchParams(Object.entries(filterParams(filter)).filter((e): e is [string, string] => !!e[1])).toString();
 
-  const [panelHidden, setPanelHidden] = useState(() => {
-    try {
-      return window.localStorage.getItem(PANEL_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const panelOpen = wide ? !panelHidden : sheetOpen;
-  const togglePanel = () => {
-    if (!wide) return setSheetOpen((o) => !o);
-    setPanelHidden((h) => {
-      try {
-        window.localStorage.setItem(PANEL_KEY, h ? '0' : '1');
-      } catch {
-        // private mode: just not remembered
-      }
-      return !h;
-    });
-  };
+  const side = useSidePanel({ storageKey: PANEL_KEY, wide });
+  const { panelOpen, sheetOpen, setSheetOpen, togglePanel, closeSheetOnPhone } = side;
 
   const [dialog, setDialog] = useState<{ parent: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -138,17 +139,11 @@ export function AlbumsPage() {
       search={filterSearch}
       onNew={(parent) => setDialog({ parent })}
       onMove={(id, parent) => void move(id, parent)}
-      onNavigate={wide ? undefined : (drilled) => !drilled && setSheetOpen(false)}
+      onNavigate={wide ? undefined : (drilled) => !drilled && closeSheetOnPhone()}
       fullWidth={!wide}
     />
   );
-  const toggle = (
-    <Tooltip title={panelOpen ? 'Hide albums panel' : 'Show albums panel'}>
-      <IconButton aria-label={panelOpen ? 'Hide albums panel' : 'Show albums panel'} aria-expanded={panelOpen} aria-controls="albums-panel" onClick={togglePanel} data-testid="albums-panel-toggle" sx={{ color: panelOpen && wide ? 'var(--accent)' : 'var(--fg-1)' }}>
-        <Icon name={panelOpen ? 'left_panel_close' : 'left_panel_open'} />
-      </IconButton>
-    </Tooltip>
-  );
+  const toggle = <PanelToggle open={panelOpen} wide={wide} hideLabel="Hide albums panel" showLabel="Show albums panel" controls="albums-panel" onClick={togglePanel} testId="albums-panel-toggle" />;
 
   // Phones: no panel toggle; the title opens the album list as a sheet.
   const head: Head = { phone: !wide, toggle: wide ? toggle : null, openList: () => setSheetOpen(true), listOpen: sheetOpen };
@@ -156,53 +151,33 @@ export function AlbumsPage() {
   const failed = tree.isError ? tree.error : libQ.isError ? libQ.error : null;
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'stretch', position: 'relative' }} data-testid="albums-page">
-      {wide ? (
-        <Box
-          component="aside"
-          id="albums-panel"
-          aria-label="Albums panel"
-          sx={{
-            flexShrink: 0,
-            width: panelOpen ? PANEL_WIDTH : 0,
-            visibility: panelOpen ? 'visible' : 'hidden',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            backgroundColor: 'var(--surface)',
-            borderRight: '1px solid var(--border-1)',
-            transition: 'width 240ms cubic-bezier(0.2, 0, 0, 1), visibility 240ms',
-            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-          }}
-        >
-          {tree.isLoading ? <Skeleton variant="rectangular" height={240} sx={{ m: 1.5, borderRadius: 'var(--radius-md)' }} /> : panel}
-        </Box>
-      ) : (
-        <Drawer
-          anchor="bottom"
-          open={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          slotProps={{ paper: { id: 'albums-panel', 'aria-label': 'Choose from your albums', sx: { maxHeight: '90dvh', borderRadius: '24px 24px 0 0', backgroundColor: 'var(--surface)', pb: 'env(safe-area-inset-bottom)' } } }}
-        >
-          <SheetHandle />
-          {panel}
-        </Drawer>
+    <SidePanelLayout
+      wide={wide}
+      state={side}
+      width={PANEL_WIDTH}
+      id="albums-panel"
+      label="Albums panel"
+      sheetLabel="Choose from your albums"
+      panel={panel}
+      loading={tree.isLoading}
+      testId="albums-page"
+    >
+      {error && (
+        <Alert severity="error" onClose={() => setError(null)} sx={{ m: 2, mb: 0 }}>
+          {error}
+        </Alert>
       )}
-      <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
-        {error && (
-          <Alert severity="error" onClose={() => setError(null)} sx={{ m: 2, mb: 0 }}>
-            {error}
-          </Alert>
-        )}
-        {failed ? (
-          <Box sx={{ p: 3 }}>
-            <ProblemDetailsDisplay error={failed} />
-          </Box>
-        ) : view.kind === 'album' ? (
-          <AlbumView key={view.albumId} albumId={view.albumId} lib={lib} libLoading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setDialog({ parent: view.albumId })} />
-        ) : (
-          <LibraryView kind={view.kind} albums={albums} lib={lib} loading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNew={() => setDialog({ parent: null })} />
-        )}
-      </Box>
+      {failed ? (
+        <Box sx={{ p: 3 }}>
+          <ProblemDetailsDisplay error={failed} />
+        </Box>
+      ) : view.kind === 'album' ? (
+        <AlbumView key={view.albumId} albumId={view.albumId} lib={lib} libLoading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setDialog({ parent: view.albumId })} />
+      ) : view.kind === 'changed' ? (
+        <ChangedPhotosView lib={lib} loading={loading} changes={changed.changes} loaded={changed.loaded} failed={changed.failed} onRetry={changed.reload} place={changed.place} filter={filter} setFilter={setFilter} head={head} search={filterSearch} />
+      ) : (
+        <LibraryView kind={view.kind} albums={albums} lib={lib} loading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNew={() => setDialog({ parent: null })} />
+      )}
       {dialog && (
         <AlbumDialog
           open
@@ -222,72 +197,7 @@ export function AlbumsPage() {
           }}
         />
       )}
-    </Box>
-  );
-}
-
-/** How the title row behaves: a panel toggle on wide screens; on phones the title opens the album list. */
-interface Head {
-  phone: boolean;
-  toggle: ReactNode;
-  openList: () => void;
-  listOpen: boolean;
-}
-
-/** The title row: panel toggle (or, on phones, a title that opens the album list), facts, filter and actions. */
-function TitleBar({ head, title, idCopy, meta, above, actions, filterButton }: { head: Head; title: string; idCopy?: string; meta: string; above?: ReactNode; actions?: ReactNode; filterButton: ReactNode }) {
-  const heading = head.phone ? (
-    <ButtonBase
-      onClick={head.openList}
-      aria-haspopup="dialog"
-      aria-expanded={head.listOpen}
-      data-testid="albums-title-button"
-      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
-    >
-      <Box component="span" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.01em', textWrap: 'balance', overflowWrap: 'anywhere' }}>
-        {title}
-        <Icon name="unfold_more" style={{ fontSize: 24, marginLeft: 6, verticalAlign: -3, color: 'var(--accent)' }} />
-      </Box>
-    </ButtonBase>
-  ) : (
-    title
-  );
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: { xs: 0.5, sm: 1.5 }, flexWrap: head.phone ? 'nowrap' : 'wrap', pl: 2, pr: { xs: 1, sm: 2 }, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1.5, sm: 1.75 } }}>
-      {head.toggle && <Box sx={{ pt: 0.5 }}>{head.toggle}</Box>}
-      <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
-        {above}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
-          <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.15, letterSpacing: '-0.01em', overflowWrap: 'anywhere', minWidth: 0 }}>
-            {heading}
-          </Typography>
-          {idCopy && <IdCopy id={idCopy} />}
-        </Box>
-        <Typography variant="body2" sx={{ mt: 0.25, color: 'var(--fg-3)' }} data-testid="albums-meta">
-          {meta}
-        </Typography>
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: head.phone ? 'nowrap' : 'wrap', ml: 'auto', pt: head.phone ? (above ? 3.5 : 0) : 0 }}>
-        {filterButton}
-        {actions}
-      </Box>
-    </Box>
-  );
-}
-
-/** Phones: the add action as a floating button at the bottom right ("New album", "Add photos"). */
-function AddFab({ label, icon, onClick, testId }: { label: string; icon: string; onClick: () => void; testId?: string }) {
-  return (
-    <Fab
-      color="primary"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      data-testid={testId}
-      sx={{ position: 'fixed', right: 16, bottom: 'calc(24px + env(safe-area-inset-bottom))', zIndex: 3, width: 56, height: 56, borderRadius: '16px', boxShadow: 'var(--elev-3)' }}
-    >
-      <Icon name={icon} style={{ fontSize: 26 }} />
-    </Fab>
+    </SidePanelLayout>
   );
 }
 
@@ -314,7 +224,7 @@ function SubAlbumStrip({ albumId, lib, filter, search }: { albumId: string; lib:
             component={Link}
             to={search ? `/albums/${a.album_id}?${search}` : `/albums/${a.album_id}`}
             aria-current={on ? 'page' : undefined}
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
           >
             {i === 0 ? 'All' : a.title} {n(a.album_id)}
           </ButtonBase>
@@ -363,7 +273,7 @@ function useFilterUi(photos: LibraryPhoto[], filter: PhotoFilter, setFilter: (f:
           key={c.key}
           aria-label={`Remove filter: ${c.label}`}
           onClick={() => setFilter(c.without)}
-          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
         >
           {c.label}
           <Icon name="close" style={{ fontSize: 18 }} />
@@ -431,6 +341,8 @@ function LibraryView({
   return (
     <>
       <TitleBar
+        titleTestId="albums-title-button"
+        metaTestId="albums-meta"
         head={head}
         title={kind === 'gallery' ? 'All albums' : 'All photos'}
         meta={loading ? ' ' : meta}
@@ -478,6 +390,152 @@ function LibraryView({
         </Can>
       )}
     </>
+  );
+}
+
+/**
+ * What the viewed branch changed among the photos: its new and changed ones
+ * on the wall, then the ones it deleted as faded tiles (main's image), by
+ * their old date, each opening the comparison with main. The filter refines
+ * both (a deleted photo judged by its old fields; a filter on needs leaves
+ * none of them), and the meta line counts what it leaves. The badges show
+ * whatever the markers preference says: this view is asked for.
+ */
+function ChangedPhotosView({
+  lib,
+  loading,
+  changes,
+  loaded,
+  failed,
+  onRetry,
+  place,
+  filter,
+  setFilter,
+  head,
+  search,
+}: {
+  lib: Library;
+  loading: boolean;
+  changes: LibraryChanges;
+  loaded: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  place: ChangePlace;
+  filter: PhotoFilter;
+  setFilter: (f: PhotoFilter) => void;
+  head: Head;
+  search: string;
+}) {
+  const ids = new Set([...changes.added, ...changes.modified]);
+  const scope = lib.all.filter((p) => ids.has(p.id));
+  const ui = useFilterUi(scope, filter, setFilter, lib);
+  const hits = scope.filter((p) => matches(p, filter));
+  const deleted = useDeletedRecords('photo', changes.deleted);
+  const compare = useBranchCompareProps();
+  const [comparing, setComparing] = useState<string | null>(null);
+  const filtered = isFiltered(filter);
+  const goneList = filtered ? deleted.list.filter((c) => deletedMatches(c, { from: filter.from, to: filter.to, people: filter.people, places: filter.places, unanswerable: filter.needs.length > 0 })) : deleted.list;
+  const added = new Set(changes.added);
+  const newShown = hits.filter((p) => added.has(p.id)).length;
+  const shown = filtered ? { added: newShown, modified: hits.length - newShown, deleted: goneList.length } : undefined;
+  const ready = loaded && !loading;
+  const gone = changes.deleted.length > 0 && (!filtered || deleted.loading || deleted.error != null || goneList.length > 0) && (
+    <DeletedGroup
+      title={deletedHeading(place)}
+      count={`${libraryCount(filtered ? goneList.length : changes.deleted.length, 'photo')} · opens the comparison with main`}
+      lib="photo"
+      listed={deleted.list.length}
+      total={changes.deleted.length}
+      loading={deleted.loading}
+      error={deleted.error}
+      onRetry={deleted.retry}
+    >
+      <Box sx={{ '--row': { xs: '112px', sm: '150px', lg: '180px' }, display: 'flex', flexWrap: 'wrap', gap: '4px', pt: 0.5 } as object}>
+        {goneList.map((c) => {
+          const name = deleted.names[c.id] ?? c.name ?? 'Untitled photo';
+          const front = deletedFront(c);
+          return (
+            <ButtonBase
+              key={c.id}
+              onClick={() => setComparing(c.id)}
+              aria-label={`${name}, deleted ${place}. Compare with main`}
+              data-testid={`deleted-tile-${c.id}`}
+              sx={{ position: 'relative', flex: '1 1 calc(var(--row) * 1.33)', maxWidth: 'calc(var(--row) * 2)', height: 'var(--row)', overflow: 'hidden', backgroundColor: 'var(--surface-variant)', '&.Mui-focusVisible': { outline: '2px solid var(--accent)', outlineOffset: -2 } }}
+            >
+              {/* The image faded; the icon standing in for a missing one stays readable in both themes. */}
+              {front ? (
+                <AttachmentThumb attachmentId={front} alt="" fromMain fallback={<GhostFallback />} sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: 0.45 }} />
+              ) : (
+                <GhostFallback />
+              )}
+              <Box sx={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 0.5, pointerEvents: 'none' }}>
+                <ChangeBadge id={c.id} kind="deleted" force />
+              </Box>
+              {/* The name on the badge ground, so it reads on a faded image in both themes. */}
+              <Box sx={{ position: 'absolute', left: 6, right: 6, bottom: 6, display: 'flex' }}>
+                <Typography variant="caption" noWrap sx={{ minWidth: 0, px: 0.75, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--surface)', color: 'var(--fg-2)', fontWeight: 500 }}>
+                  {name}
+                </Typography>
+              </Box>
+            </ButtonBase>
+          );
+        })}
+        <Box aria-hidden sx={{ flex: '1000 1 0px', height: 0 }} />
+      </Box>
+    </DeletedGroup>
+  );
+  let body: ReactNode;
+  if (failed) body = <ChangedFailed text={changedFailed(place)} onRetry={onRetry} />;
+  else if (!ready)
+    body = (
+      <Box sx={{ px: 2.5 }} data-testid="changed-loading">
+        <Skeleton variant="rectangular" height={240} sx={{ borderRadius: 'var(--radius-lg)' }} />
+      </Box>
+    );
+  else if (changes.total === 0)
+    body = (
+      <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-empty">
+        {changedEmpty(place, 'photo')}
+      </Typography>
+    );
+  else
+    body = (
+      <Box sx={{ pb: { xs: 12, sm: 5 } }}>
+        {hits.length > 0 ? (
+          <PhotoWall photos={hits} hrefOf={(p) => `/photos/${p.id}`} forceMarks />
+        ) : filtered && !gone ? (
+          <NoMatches onClear={() => setFilter(CLEAR)} />
+        ) : !gone ? (
+          <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-not-listed">
+            {changedNotListed(changes.added.length + changes.modified.length, 'photo')}
+          </Typography>
+        ) : null}
+        {gone}
+      </Box>
+    );
+  return (
+    <Box data-testid="changed-view">
+      <TitleBar
+        titleTestId="albums-title-button"
+        metaTestId="albums-meta"
+        head={head}
+        title={changedTitle(place)}
+        meta={ready ? changedMeta(changes, 'photo', shown) : ' '}
+        above={head.phone && <BackLink to={search ? `/albums?${search}` : '/albums'} label="All albums" />}
+        filterButton={ui.button}
+      />
+      {ui.chips}
+      {body}
+      {comparing && <CompareDialog id={comparing} {...compare} onClose={() => setComparing(null)} />}
+    </Box>
+  );
+}
+
+function GhostFallback() {
+  return (
+    <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'var(--fg-2)' }}>
+      <Icon name="hide_image" />
+    </Box>
   );
 }
 
@@ -610,7 +668,17 @@ function AlbumView({
   const filterKey = JSON.stringify(filter);
   useEffect(() => setSelected(new Set()), [filterKey]);
 
-  if (q.isError) return <Box sx={{ p: 3 }}>{head.toggle}<ProblemDetailsDisplay error={q.error} /></Box>;
+  if (q.isError) {
+    const problem = <Box sx={{ p: 3 }}>{head.toggle}<ProblemDetailsDisplay error={q.error} /></Box>;
+    // The page's own controls stay above the deleted page: the panel toggle, and on phones the way to every album.
+    const chrome = (head.toggle || head.phone) && (
+      <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+        {head.toggle}
+        {head.phone && <BackLink to={search ? `/albums?${search}` : '/albums'} label="All albums" />}
+      </Box>
+    );
+    return isNotFoundError(q.error) ? <MissingRecord id={albumId} fallback={problem} chrome={chrome} /> : problem;
+  }
   const d = q.data?.data;
   if (!d || libLoading) return <Box sx={{ p: 2.5 }}><Skeleton variant="rectangular" height={320} sx={{ borderRadius: 'var(--radius-lg)' }} /></Box>;
 
@@ -683,6 +751,8 @@ function AlbumView({
         </Box>
       )}
       <TitleBar
+        titleTestId="albums-title-button"
+        metaTestId="albums-meta"
         head={head}
         title={d.album.title}
         idCopy={albumId}

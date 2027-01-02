@@ -1,5 +1,5 @@
 /**
- * Story 26.5 — how attachment bytes are served (spec §5), shared by
+ * How attachment bytes are served (spec §5), shared by
  * `/api/serve_attachment/:id`, the path route `/api/attachment` and the
  * thumbnail route:
  *
@@ -17,13 +17,13 @@
 import { createHash } from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { BlobIntegrityError, KIND_RULES, contentDisposition, isAttachmentKind } from '@ancestry-manager/core';
+import { BlobIntegrityError, KIND_RULES, contentDisposition, isAttachmentKind } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 export const ATTACHMENT_CACHE_CONTROL = 'private, max-age=300, must-revalidate';
 
 /**
- * Review fix (26.5): what may be shown inline is an ALLOW-list (a denylist
+ * What may be shown inline is an ALLOW-list (a denylist
  * always misses something: `*+xml`, ecmascript, MHTML…). Everything else is
  * sent as an octet-stream attachment.
  */
@@ -59,7 +59,7 @@ export function dispositionHeader(t: ServedType, filename: string | undefined): 
 }
 
 /**
- * Story 26.5 — the read-permission hook (Epic 27). Called after the record is
+ * The read-permission hook (Epic 27). Called after the record is
  * loaded and before any byte or signed URL leaves the server. Everyone may
  * read today (single-user app, loopback / token access only).
  */
@@ -68,7 +68,7 @@ export function canReadAttachment(_ctx: ServerContext, _record: Record<string, u
 }
 
 /**
- * Story 26.5 review — the same hook for the legacy path route
+ * The same hook for the legacy path route
  * (`/api/attachment?path=`), which has no record: Epic 27 decides from the
  * path (e.g. refuse unless the path belongs to a readable record).
  */
@@ -225,7 +225,7 @@ export async function sendRanged(request: FastifyRequest, reply: FastifyReply, r
 }
 
 /**
- * Story 26.5 — verify a whole-file stream against its sha256 and size while it
+ * Verify a whole-file stream against its sha256 and size while it
  * is sent, holding back the last chunk until the hash is known: a damaged blob
  * then ends the response short of its Content-Length (the client sees a broken
  * transfer), never as a complete-looking file.

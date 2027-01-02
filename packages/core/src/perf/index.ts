@@ -1,13 +1,13 @@
 import { performance } from 'node:perf_hooks';
 
 /**
- * Story 25.1 — performance instrumentation for core, without a logger.
+ * Performance instrumentation for core, without a logger.
  *
  * Core stays free of pino: it only emits timing events. The server
  * subscribes with `onPerf()` and does all logging and aggregation (same
  * listener pattern as `transaction/commit-listeners.ts`).
  *
- * Perf mode is opt-in: `ANCESTRY_PERF=1`. When it is off, every helper here
+ * Perf mode is opt-in: `OTLET_PERF=1`. When it is off, every helper here
  * costs one boolean check — `timeSpan(name, fn)` is just `fn()`.
  */
 
@@ -30,10 +30,10 @@ export type PerfListener = (event: PerfEvent) => void;
 let enabledOverride: boolean | undefined;
 let enabledFromEnv: boolean | undefined;
 
-/** True when perf mode is on (`ANCESTRY_PERF=1`, read once and cached). */
+/** True when perf mode is on (`OTLET_PERF=1`, read once and cached). */
 export function perfEnabled(): boolean {
   if (enabledOverride !== undefined) return enabledOverride;
-  if (enabledFromEnv === undefined) enabledFromEnv = process.env.ANCESTRY_PERF === '1';
+  if (enabledFromEnv === undefined) enabledFromEnv = process.env.OTLET_PERF === '1';
   return enabledFromEnv;
 }
 

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../../../theme/rootlineTheme';
+import { otletTheme } from '../../../theme/otletTheme';
 import { SexEditor, type SexEditorState } from './SexEditor';
 
 function renderWith(ui: React.ReactElement) {
-  return render(<ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>);
+  return render(<ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>);
 }
 
 describe('SexEditor (Story 12.5 AC3)', () => {

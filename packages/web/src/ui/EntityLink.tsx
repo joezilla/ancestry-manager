@@ -1,5 +1,5 @@
 import { Link, Tooltip, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../ui/Link';
 import { IdCopy } from './IdCopy';
 import { unknownLabel } from './record-labels';
 import { useEntityName } from '../api/names';
@@ -14,7 +14,7 @@ import { useEntityName } from '../api/names';
  * pages). EntityLink renders Event IDs as plain text + an "(event)"
  * qualifier to make the entity legible without dead links.
  *
- * `SG-` (Story 8.2) routes to `/smart-groups`. Story 8.3 review P-HIGH-2:
+ * `SG-` routes to `/smart-groups`. 
  * smart_group entities can surface in CategoryBrowseView's results when
  * a Smart Group itself carries a `category:` tag; without this entry the
  * EntityLink fell through to non-clickable Typography.
@@ -22,7 +22,7 @@ import { useEntityName } from '../api/names';
 const ROUTE_FOR_PREFIX: Record<string, string> = {
   PL: '/places',
   SG: '/smart-groups',
-  AR: '/artifacts', // Story 14.6 — post-Story-13.2 canonical artifact prefix.
+  AR: '/artifacts', // canonical artifact prefix (after the prefix migration).
   P: '/people',
   S: '/sources',
   A: '/artifacts', // Legacy single-char artifact prefix; kept for back-compat.
@@ -31,7 +31,7 @@ const ROUTE_FOR_PREFIX: Record<string, string> = {
   CL: '/collections',
 };
 
-// Story 14.6 — `AR` listed BEFORE `A` so longest-prefix-first dispatch
+// `AR` listed BEFORE `A` so longest-prefix-first dispatch
 // routes the canonical artifact prefix correctly. PL/SG/AR all come
 // before their single-char namesakes (P/S/A).
 const PREFIX_ORDER = ['PL', 'SG', 'AR', 'AL', 'PH', 'CL', 'P', 'S', 'A', 'E'] as const;
@@ -41,7 +41,7 @@ interface PrefixInfo {
   route: string | null;
 }
 
-/** Story 32.7 — the detail page of a record, or null when it has none (events, attachments). */
+/** The detail page of a record, or null when it has none (events, attachments). */
 export function entityHref(entityId: string): string | null {
   const info = detectPrefix(entityId);
   return info?.route ? `${info.route}/${entityId}` : null;
@@ -59,14 +59,14 @@ function detectPrefix(entityId: string): PrefixInfo | null {
 export interface EntityLinkProps {
   id: string;
   /**
-   * Visible text: the record's name. Rootline 2.0 (docs/ui/ui-rules.md §3):
+   * Visible text: the record's name. Otlet 2.0 (docs/ui/ui-rules.md §3):
    * when it isn't given, the name is looked up (batched with every other
    * lookup on the page); when the record has none, the link reads "Unknown
    * person" (by ID type), never the bare ID. Lint asks callers to pass it
    * when they already have it.
    */
   displayName?: string | null | undefined;
-  /** Rootline 2.0: put the IdCopy tag icon after the name (where the record is a row's or card's subject). */
+  /** Otlet 2.0: put the IdCopy tag icon after the name (where the record is a row's or card's subject). */
   showId?: boolean;
   /**
    * When true (default), renders a "(event — no detail page)" qualifier next
@@ -76,7 +76,7 @@ export interface EntityLinkProps {
   showQualifier?: boolean;
   /**
    * Optional anchor fragment appended to the navigation URL (no leading `#`;
-   * one will be added). Used by Story 4.2's custody-chain timeline to deep-link
+   * one will be added). Used by the custody-chain timeline to deep-link
    * a composite Evidence ref (`S-<ULID>#EV-<ULID>`) so the Source page can
    * scroll to the matching Evidence row when it supports scroll-to-anchor.
    */
@@ -100,8 +100,8 @@ export interface EntityLinkProps {
  */
 export function EntityLink({ id, displayName, showQualifier = true, anchor, tone = 'link', showId = false }: EntityLinkProps) {
   const info = detectPrefix(id);
-  // Story 2.4 patch P14: `||` so an empty display_name counts as unknown.
-  // Rootline 2.0: unknown reads "Unknown person" (etc.), the ID stays in the
+  // `||` so an empty display_name counts as unknown.
+  // Otlet 2.0: unknown reads "Unknown person" (etc.), the ID stays in the
   // tooltip and behind IdCopy (docs/ui/ui-rules.md §3.3).
   const looked = useEntityName(id, !displayName);
   const visible = displayName || looked.name || (looked.loading ? '…' : unknownLabel(id));

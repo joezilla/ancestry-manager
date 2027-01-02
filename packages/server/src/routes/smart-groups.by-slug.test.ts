@@ -11,7 +11,7 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';

@@ -1,11 +1,11 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useDeleteSmartGroup } from './use-smart-group-mutations';
 import { useToastStore } from './use-toast-store';
@@ -19,8 +19,8 @@ interface Props {
 }
 
 /**
- * Story 8.2 — destructive confirmation dialog. The git-history mention is
- * intentional per AC20: reminds the user the action is auditable
+ * Destructive confirmation dialog. The git-history mention is
+ * intentional: reminds the user the action is auditable
  * (project-context.md Top-10 Rule 10).
  */
 export function DeleteSmartGroupConfirm({ open, id, name, onClose, onDeleted }: Props) {
@@ -37,7 +37,7 @@ export function DeleteSmartGroupConfirm({ open, id, name, onClose, onDeleted }: 
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+    <AppDialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>Delete Smart Group?</DialogTitle>
       <DialogContent>
         <DialogContentText>
@@ -54,6 +54,6 @@ export function DeleteSmartGroupConfirm({ open, id, name, onClose, onDeleted }: 
           {del.isPending ? 'Deleting…' : 'Delete'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

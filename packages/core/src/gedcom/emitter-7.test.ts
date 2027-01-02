@@ -63,7 +63,7 @@ describe('emitGedcom7', () => {
     expect(result.ok).toBe(true);
     expect(result.gedcom).toContain('0 HEAD');
     expect(result.gedcom).toContain('2 VERS 7.0');
-    expect(result.gedcom).toContain('1 SOUR ancestry_manager');
+    expect(result.gedcom).toContain('1 SOUR Otlet');
     expect(result.gedcom).toContain('0 TRLR');
   });
 

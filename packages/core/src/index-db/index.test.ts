@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeDataRepo, writeEntityFile } from '../canonical-store/index.js';
 import { newPersonId, newSourceId } from '../ids/index.js';
 import type { EntityFile } from '../types/frontmatter.js';
@@ -70,7 +70,7 @@ describe('IndexDatabase initialization', () => {
   it('open on a file path creates the file and parent directory', async () => {
     const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-index-'));
     try {
-      const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+      const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
       const idx = await IndexDatabase.open(dbPath);
       idx.close();
       // Open again on the same path — schema is CREATE IF NOT EXISTS, so OK.
@@ -363,7 +363,7 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
   it('additive migration adds source_type column to a DB created before the column existed', async () => {
     const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-migration-'));
     try {
-      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      const dbPath = path.join(tmp, '.otlet-state', 'index.db');
       // Open once to create the DB at the latest schema, then drop the column
       // to simulate a pre-Story-3.1 DB shape.
       const first = await IndexDatabase.open(dbPath);
@@ -392,7 +392,7 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
   it('Story 14.3: additive migration creates attachment_text FTS5 virtual table', async () => {
     const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-14-3-migration-'));
     try {
-      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      const dbPath = path.join(tmp, '.otlet-state', 'index.db');
       // First open creates the latest schema (attachment_text included).
       const first = await IndexDatabase.open(dbPath);
       // Verify the virtual table exists on a fresh DB.
@@ -443,7 +443,7 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
   it('Story 14.6: additive migration creates entity_attachment_refs table + index', async () => {
     const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-14-6-migration-'));
     try {
-      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      const dbPath = path.join(tmp, '.otlet-state', 'index.db');
       const first = await IndexDatabase.open(dbPath);
       // Verify present on fresh DB.
       const initial = first.db
@@ -502,7 +502,7 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
   it('Story 7.3: additive migration adds surety column to staged_writes', async () => {
     const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-7-3-migration-'));
     try {
-      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      const dbPath = path.join(tmp, '.otlet-state', 'index.db');
       // First open creates the latest schema (with surety).
       const first = await IndexDatabase.open(dbPath);
       // Simulate pre-7.3: copy old data to a temp table, drop the index,
@@ -701,9 +701,9 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     expect(fts).toHaveLength(0);
   });
 
-  // ── Backlinks: direct links only (Rootline 2.0 removed tag matches) ──
+  // ── Backlinks: direct links only (Otlet 2.0 removed tag matches) ──
 
-  it('Rootline 2.0: sharing a tag does not make a backlink, either way', () => {
+  it('Otlet 2.0: sharing a tag does not make a backlink, either way', () => {
     const person = personFile('Otto', ['place:cologne']);
     const source: EntityFile = {
       frontmatter: {
@@ -772,10 +772,10 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
     upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
 
-    // Before Evidence: no link (a shared tag alone links nothing since Rootline 2.0).
+    // Before Evidence: no link (a shared tag alone links nothing since Otlet 2.0).
     let rows = getBacklinks(idx, personId);
     const fromSourceBefore = rows.filter((r) => r.sourceId === sourceId);
-    // Rootline 2.0: a shared tag alone links nothing.
+    // Otlet 2.0: a shared tag alone links nothing.
     expect(fromSourceBefore).toHaveLength(0);
 
     // Stage an Evidence by mutating the frontmatter (simulating the
@@ -1260,14 +1260,26 @@ describe('entity_attachment_refs + findAttachmentParents (Story 14.6)', () => {
         display_name: 'Mixed',
         attachments: [
           { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A' },
-          { attachment_id: 'NOT-AN-AT-ID' }, // bad shape
+          { attachment_id: 'Annelie Reppot' }, // bad shape (hand-edited free text)
           null,
           { role: 'primary_scan' }, // no attachment_id
         ],
       },
       body: '',
     };
-    expect(() => upsertEntity(idx, { type: 'source', filePath: 's.md', file })).not.toThrow();
+    // Review 35.6 — the warning names the record by its hash and never echoes the bad value.
+    const warned: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => {
+      warned.push(a.join(' '));
+    });
+    try {
+      expect(() => upsertEntity(idx, { type: 'source', filePath: 's.md', file })).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(warned.join('\n')).not.toContain('Reppot');
+    expect(warned.join('\n')).not.toContain(file.frontmatter.id);
+    expect(warned.join('\n')).toMatch(/S-#[0-9a-f]{8}/);
     const rows = idx.db
       .prepare<[string], { attachment_id: string }>(
         'SELECT attachment_id FROM entity_attachment_refs WHERE entity_id = ?',

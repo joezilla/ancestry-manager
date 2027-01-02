@@ -1,11 +1,11 @@
 import path from 'node:path';
-import { AuthStore, AuthStoreError, PasswordPolicyError } from '@ancestry-manager/core';
+import { AuthStore, AuthStoreError, PasswordPolicyError } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 import { assertDataRepo } from '../blobs/store-cli.js';
 
 /**
- * Story 27.2 — shared bits of the `auth:*` commands. They open auth.db directly
+ * Shared bits of the `auth:*` commands. They open auth.db directly
  * (WAL: safe while the server runs) and write audit rows with actor `cli`.
  * Passwords are never taken as arguments: a prompt without echo on a terminal,
  * else one line from stdin.

@@ -141,7 +141,7 @@ describe('ArtifactView — Backlinks panel (Story 8.4)', () => {
       expect(screen.getByText('Letter, 1923')).toBeInTheDocument();
     });
 
-    // Rootline 2.0: records that only share a tag are not listed.
+    // Otlet 2.0: records that only share a tag are not listed.
     expect(document.querySelectorAll('li[data-link-kind="tag_match"]')).toHaveLength(0);
     expect(screen.queryByText('Tag-shared Source A')).toBeNull();
     expect(screen.queryByText(/^Shares (the tag|a tag)/)).toBeNull();

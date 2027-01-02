@@ -1,8 +1,9 @@
-import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Link as RouterLink } from '../../ui/Link';
 import { sanitizeSnippet } from './sanitize-snippet';
 import { routeForEntity } from './entity-route';
 import type { SearchHit } from '../../api/search';
+import { ChangeMark } from '../../ui/ChangeMark';
 
 interface TypeChipSpec {
   label: string;
@@ -15,7 +16,7 @@ const TYPE_CHIP: Record<string, TypeChipSpec> = {
   artifact: { label: 'Artifact', color: 'default' },
   place: { label: 'Place', color: 'info' },
   event: { label: 'Event', color: 'warning' },
-  // P2 review patch: Smart Groups are FTS-indexed via the upsertEntity
+  // Smart Groups are FTS-indexed via the upsertEntity
   // `display_name` column (their `name` frontmatter field). Without this
   // entry, `TYPE_CHIP[hit.type]` was undefined and `chip.label` threw.
   smart_group: { label: 'Smart Group', color: 'default' },
@@ -48,7 +49,7 @@ interface SearchResultItemProps {
 }
 
 /**
- * Story 8.1 AC6/AC10 — one search-result row.
+ * One search-result row.
  *
  * Type chip + entity name + sanitized snippet. The whole row navigates to
  * the entity detail page on click (Enter key works too via ListItemButton's
@@ -58,6 +59,7 @@ interface SearchResultItemProps {
 export function SearchResultItem({ hit }: SearchResultItemProps) {
   const chip = chipFor(hit.type);
   const route = routeForHit(hit);
+  const wide = useMediaQuery(useTheme().breakpoints.up('sm'));
   const sanitized = sanitizeSnippet(hit.snippet);
 
   const visibleName = hit.displayName || hit.id;
@@ -89,16 +91,26 @@ export function SearchResultItem({ hit }: SearchResultItemProps) {
     </Box>
   );
 
+  // The branch marker at the right: the chip, or the icon alone below 600 px (named by its phrase).
+  // In a link row it is part of the row's name; a row with no page (an event) leaves it standing
+  // alone, so it is a tab stop there.
+  const mark = (
+    <Box component="span" sx={{ display: 'inline-flex', ml: 1, '&:empty': { display: 'none' } }}>
+      <ChangeMark id={hit.id} iconOnly={!wide} inRow={!!route} focusable={!route} testId={wide ? undefined : `change-mark-icon-${hit.id}`} />
+    </Box>
+  );
   if (route) {
     return (
       <ListItemButton component={RouterLink} to={route} role="link">
         <ListItemText primary={content} />
+        {mark}
       </ListItemButton>
     );
   }
   return (
     <ListItem>
       <ListItemText primary={content} />
+      {mark}
     </ListItem>
   );
 }

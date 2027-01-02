@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material';
-import { rootlineTheme as theme } from '../theme/rootlineTheme';
+import { otletTheme as theme } from '../theme/otletTheme';
 import { EntityTagList } from './EntityTagList';
 
 function renderTagList(tags: string[]) {

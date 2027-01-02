@@ -135,7 +135,7 @@ function MobileActivity() {
       <ActivityRow icon="person_add" who="You" what="added Catherine Kelleher" when="4m ago"/>
       <ActivityRow icon="attach_file" who="Liam K." what="attached a baptism record" when="1h ago"/>
       <div className="m-section-h"><span className="m-overline">Yesterday</span></div>
-      <ActivityRow icon="auto_awesome" who="Rootline" what="found 3 new matches" when="Wed"/>
+      <ActivityRow icon="auto_awesome" who="Otlet" what="found 3 new matches" when="Wed"/>
       <ActivityRow icon="edit" who="Áine O." what="edited birth date for Margaret" when="Tue"/>
     </div>
   );

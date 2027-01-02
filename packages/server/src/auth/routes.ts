@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AuthStoreError,
   checkPasswordPolicy,
+  effectiveWorkspace,
   normalizePassword,
   generateTemporaryPassword,
   hashPassword,
@@ -13,22 +14,22 @@ import {
   type Role,
   type UserPatch,
   type UserStatus,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { audit, authProblem, clearSessionCookie, safeEqual, startSession, type AuthRuntime } from './plugin.js';
 import { clientKey, LOGIN_FAILURE_WINDOW_MS, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS } from './throttle.js';
-import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@ancestry-manager/core';
+import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@otlet/core';
 import { allowed } from './permissions.js';
 
 /**
- * Story 27.2 — auth routes (spec §12). Registered only in auth mode, behind the
+ * Auth routes (spec §12). Registered only in auth mode, behind the
  * hook in plugin.ts (which handles login-required, roles, CSRF and origin).
  */
 
 const LOGIN_FAILED = 'Username or password is wrong.';
 const USER_ID_RE = /^U-[0-9A-HJKMNP-TV-Z]{26}$/;
-/** 27.3 review: no whitespace, control characters, quotes or angle brackets (git idents). */
+/** No whitespace, control characters, quotes or angle brackets (git idents). */
 // eslint-disable-next-line no-control-regex
 const EMAIL_RE = /^[^\s@<>"\x00-\x1F\x7F]{1,64}@[^\s@<>"\x00-\x1F\x7F]{1,190}$/;
 
@@ -76,7 +77,7 @@ function rateLimited(request: FastifyRequest, reply: FastifyReply, retryAfter: n
 }
 
 /**
- * Run password checks for one username one at a time (27.2 review): otherwise
+ * Run password checks for one username one at a time: otherwise
  * N parallel guesses all pass the lock check before the first failure is
  * recorded, and the lock allows N guesses instead of 5.
  */
@@ -102,7 +103,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
 
   /**
    * Re-check the caller's current password (password change, token creation).
-   * Wrong guesses count like failed logins (27.2 review): per-address limit, and
+   * Wrong guesses count like failed logins: per-address limit, and
    * 5 failures lock this user from this address. True when it matches, else the
    * reply that was sent.
    */
@@ -124,6 +125,11 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     return true;
   };
 
+  const workspaceOfSession = (request: FastifyRequest): string | null => {
+    const p = request.principal;
+    return p && (p.kind === 'user' || p.kind === 'token') ? (p.workspace ?? null) : null;
+  };
+
   app.get('/api/auth/session', async (request) => {
     const u = request.authUser;
     return {
@@ -131,7 +137,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       setup_required: setupRequired(),
       ...(u
         ? {
-            user: { id: u.id, username: u.username, display_name: u.displayName, role: u.role, must_change_password: u.mustChangePassword },
+            // The workspace the web views by default (null: main).
+            user: { id: u.id, username: u.username, display_name: u.displayName, role: u.role, must_change_password: u.mustChangePassword, default_branch: workspaceOfSession(request) },
             csrf_token: request.authSession?.csrfToken,
           }
         : {}),
@@ -250,7 +257,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       });
       const { csrfToken } = startSession(rt, request, reply, owner.id);
       audit(rt, request, 'setup.done', { actor: owner.id, target: owner.id });
-      // Story 27.4: the 11.4 shared MCP token (if any) becomes this owner's token.
+      // The 11.4 shared MCP token (if any) becomes this owner's token.
       await rt.afterOwnerCreated?.().catch((err: unknown) => rt.logger.warn({ err: (err as Error).message }, 'auth: importing the shared MCP token after setup failed'));
       return { user: pub(owner.id), csrf_token: csrfToken };
     } catch (err) {
@@ -272,6 +279,22 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     if (commitEmail !== undefined && !EMAIL_RE.test(commitEmail)) return bad(request, reply, '"commit_email" is not an email address');
     if (typeof b.username !== 'string' || typeof b.display_name !== 'string' || typeof b.role !== 'string') return bad(request, reply, 'username, display_name and role must be text');
     if (!ROLES.includes(b.role as Role)) return bad(request, reply, 'role must be owner, editor or viewer');
+    // work/<username>/… belongs to whoever has that username: a new
+    // account must not inherit a deleted person's workspace. Discard or merge it first.
+    const left = rt.workspaceBranchCount ? await rt.workspaceBranchCount(b.username.trim().toLowerCase()) : 0;
+    if (left > 0) {
+      sendProblem(reply, {
+        ...problem({
+          type: ERROR_TYPES.conflict,
+          title: 'User not added',
+          status: 409,
+          detail: `workspace_exists: ${left === 1 ? 'a workspace branch' : `${left} workspace branches`} under work/${b.username.trim().toLowerCase()}/ still exist from an earlier account; discard or merge ${left === 1 ? 'it' : 'them'} on the History screen first`,
+          requestId: request.requestId,
+        }),
+        code: 'workspace_exists',
+      } as never);
+      return reply;
+    }
     const temporary = generateTemporaryPassword();
     try {
       const u = store.createUser({
@@ -294,7 +317,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
   app.patch<{ Params: { id: string } }>('/api/users/:id', async (request, reply) => {
     const { id } = request.params;
     if (!USER_ID_RE.test(id)) return bad(request, reply, 'id must be a user id (U-…)');
-    const b = readBody(request, ['display_name', 'role', 'email', 'commit_email', 'status'], []);
+    const b = readBody(request, ['display_name', 'role', 'email', 'commit_email', 'status', 'default_branch'], []);
     if (typeof b === 'string') return bad(request, reply, b);
     const patch: UserPatch = {};
     if (b.display_name !== undefined) {
@@ -317,6 +340,11 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       if (typeof b.commit_email !== 'string' || !EMAIL_RE.test(b.commit_email)) return bad(request, reply, '"commit_email" is not an email address');
       patch.commit_email = b.commit_email;
     }
+    // The user's workspace: `work/<username>/main` or null (the store checks the rest).
+    if (b.default_branch !== undefined) {
+      if (b.default_branch !== null && typeof b.default_branch !== 'string') return bad(request, reply, '"default_branch" must be work/<username>/main or null');
+      patch.default_branch = b.default_branch as string | null;
+    }
     const before = store.getUser(id);
     if (!before) {
       sendProblem(reply, notFoundProblem(request.requestId, 'no such user'));
@@ -328,8 +356,11 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       if (after.role !== before.role) audit(rt, request, 'user.role_changed', { actor, target: id, detail: { from: before.role, to: after.role } });
       if (after.status !== before.status) audit(rt, request, after.status === 'disabled' ? 'user.disabled' : 'user.enabled', { actor, target: id });
       if (after.display_name !== before.display_name || after.email !== before.email || after.commit_email !== before.commit_email) audit(rt, request, 'user.updated', { actor, target: id });
+      if ((after.default_branch ?? null) !== (before.default_branch ?? null)) audit(rt, request, after.default_branch ? 'user.workspace_on' : 'user.workspace_off', { actor, target: id });
+      // A kept workspace starts or stops acting with a role change: audited too.
+      else if (effectiveWorkspace(after) !== effectiveWorkspace(before)) audit(rt, request, effectiveWorkspace(after) ? 'user.workspace_on' : 'user.workspace_off', { actor, target: id, detail: { by: 'role' } });
       if (after.role !== before.role || after.status !== before.status) store.deleteSessionsForUser(id);
-      // 27.4 review: an owner becoming active (re-enabled or promoted) may make
+      // An owner becoming active (re-enabled or promoted) may make
       // the pending 11.4 token import possible.
       if (after.role === 'owner' && after.status === 'active' && (before.role !== 'owner' || before.status !== 'active')) await rt.afterOwnerCreated?.();
       return { user: store.publicUser(after) };
@@ -363,7 +394,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       return storeError(request, reply, err); // deleted meanwhile → 404
     }
     store.deleteSessionsForUser(id);
-    // Owner's decision (27.4 review): a reset ends the user's tokens too.
+    // Owner's decision: a reset ends the user's tokens too.
     const revoked = store.revokeAllTokens(id);
     audit(rt, request, 'password.reset', { actor: request.authUser!.id, target: id, detail: { tokens_revoked: revoked } });
     return { temporary_password: temporary };
@@ -381,7 +412,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     }
   });
 
-  /* ---------------- personal tokens (Story 27.4; capability `self`) ---------------- */
+  /* ---------------- personal tokens (capability `self`) ---------------- */
 
   app.get<{ Querystring: { all?: string } }>('/api/tokens', async (request, reply) => {
     const me = request.authUser!;
@@ -413,7 +444,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     // viewer: read only), so nothing lies dormant until a promotion.
     const allowedScopes = effectiveScopes(scopes, me.role);
     if (allowedScopes.length !== scopes.length) return bad(request, reply, `your role (${me.role}) can grant at most: ${effectiveScopes(['read', 'write', 'approve'], me.role).join(', ')}`);
-    // Owner's decision (27.4 review): only owners may create tokens that never expire.
+    // Owner's decision: only owners may create tokens that never expire.
     if (days === null && me.role !== 'owner') return bad(request, reply, '"expires_days": only an owner can create a token without expiry; choose 30, 90 or 365');
     // Owner's decision: creating a token re-checks the password (a hijacked
     // session must not become permanent access).

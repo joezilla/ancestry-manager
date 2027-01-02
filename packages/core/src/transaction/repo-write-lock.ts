@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 
 /**
- * Story 25.2 — one write lock per data repo.
+ * One write lock per data repo.
  *
  * Every write that touches git or the canonical store takes this lock, so two
  * writers (two agents, an agent and the UI, a flush and an approval) never run
@@ -84,7 +84,7 @@ function queueFor(key: string): RepoQueue {
 }
 
 function envTimeout(): number {
-  const raw = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+  const raw = process.env.OTLET_WRITE_LOCK_TIMEOUT_MS;
   const n = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_TIMEOUT_MS) : DEFAULT_WRITE_LOCK_TIMEOUT_MS;
 }
@@ -164,10 +164,26 @@ export async function withRepoWriteLock<T>(
   }
 }
 
+/** True when the current async context holds the repo's lock (a nested call would run at once). */
+export function holdsRepoWriteLock(dataRepoRoot: string): boolean {
+  const key = keyOf(dataRepoRoot);
+  const token = heldInContext.getStore()?.get(key);
+  return token !== undefined && queues.get(key)?.holder === token;
+}
+
 /** True while some writer holds (or waits for) the repo's lock. */
 export function isRepoWriteLocked(dataRepoRoot: string): boolean {
   const q = queues.get(keyOf(dataRepoRoot));
   return q !== undefined && (q.held || q.waiters.length > 0);
+}
+
+/**
+ * How many writers are queued for the repo's lock (not counting the holder).
+ * Read-only, for tests and diagnostics: a test waits until a writer is queued
+ * instead of sleeping and hoping it got there.
+ */
+export function repoWriteLockWaiters(dataRepoRoot: string): number {
+  return queues.get(keyOf(dataRepoRoot))?.waiters.length ?? 0;
 }
 
 /** Resolves once nobody holds or waits for the repo's write lock. */

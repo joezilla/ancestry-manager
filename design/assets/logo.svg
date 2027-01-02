@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" width="220" height="56" role="img" aria-label="Rootline">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" width="220" height="56" role="img" aria-label="Otlet">
   <defs>
     
   </defs>
@@ -12,5 +12,5 @@
     <circle cx="8" cy="6" r="3.2" class="r-mark"></circle>
     <circle cx="32" cy="6" r="3.2" class="r-mark-dot"></circle>
   </g>
-  <text x="58" y="38" class="r-word">Rootline</text>
+  <text x="58" y="38" class="r-word">Otlet</text>
 </svg>

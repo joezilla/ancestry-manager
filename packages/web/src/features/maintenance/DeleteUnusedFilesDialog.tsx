@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Typography } from '@mui/material';
+import { Box, Button, Checkbox, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ProblemDetailsDisplay } from '../../ui';
 import type { UnreferencedBlob } from '../../api/blob-maintenance';
 import { formatBytes } from './format';
 
 /**
- * Story 26.4b — confirm-and-delete for unused stored files (absorbs the
+ * Confirm-and-delete for unused stored files (absorbs the
  * 15-4 modal: the files, their total size, and a checkbox that must be ticked
  * before Delete is enabled). The server re-checks every file at deletion time.
  */
@@ -26,13 +27,13 @@ export function DeleteUnusedFilesDialog({
   error: unknown;
   /** What the delete is checked against (or that there is no upstream). */
   upstreamNote?: string | undefined;
-  /** Story 32.7 — how to name a file in the list (default: its fingerprint). */
+  /** How to name a file in the list (default: its fingerprint). */
   labelOf?: ((f: UnreferencedBlob) => string) | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const [understood, setUnderstood] = useState(false);
-  // Review fix: never open pre-confirmed (the dialog stays mounted between deletes).
+  // Never open pre-confirmed (the dialog stays mounted between deletes).
   useEffect(() => {
     if (open) setUnderstood(false);
   }, [open]);
@@ -42,7 +43,7 @@ export function DeleteUnusedFilesDialog({
     onCancel();
   };
   return (
-    <Dialog open={open} onClose={pending ? undefined : close} maxWidth="sm" fullWidth aria-labelledby="delete-unused-title">
+    <AppDialog open={open} onClose={pending ? undefined : close} maxWidth="sm" fullWidth aria-labelledby="delete-unused-title">
       <DialogTitle id="delete-unused-title">
         Delete {files.length} unused {files.length === 1 ? 'file' : 'files'} ({formatBytes(total)})?
       </DialogTitle>
@@ -80,6 +81,6 @@ export function DeleteUnusedFilesDialog({
           {pending ? 'Deleting…' : `Delete ${files.length} ${files.length === 1 ? 'file' : 'files'}`}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

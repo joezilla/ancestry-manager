@@ -1,4 +1,4 @@
-# How Rootline keeps your archive
+# How Otlet keeps your archive
 
 The ideas behind the app, and where your data lives.
 
@@ -16,7 +16,7 @@ The ideas behind the app, and where your data lives.
 
 | Repository | What it holds |
 |---|---|
-| this repo (`ancestry-manager`) | the application code; never holds user data |
+| this repo (`otlet`) | the application code; never holds user data |
 | your data repo (for example `my-family-tree-data`) | your entity files, in their own private git repository |
 | your blob store (R2 bucket, S3 bucket or folder) | the attachment binaries, keyed by SHA-256 |
 
@@ -29,5 +29,5 @@ places/<b>/…  artifacts/<b>/…  todos/<b>/…  saved-views/<b>/…
 attachment-records/<b>/…        one record per attachment: sha256, size, kind, storage (blob or git)
 attachments/text/…              text attachments, kept in git
 staging/<batch>/…               open proposals only
-.ancestry-manager-state/        local, gitignored: index.db, thumbnails, locks, MCP token
+.otlet-state/        local, gitignored: index.db, thumbnails, locks, MCP token
 ```

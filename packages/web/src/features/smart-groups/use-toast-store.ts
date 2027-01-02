@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { onUserReset } from '../../auth/session-store';
 
 /**
- * Story 8.2 P6 review patch — minimal global toast bus.
+ * Minimal global toast bus.
  *
  * Push a message via `useToastStore.getState().push('Saved.')` from anywhere
  * (including from a dialog that's about to navigate away). The AppShell
@@ -29,5 +29,5 @@ export const useToastStore = create<ToastState>((set) => ({
   },
 }));
 
-// Story 27.7 review patch 7: don't carry a toast across users.
+// Don't carry a toast across users.
 onUserReset(() => useToastStore.getState().dismiss());

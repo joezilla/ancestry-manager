@@ -4,11 +4,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from './__fixtures__/sample-data';
 import { TreeExplorer } from './TreeExplorer';
 import type { SavedViewDto } from '../../api/tree';
+import { BranchStatusValue, type BranchStatus } from '../../branch/branch-status';
+import { usePreferences } from '../../preferences/preferences-store';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -86,14 +88,32 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function renderAt(path: string) {
+/**
+ * The location the screen has rendered with. The router's own state changes at
+ * once, but the router hands a navigation to React as a transition, which the
+ * cards' move animation can hold back for a while: a check that navigates again
+ * must wait for this, not for `router.state`.
+ */
+function RenderedPath() {
+  const l = useLocation();
+  return <output data-testid="rendered-path" hidden>{l.pathname + l.search}</output>;
+}
+
+function renderAt(path: string, branch?: Partial<BranchStatus>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: '/tree/*', element: <TreeExplorer /> }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
-  render(
+  const tree = (
+    <>
+      <TreeExplorer />
+      <RenderedPath />
+    </>
+  );
+  const router = createMemoryRouter([{ path: '/tree/*', element: tree }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
+  const app = (
     <QueryClientProvider client={qc}>
       <RouterProvider router={router} />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  render(branch ? <BranchStatusValue value={branch}>{app}</BranchStatusValue> : app);
   return router;
 }
 const card = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name},`) });
@@ -108,7 +128,7 @@ describe('TreeExplorer', () => {
   });
 
   it('the "you" lineage anchor, when set in this browser, wins over the first person', async () => {
-    window.localStorage.setItem('ancestry-manager:lineage-anchor', 'gp-dw');
+    window.localStorage.setItem('otlet:lineage-anchor', 'gp-dw');
     renderAt('/tree');
     expect(await screen.findByRole('button', { name: /^Daniel Walsh,.*center$/ })).toBeDefined();
     expect(calls.some((c) => c.url.startsWith('/api/query'))).toBe(false);
@@ -251,21 +271,28 @@ describe('TreeExplorer', () => {
     expect(await screen.findByText("Started from John O'Donovan")).toBeDefined();
   });
 
-  // Rootline 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3).
+  // Otlet 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3).
   it('re-centring on someone else pushes: Back returns to the previous person', async () => {
     const router = renderAt('/tree/p-mo');
     await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
     fireEvent.change(screen.getByLabelText('Find a person, place or year'), { target: { value: 'Skibbereen' } });
     fireEvent.click(await screen.findByRole('option', { name: /John O'Donovan/ }));
     await screen.findByRole('button', { name: /^John O'Donovan,.*center$/ });
+    // The card and the URL update in separate renders: wait until the screen has rendered the
+    // push itself (the router's state changes first; Back before the screen saw the push would
+    // fold both into one update, and the screen would never see the person change).
+    await waitFor(() => expect(screen.getByTestId('rendered-path').textContent).toBe('/tree/ggm-jd'));
     expect(router.state.historyAction).toBe('PUSH');
-    act(() => void router.navigate(-1));
-    expect(router.state.location.pathname).toBe('/tree/p-mo');
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(screen.getByTestId('rendered-path').textContent).toBe('/tree/p-mo'));
+    expect(router.state.historyAction).toBe('POP');
     expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
   });
 
   it('the saved-views column can be hidden and shown again, and the choice is remembered', async () => {
-    window.localStorage.removeItem('rootline.tree.savedViewsHidden');
+    window.localStorage.removeItem('otlet.tree.savedViewsHidden');
     renderAt('/tree');
     await screen.findByRole('button', { name: /center$/ });
     const shell = document.querySelector('.x4-shell')!;
@@ -273,13 +300,13 @@ describe('TreeExplorer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide saved views' }));
     expect(shell.className).toContain('is-side-hidden');
     expect(screen.getByRole('button', { name: 'Show saved views' }).getAttribute('aria-expanded')).toBe('false');
-    expect(window.localStorage.getItem('rootline.tree.savedViewsHidden')).toBe('1');
+    expect(window.localStorage.getItem('otlet.tree.savedViewsHidden')).toBe('1');
     fireEvent.click(screen.getByRole('button', { name: 'Show saved views' }));
     expect(shell.className).not.toContain('is-side-hidden');
-    expect(window.localStorage.getItem('rootline.tree.savedViewsHidden')).toBe('0');
+    expect(window.localStorage.getItem('otlet.tree.savedViewsHidden')).toBe('0');
   });
 
-  // Rootline 2.0, Story 32.5: on phones the saved-views column is a bottom sheet (CSS shows it below md).
+  // Otlet 2.0, Story 32.5: on phones the saved-views column is a bottom sheet (CSS shows it below md).
   it('the Views button opens the saved-views sheet; Close and Escape shut it', async () => {
     renderAt('/tree/p-mo');
     await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
@@ -350,5 +377,54 @@ describe('TreeExplorer', () => {
     const { givenFirst } = await import('./parts');
     expect(givenFirst('Walsh, Patrick (1832–1908)')).toBe('Patrick Walsh');
     expect(givenFirst('Plain Name')).toBe('Plain Name');
+  });
+});
+
+describe('TreeExplorer branch markers', () => {
+  afterEach(() => usePreferences.setState({ showBranchMarkers: true }));
+  const onBranch = (place: BranchStatus['place'] = 'on this branch'): Partial<BranchStatus> => ({
+    active: true,
+    loaded: true,
+    status: { 'p-jk': 'added', 'p-mo': 'modified', 'gp-jk': 'deleted' },
+    place,
+  });
+
+  it('a new person gets the dashed outline class, a changed one the solid one; the word is in the label (no title repeating it), no chip', async () => {
+    renderAt('/tree?person=p-mo', onBranch());
+    const center = await screen.findByRole('button', { name: /center, changed on this branch$/ });
+    expect(center.className).toContain('is-branch-changed');
+    expect(center.hasAttribute('title')).toBe(false);
+    const jk = card('James Kelleher');
+    expect(jk.getAttribute('aria-label')).toMatch(/, new on this branch$/);
+    expect(jk.className).toContain('is-branch-new');
+    expect(jk.hasAttribute('title')).toBe(false);
+    expect(document.querySelector('.x4-card [data-kind]')).toBeNull();
+  });
+
+  it('the words follow the branch kind', async () => {
+    renderAt('/tree?person=p-mo', onBranch('on this hypothesis'));
+    expect(await screen.findByRole('button', { name: /center, changed on this hypothesis$/ })).toBeDefined();
+  });
+
+  it('the quick view shows the full phrase as a chip', async () => {
+    renderAt('/tree?person=p-mo', onBranch());
+    await screen.findByRole('button', { name: /^James Kelleher,/ });
+    fireEvent.click(card('James Kelleher'), { detail: 1, clientX: 200, clientY: 150 });
+    expect(within(screen.getByRole('dialog')).getByTestId('quick-change-mark').textContent).toContain('New on this branch');
+  });
+
+  it('nothing with the preference off, or off a branch', async () => {
+    usePreferences.setState({ showBranchMarkers: false });
+    renderAt('/tree?person=p-mo', onBranch());
+    const center = await screen.findByRole('button', { name: /center$/ });
+    expect(center.className).not.toContain('is-branch');
+    expect(center.hasAttribute('title')).toBe(false);
+    expect(document.querySelector('.is-branch-new, .is-branch-changed')).toBeNull();
+  });
+
+  it('main: no outlines', async () => {
+    renderAt('/tree?person=p-mo', { ...onBranch(), active: false });
+    await screen.findByRole('button', { name: /center$/ });
+    expect(document.querySelector('.is-branch-new, .is-branch-changed')).toBeNull();
   });
 });

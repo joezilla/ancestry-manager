@@ -4,13 +4,12 @@ import { Icon } from '../../ui';
 import type { Conclusion } from './types';
 
 /**
- * Story 3.5.4 — `<ConflictPair>` is the explicit visual primitive for facts
+ * `<ConflictPair>` is the explicit visual primitive for facts
  * with two or more competing statements.
  *
- * Story 2.6 implemented the conflict semantics inline in `<FactsPanel>` (group
- * by `fact`, render a "Disagreement: N sources" caption, keep all statements
- * visible at full opacity, preferred-first via stable sort). This story pulls
- * the *visual contract* out into a dedicated component so:
+ * The conflict semantics (group by `fact`, a "Disagreement: N sources"
+ * caption, all statements visible at full opacity, preferred-first via stable
+ * sort) live in this dedicated component so:
  *   - tests can assert the emphasis rules in isolation
  *   - the conflict surface is a named DOM node (`data-testid="conflict-pair"`)
  *     that future review-queue and merge surfaces can target
@@ -18,7 +17,7 @@ import type { Conclusion } from './types';
  *     non-preferred statements are full-opacity equal citizens, never dimmed.
  *
  * **What this component does NOT do**:
- *   - Does NOT render each statement's body. The parent (`<FactsPanel>`)
+ *   - Does NOT render each statement's body. The parent (`<TimelineV2>`)
  *     remains in charge of statement rendering — that path is intertwined
  *     with `expandedId` / `editingId` / `pendingMap` state. ConflictPair
  *     provides the *group-level visual chrome*; the statements live in
@@ -50,12 +49,12 @@ export interface ConflictPairProps {
 
 export function ConflictPair({ fact, statements, preferredId, children }: ConflictPairProps) {
   // No-op render guard. ConflictPair is only meaningful with 2+ statements;
-  // single-statement facts go through the existing `<EvidenceClaim>` path.
+  // single-statement facts render as they are.
   if (statements.length < 2) return <>{children}</>;
 
-  // Story 12.2 P5 (review): for exactly 2 statements, render the
-  // children in a side-by-side flex row per the Rootline design's
-  // split-card form (AC3). For 3+ statements (rare conflict) we keep
+  // For exactly 2 statements, render the
+  // children in a side-by-side flex row per the Otlet design's
+  // split-card form. For 3+ statements (rare conflict) we keep
   // the vertical stack to avoid squishing.
   const isSplitForm = statements.length === 2;
 

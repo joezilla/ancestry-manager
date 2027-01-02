@@ -1,12 +1,13 @@
 /**
- * Story 23.5 — repository statistics: git activity and storage.
+ * Repository statistics: git activity and storage.
  * (Archive contents and tree shape come from the quality pass, compute.ts.)
  *
  * Both are cached for 10 minutes; activity is also dropped on every commit.
  */
 import { readdir, stat } from 'node:fs/promises';
+import { perBranchState } from '../branch/per-branch-state.js';
 import path from 'node:path';
-import { git, onCommitted } from '@ancestry-manager/core';
+import { git } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 
 export interface ActivityStats {
@@ -39,7 +40,7 @@ interface LogEntry {
   provenance?: string;
 }
 /**
- * Story 25.3 — the parsed history behind the activity stats, so a new commit
+ * The parsed history behind the activity stats, so a new commit
  * costs one `git log <head>..HEAD` instead of re-reading the whole year.
  */
 interface ActivityLog {
@@ -60,22 +61,19 @@ interface State {
   storage?: Cached<StorageStats>;
   unsubscribe?: () => void;
 }
-const states = new WeakMap<ServerContext, State>();
+// One cache per branch (keyed by the branch's index).
+const cache = perBranchState<State>(
+  () => ({}),
+  (st) => {
+    // Keep the parsed history; the next read adds new commits.
+    st.activityStale = true;
+  },
+);
 function stateFor(ctx: ServerContext): State {
-  let s = states.get(ctx);
-  if (!s) {
-    const st: State = {};
-    st.unsubscribe = onCommitted(ctx.dataRepoRoot, () => {
-      // Story 25.3: keep the parsed history; the next read adds new commits.
-      st.activityStale = true;
-    });
-    states.set(ctx, (s = st));
-  }
-  return s;
+  return cache.stateFor(ctx);
 }
 export function disposeStats(ctx: ServerContext): void {
-  states.get(ctx)?.unsubscribe?.();
-  states.delete(ctx);
+  cache.dispose(ctx);
 }
 
 /* ------------------------------------------------------------ activity */
@@ -175,7 +173,7 @@ async function readNewCommits(ctx: ServerContext, cached: ActivityLog, head: str
 }
 
 /**
- * Story 25.3 — after a commit, a summary computed less than this long ago is
+ * After a commit, a summary computed less than this long ago is
  * still served: a year of activity doesn't need to reflect the last few
  * seconds, and during an AI batch (a commit every ~100 ms) refreshing on
  * every request kept the page slow.
@@ -193,7 +191,7 @@ export async function getActivity(ctx: ServerContext): Promise<ActivityStats> {
     // A summary computed (or confirmed) moments ago is served as is.
     if (age < STALE_REUSE_MS) return st.activity.value;
     if (!st.activityStale && Date.now() - st.activity.at < TTL_MS && st.activityLog) {
-      // 25.3 review: chunk flushes and bulk commits don't notify the commit
+      // Chunk flushes and bulk commits don't notify the commit
       // listener — a cheap HEAD check (at most every STALE_REUSE_MS) catches them.
       const head = await git(ctx.dataRepoRoot, ['rev-parse', 'HEAD']).then((h) => h.trim(), () => null);
       if (head !== null && head === st.activityLog.head) {
@@ -202,7 +200,7 @@ export async function getActivity(ctx: ServerContext): Promise<ActivityStats> {
       }
     }
   }
-  // 25.3 review: concurrent callers share one refresh, so an older result
+  // Concurrent callers share one refresh, so an older result
   // can never overwrite a newer one.
   st.activityRefresh ??= refreshActivity(ctx, st).finally(() => {
     delete st.activityRefresh;
@@ -239,7 +237,7 @@ async function refreshActivity(ctx: ServerContext, st: State): Promise<ActivityS
     st.activityLog = log;
   } catch {
     if (st.activity && st.activityLog) {
-      // 25.3 review: a transient git failure keeps the previous summary (and
+      // A transient git failure keeps the previous summary (and
       // retries soon) instead of caching zero commits for the TTL.
       st.activityStale = true;
       st.activityCheckedAt = Date.now();

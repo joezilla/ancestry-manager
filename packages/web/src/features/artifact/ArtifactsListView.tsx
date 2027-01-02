@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { ChangeMark } from '../../ui/ChangeMark';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { useQuery } from '@tanstack/react-query';
 import {
   Box,
@@ -23,13 +24,13 @@ import { CreateArtifactDialog } from './CreateArtifactDialog';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 4.1 — Artifacts list page.
+ * Artifacts list page.
  *
  * Mirrors `<SourcesListView>` shape — paginated table sorted by created_desc
  * (when artifacts were first added, regardless of later metadata edits).
  *
  * Empty state: render a friendly card with the "+ New artifact" button
- * promoted as the primary action (AC10).
+ * promoted as the primary action.
  */
 
 export function ArtifactsListView() {
@@ -123,9 +124,9 @@ export function ArtifactsListView() {
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.id} hover>
-                    {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the name is the link; the ID sits behind the tag icon. */}
+                    {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the name is the link; the ID sits behind the tag icon. */}
                     <TableCell>
-                      <EntityLink id={r.id} displayName={r.display_name || 'Untitled artifact'} showId />
+                      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5 }}><EntityLink id={r.id} displayName={r.display_name || 'Untitled artifact'} showId /><ChangeMark id={r.id} /></Box>
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                       {r.tags && r.tags.length > 0 ? (

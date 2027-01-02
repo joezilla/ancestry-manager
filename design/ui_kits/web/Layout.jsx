@@ -13,7 +13,7 @@ function Header({ active = "tree", onNav }) {
     <header className="rl-header">
       <a className="rl-header-brand" href="#">
         <img src="../../assets/logo-mark.svg" alt="" width="32" height="32"/>
-        <span className="rl-header-word">Rootline</span>
+        <span className="rl-header-word">Otlet</span>
       </a>
       <nav className="rl-header-nav">
         {items.map((it) => (
@@ -52,7 +52,7 @@ function Footer() {
         <div className="rl-footer-brand">
           <div className="rl-footer-lockup">
             <img src="../../assets/logo-mark.svg" alt="" width="28" height="28"/>
-            <span className="rl-footer-word">Rootline</span>
+            <span className="rl-footer-word">Otlet</span>
           </div>
           <p className="rl-footer-tag">A family is a living archive. We help you tend it.</p>
         </div>
@@ -66,7 +66,7 @@ function Footer() {
         ))}
       </div>
       <div className="rl-footer-base">
-        <span>© 2026 Rootline</span>
+        <span>© 2026 Otlet</span>
         <span className="rl-footer-meta">Made with care · ENG / EU · v0.1</span>
       </div>
     </footer>

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -9,6 +8,7 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ulid } from 'ulid';
 import { DateInput } from '../../ui';
 import type {
@@ -20,7 +20,7 @@ import type {
 import { PersonPicker } from './PersonPicker';
 
 /**
- * Story 4.3 — single-record editor for `acquisition_records[]`. Used for
+ * Single-record editor for `acquisition_records[]`. Used for
  * both add and edit modes. Optional `custody_chain_link` references one of
  * the artifact's existing `custody_chain[]` entry ids.
  */
@@ -120,7 +120,7 @@ export function AcquisitionRecordEditor({
   }
 
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={onCancel}
       maxWidth="sm"
@@ -244,6 +244,6 @@ export function AcquisitionRecordEditor({
           {initialRecord ? 'Save changes' : 'Add record'}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

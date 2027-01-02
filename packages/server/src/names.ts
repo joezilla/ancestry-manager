@@ -1,11 +1,11 @@
 /**
- * Rootline 2.0, Story 32.4 — names for the records an answer refers to, so
+ * Otlet 2.0 — names for the records an answer refers to, so
  * the web app shows a person's name or a source's title instead of a bare ID
  * (docs/ui/ui-rules.md §3). Names come from the derived index
  * (`entities.display_name`), the same lookup the to-do list uses for
  * `subject_name`.
  */
-import { getEntityRow } from '@ancestry-manager/core';
+import { getEntityRow } from '@otlet/core';
 import type { ServerContext } from './context.js';
 
 /** IDs of records that have a row (and so a name) in the index. Longer prefixes first. */

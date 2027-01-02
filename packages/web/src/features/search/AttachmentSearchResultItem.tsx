@@ -6,7 +6,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { Icon } from '../../ui';
 import { sanitizeSnippet } from './sanitize-snippet';
 import { routeForEntity } from './entity-route';
@@ -14,7 +14,7 @@ import { ICON_FOR_KIND } from '../person/modals/upload-helpers';
 import type { AttachmentHitWithParent } from '../../api/search';
 
 /**
- * Story 14.6 — One attachment-content search-result row.
+ * One attachment-content search-result row.
  *
  * Layout:
  *   - Top row:     kind icon + filename + "Page N" chip + role chip
@@ -22,8 +22,8 @@ import type { AttachmentHitWithParent } from '../../api/search';
  *                  rendered as RouterLinks to each parent's detail page,
  *                  with `?attachment_id=AT-...&page=N` URL params so the
  *                  detail page can deep-link the PDFViewer to the matching
- *                  page (consumed by Source/Artifact view via Story 14.6
- *                  Task 7's `initialPage` plumbing).
+ *                  page (consumed by Source/Artifact view via the
+ *                  `initialPage` plumbing).
  *   - Bottom row:  sanitized FTS5 snippet with `<mark>` highlights.
  *
  * Empty parents[] → renders "Unbound attachment" with no link (still shows

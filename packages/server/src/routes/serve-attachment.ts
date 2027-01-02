@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@otlet/core';
 import {
   ATTACHMENT_CACHE_CONTROL,
   RangeNotSatisfiableError,
@@ -29,7 +29,7 @@ import { sendProblem } from '../plugins/error-handler.js';
 import { executeAttachment } from './attachment.js';
 
 /**
- * Story 14.2 — `GET /api/serve_attachment/:id`
+ * `GET /api/serve_attachment/:id`
  *
  * ID-based binary serve route. Resolves an Attachment entity (AT-<ULID>),
  * delegates to the existing path-based serve (`executeAttachment`) for the
@@ -38,8 +38,8 @@ import { executeAttachment } from './attachment.js';
  * Options: nosniff`, `Content-Disposition: inline`), then OVERRIDES the
  * response `Content-Type` with the Attachment entity's stored `mime` field.
  *
- * Why the override matters: Story 3.1's path route derives MIME from file
- * extension. Story 13.3 added magic-byte sniffing at upload time, so the
+ * Why the override matters: the path route derives MIME from file
+ * extension. Uploads are sniffed by magic bytes, so the
  * Attachment entity already carries the validated MIME. Serving with the
  * sniffed MIME is more authoritative than extension-derived.
  *
@@ -117,13 +117,13 @@ export function registerServeAttachmentRoute(
         throw err;
       }
 
-      // Story 26.5 — the read-permission hook (Epic 27): before any byte or signed URL.
+      // The read-permission hook (Epic 27): before any byte or signed URL.
       if (record === undefined || !canReadAttachment(ctx, record, request)) {
         sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `serve_attachment: you may not read ${id}`, requestId: request.requestId }));
         return;
       }
 
-      // Story 26.4 — a blob record: from the blob store (26.5: redirect or ranged stream).
+      // A blob record: from the blob store (26.5: redirect or ranged stream).
       if (record !== undefined && record['storage'] === 'blob') {
         return serveBlob(request, reply, ctx, id, record, entityMime, entityKind);
       }
@@ -151,7 +151,7 @@ export function registerServeAttachmentRoute(
         return;
       }
 
-      // Story 26.5 — one serving policy: the entity's validated MIME wins over
+      // One serving policy: the entity's validated MIME wins over
       // the extension type when it is in the kind allowlist (stored-XSS guard:
       // `nosniff` does not stop a browser honouring an explicit `text/html`);
       // Range / 206 / 416, HEAD, exact Content-Length.
@@ -177,9 +177,9 @@ export function registerServeAttachmentRoute(
 }
 
 /**
- * Story 26.4/26.5 — serve a `storage: blob` record (spec §5). ETag is the
+ * Serve a `storage: blob` record (spec §5). ETag is the
  * content hash (blobs are immutable). S3-backed: 302 to a signed URL (unless
- * `ANCESTRY_BLOB_REDIRECT=off`, the blob is still only in the outbox, or the
+ * `OTLET_BLOB_REDIRECT=off`, the blob is still only in the outbox, or the
  * store can't sign right now) with `Cache-Control: private, no-store`.
  * Otherwise streamed with Range; the whole-file stream is verified against
  * the sha256 (a damaged blob ends the response instead of sending bad bytes).
@@ -231,7 +231,7 @@ async function serveBlob(
   if (s3Backed && ctx.blobRedirect !== false && !offlineWithLocalCopy) {
     let url: string | null = null;
     try {
-      // Players and pdf.js keep using the link while seeking: media links live longer (owner decision, 26.5 review).
+      // Players and pdf.js keep using the link while seeking: media links live longer (owner decision).
       const expiresSeconds = isMediaType(type.contentType) ? (ctx.signedUrlMediaSeconds ?? 21_600) : (ctx.signedUrlSeconds ?? 900);
       url = await store.signedUrl(ref.sha256, { expiresSeconds, contentType: type.contentType, filename, disposition: type.disposition });
     } catch (err) {

@@ -4,7 +4,7 @@ import {
   readEntity,
   type Provenance,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -37,10 +37,11 @@ export interface AttachPortraitToPersonPayload {
   person_id: string;
   portrait_attachment_id: string;
   /**
-   * Direct-execute mode (Story 12.7 portrait-fix) constructs the payload
-   * with HumanProvenance; the staged path receives AgentProvenance from
-   * the operation registry. Widened to the union to support both modes
-   * (mirrors create-person.ts's `created_by: Provenance`).
+   * Direct-execute mode (the portrait fix, through `registerWriteRoute`)
+   * replaces it with the person's (or a token's) provenance; the
+   * staged path receives AgentProvenance from the operation registry. Widened
+   * to the union to support both modes (mirrors create-person.ts's
+   * `created_by: Provenance`).
    */
   proposed_by: Provenance;
   proposed_at: string;
@@ -57,7 +58,7 @@ const argsSchema: JsonSchemaFragment = {
 };
 
 /**
- * Story 12.4 Task 8 — attach_portrait_to_person.
+ * attach_portrait_to_person.
  *
  * Links an existing image attachment (uploaded via `upload-attachment.ts`,
  * stored under `attachments/img/`) as a Person's portrait. The op
@@ -148,7 +149,7 @@ export const attachPortraitToPersonOperation: OperationDefinition<
       'img',
       payload.portrait_attachment_id,
     );
-    // Review patch (H12): reject symlinks via `lstat` before any other
+    // Reject symlinks via `lstat` before any other
     // check. A symlinked attachment is a file-disclosure surface — e.g.,
     // `attachments/img/evil.jpg → /etc/passwd` would otherwise pass
     // `stat` (which follows links) and bind the portrait pointer at the

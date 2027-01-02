@@ -1,12 +1,12 @@
 /**
- * Rootline · Tree explorer v4
+ * Otlet · Tree explorer v4
  *
  * A research view that grows from a center person. You reveal relatives in
  * any direction, the layout reflows without moving what you were looking at,
  * and the whole view can be saved and reopened later.
  *
- * Port of `TreeExplorerV4` from docs/design/rootline-app/TreeExplorer-v4.jsx
- * (spec: docs/design/rootline-app/TREE_VIEW_V4_SPEC.md). Markup, class names and
+ * Port of `TreeExplorerV4` from docs/design/otlet-app/TreeExplorer-v4.jsx
+ * (spec: docs/design/otlet-app/TREE_VIEW_V4_SPEC.md). Markup, class names and
  * interaction logic follow the reference; the differences are the ones real
  * data forces:
  *   - the graph comes from POST /api/tree_neighborhood for what is on screen
@@ -14,15 +14,17 @@
  *   - a person's handles appear once their relatives have loaded;
  *   - jumping to someone not yet loaded waits for their relatives, then starts
  *     the view from them;
- *   - saved views live in the data repo (Story 18.3), not localStorage.
+ *   - saved views live in the data repo, not localStorage.
  */
-import '@rootline/tree-v4-css';
+import '@otlet-design/tree-v4-css';
 import '../../ui-kit/kit.css';
 import './tree-v4-kit.css';
 import './tree-phone.css';
-import logoUrl from '@rootline/assets/logo-mark.svg';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import logoUrl from '@otlet-design/assets/logo-mark.svg';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useLocation } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
 import {
   buildGraph,
   chosenLink,
@@ -37,10 +39,12 @@ import {
   type View,
 } from './model';
 import { edges as buildEdges, layout, sides as handleSides, V4, type Positions } from './layout';
-import { Handle, PersonAvatar, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, type Side } from './parts';
+import { Handle, PersonAvatar, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, useTreeMarker, type Side } from './parts';
 import { Button } from '../../ui-kit/primitives';
 import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
 import { useCan } from '../../auth/use-can';
+import { usePanelHidden } from '../../ui/side-panel';
+import { phraseInLabel } from '../../ui/ChangeMark';
 
 const ago = (iso: string) => {
   try {
@@ -76,7 +80,7 @@ export interface TreeExplorerProps {
 }
 
 /** localStorage key: the saved-views column is hidden (wide screens). */
-const SIDE_HIDDEN_KEY = 'rootline.tree.savedViewsHidden';
+const SIDE_HIDDEN_KEY = 'otlet.tree.savedViewsHidden';
 
 export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const location = useLocation();
@@ -91,25 +95,10 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const [pendingStart, setPendingStart] = useState<{ id: string; announce: boolean } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [quick, setQuick] = useState<{ id: string; x: number; y: number } | null>(null);
-  /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0, Story 32.5). */
+  /** Narrow screens: the saved-views column is a bottom sheet (Otlet 2.0). */
   const [sheetOpen, setSheetOpen] = useState(false);
   // The saved-views column on wide screens: hidden or shown, remembered on this device.
-  const [sideHidden, setSideHidden] = useState(() => {
-    try {
-      return window.localStorage.getItem(SIDE_HIDDEN_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const toggleSide = () =>
-    setSideHidden((h) => {
-      try {
-        window.localStorage.setItem(SIDE_HIDDEN_KEY, h ? '0' : '1');
-      } catch {
-        // private mode: just not remembered
-      }
-      return !h;
-    });
+  const [sideHidden, toggleSide] = usePanelHidden(SIDE_HIDDEN_KEY);
   const [naming, setNaming] = useState<string | null>(null); // string while naming a new view
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null);
@@ -118,6 +107,8 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const suppressClick = useRef(false);
   const scrollRef = useRef<HTMLElement>(null), shellRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef<{ minX: number; minY: number } | null>(null);
+  // The chart box's size the scroll position was last set for (see the resize effect below).
+  const boxRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   /* ---------- what to load: on screen, pending, and every saved view ---------- */
   const neededIds = useMemo(() => {
@@ -139,7 +130,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const handledKey = useRef<string | null>(null);
   /**
    * Mirror the tree's state into the address bar, only while Tree is the active screen.
-   * Rootline 2.0 (docs/ui/ui-rules.md §2.3): re-centring on someone else or opening a
+   * Otlet 2.0 (docs/ui/ui-rules.md §2.3): re-centring on someone else or opening a
    * saved view pushes, so Back returns to the previous person. Redirects replace:
    * the bare /tree (opening on the home person) and the legacy ?person= / ?view= links.
    */
@@ -259,6 +250,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
         top: (p.y + V4.H / 2 - bounds.minY) * z - el.clientHeight / 2,
         behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto',
       };
+      boxRef.current = { w: el.clientWidth, h: el.clientHeight };
       if (typeof el.scrollTo === 'function') el.scrollTo(opts);
     },
     [target, bounds, z],
@@ -267,6 +259,25 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
     if (view && scrollKey) scrollToPerson(view.center, false);
     // only when a view is opened or started
   }, [scrollKey, ready]);
+  // When the chart's box changes size (the branch strip above it grows as its data arrives, a phone
+  // turns), the point in its middle stays in its middle, so the person it was centred on stays centred
+  // whichever arrived first. Centring records the size it used, so a resize it already allowed for is
+  // not applied twice. A hidden screen (no size) is skipped.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    boxRef.current = { w: el.clientWidth, h: el.clientHeight };
+    const ro = new ResizeObserver(() => {
+      const { w, h } = boxRef.current, nw = el.clientWidth, nh = el.clientHeight;
+      if (w && h && nw && nh) {
+        if (nw !== w) el.scrollLeft += (w - nw) / 2;
+        if (nh !== h) el.scrollTop += (h - nh) / 2;
+      }
+      boxRef.current = { w: nw, h: nh };
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 3200);
@@ -554,7 +565,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
           <>
             <Link className="x4-brand" to="/">
               <img src={logoUrl} alt="" width="26" height="26" />
-              <span>Rootline</span>
+              <span>Otlet</span>
             </Link>
             <span className="x4-divider" />
           </>
@@ -718,9 +729,8 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                   const av = id === view.center ? 'center' : p.sex === 'f' ? 'f' : p.sex === 'm' ? 'm' : 'u';
                   return (
                     <div key={id} className="x4-slot" style={{ left: at.x - V4.W / 2 - bounds.minX, top: at.y - bounds.minY, width: V4.W, height: V4.H }}>
-                      <button
-                        type="button"
-                        data-id={id}
+                      <CardButton
+                        id={id}
                         className={
                           `x4-card x4-surety-${p.surety || 'medium'}` +
                           (id === view.center ? ' is-center' : '') +
@@ -751,7 +761,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                         onContextMenu={(e) => openQuick(e, id)}
                         onPointerDown={(e) => cardDown(e, id)}
                         onKeyDown={(e) => onCardKey(e, id)}
-                        aria-label={`${displayName(p)}, ${displayYears(p)}${id === view.center ? ', center' : ''}`}
+                        label={`${displayName(p)}, ${displayYears(p)}${id === view.center ? ', center' : ''}`}
                       >
                         <PersonAvatar p={p} variant={av} />
                         <span className="x4-card-t">
@@ -765,7 +775,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                             {p.hints}
                           </span>
                         )}
-                      </button>
+                      </CardButton>
                       {loaded && (
                         <>
                           <Handle
@@ -872,6 +882,22 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A person's card button with its branch marker: an outline (dashed for new,
+ * solid for changed; no chip) and the phrase at the end of its label ("…,
+ * new on this branch"). It reads the status map itself, so a change to the map
+ * re-renders the cards' buttons, not the whole explorer and its layout.
+ */
+function CardButton({ id, className, label, children, ...rest }: { id: string; className: string; label: string; children: ReactNode } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'id' | 'className' | 'children' | 'aria-label' | 'type'>) {
+  const mark = useTreeMarker(id);
+  const cls = mark ? (mark.status === 'added' ? ' is-branch-new' : ' is-branch-changed') : '';
+  return (
+    <button type="button" data-id={id} className={className + cls} aria-label={mark ? `${label}, ${phraseInLabel(mark.phrase)}` : label} {...rest}>
+      {children}
+    </button>
   );
 }
 

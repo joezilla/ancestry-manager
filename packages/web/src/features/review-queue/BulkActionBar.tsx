@@ -5,7 +5,7 @@ import {
 } from './use-review-queue-selection-store';
 
 /**
- * Story 7.5 — floating bulk action bar (AC3).
+ * Floating bulk action bar.
  *
  * Rendered only when ≥ 1 row is selected. Layout pinned to the viewport
  * bottom via the MUI Snackbar-position pattern. Spot-check button is hidden
@@ -21,7 +21,7 @@ export interface BulkActionBarProps {
   readonly onReject: () => void;
   readonly onSpotCheck: () => void;
   readonly onClear: () => void;
-  /** Story 27.7 — false for roles without `approve`: Approve/Reject are hidden; Spot-check and Clear stay. */
+  /** False for roles without `approve`: Approve/Reject are hidden; Spot-check and Clear stay. */
   readonly canDecide?: boolean;
 }
 
@@ -37,7 +37,7 @@ export function BulkActionBar({
   const count = useReviewQueueSelectionStore((s) => s.selectedIds.size);
   if (count === 0) return null;
 
-  // Story 7.5 review-fix (P-WEB-2): disable Approve/Reject when at the cap so
+  // Disable Approve/Reject when at the cap so
   // the user has to submit or clear to add more. Tooltip explains why.
   const atCap = count >= MAX_SELECTION;
   const capTooltip = `selection at maximum of ${MAX_SELECTION} — submit or clear to add more`;
@@ -52,7 +52,7 @@ export function BulkActionBar({
         zIndex: 'snackbar',
         px: 2,
         py: 1.25,
-        // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.6): full width at the bottom on phones, with safe-area padding.
+        // Otlet 2.0 (docs/ui/ui-rules.md §4.6): full width at the bottom on phones, with safe-area padding.
         bottom: { xs: 0, sm: 16 },
         left: { xs: 0, sm: '50%' },
         right: { xs: 0, sm: 'auto' },

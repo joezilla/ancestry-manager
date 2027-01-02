@@ -12,7 +12,7 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -38,7 +38,7 @@ async function makeCtxWithSeededSource(): Promise<{
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-update-source-md-test-'));
   await initializeDataRepo(dataRoot);
   await gitInit(dataRoot);
-  const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+  const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
   const index = await IndexDatabase.open(dbPath);
 
   const sourceId = newSourceId();
@@ -64,7 +64,7 @@ tags:
 `;
   await writeFile(path.join(sourcesDir, `${sourceId}.md`), md, 'utf8');
 
-  const { rebuildIndex } = await import('@ancestry-manager/core');
+  const { rebuildIndex } = await import('@otlet/core');
   await rebuildIndex(index, dataRoot);
 
   const validator = new SchemaValidator();

@@ -9,7 +9,7 @@
  * is below 500 ms.
  *
  * Skipped by default so `pnpm test` stays fast. Runnable via:
- *   SKIP_BENCH=0 pnpm --filter @ancestry-manager/core test search.bench
+ *   SKIP_BENCH=0 pnpm --filter @otlet/core test search.bench
  *
  * Local-only — no CI gate (matches Story 7.7 AC5).
  */

@@ -1,9 +1,9 @@
-import { AuthStore, AuthStoreError, effectiveScopes, sha256Hex, type Principal } from '@ancestry-manager/core';
+import { AuthStore, AuthStoreError, effectiveScopes, effectiveWorkspace, sha256Hex, type Principal } from '@otlet/core';
 
 /**
- * Story 27.4 — server side of personal tokens: reading the bearer header,
+ * Server side of personal tokens: reading the bearer header,
  * turning a token into a principal (scopes capped by the user's CURRENT role),
- * and importing the Story 11.4 Settings token. Format, scopes and issuing live
+ * and importing the older Settings token. Format, scopes and issuing live
  * in core (`core/src/auth/tokens.ts`), shared with the CLI. The 11.4 token (43
  * characters, no prefix) is imported by hash and keeps working, so any
  * well-formed bearer value is looked up by hash.
@@ -13,7 +13,7 @@ export type BearerResult = { kind: 'none' } | { kind: 'bearer'; value: string } 
 
 /**
  * Parse an Authorization header. Only the Bearer scheme is a token credential
- * (27.4 review, owner's decision): another scheme — such as a reverse proxy's
+ * (owner's decision): another scheme — such as a reverse proxy's
  * HTTP Basic login — is ignored, so the session cookie applies. A Bearer header
  * with a malformed value is `invalid` (401).
  */
@@ -28,7 +28,7 @@ export function parseBearer(header: string | string[] | undefined): BearerResult
 /** A usable token's principal (effective scopes), or null. Records use at most once a minute. */
 export function tokenPrincipal(store: AuthStore, value: string): Principal | null {
   const hit = store.getActiveTokenByHash(sha256Hex(value));
-  // 27.4 review (owner's decision): while a temporary password is pending, the
+  // Owner's decision: while a temporary password is pending, the
   // user's tokens don't work either.
   if (!hit || hit.user.must_change_password === 1) return null;
   store.touchTokenLastUsed(hit.token.id);
@@ -42,13 +42,15 @@ export function tokenPrincipal(store: AuthStore, value: string): Principal | nul
     role: hit.user.role,
     commitEmail: hit.user.commit_email,
     displayName: hit.user.display_name,
+    // A workspace user's tokens are held to the same review as the user.
+    workspace: effectiveWorkspace(hit.user),
   };
 }
 
 /**
- * Story 27.4 — import the Story 11.4 Settings token as an owner token (spec
+ * Import the older Settings token as an owner token (spec
  * §6.5), once an active owner exists. Idempotent: a row with the same hash
- * means "already imported". The hash STAYS in `mcp-http.json` (27.4 review):
+ * means "already imported". The hash STAYS in `mcp-http.json`:
  * auth mode never reads it, and local mode keeps working if auth is turned off
  * again; nothing is rewritten, so an unwritable file can't block startup.
  */
@@ -74,7 +76,7 @@ export async function importLegacySettingsToken(
 }
 
 /**
- * Story 27.4 — run the 11.4 import now and whenever an owner appears later
+ * Run the 11.4 import now and whenever an owner appears later
  * (after setup, or an owner re-enabled). Failures are warnings, never fatal.
  */
 export function wireLegacyTokenImport(

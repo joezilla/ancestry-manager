@@ -27,12 +27,12 @@ nvm use || nvm install
 
 echo "run.sh: using node $(node -v)"
 
-export ANCESTRY_DATA_REPO_ROOT=~/src/jto-ancestry-tree-data
+export OTLET_DATA_REPO_ROOT=~/src/jto-ancestry-tree-data
 
 # Local settings and secrets (the R2 blob store keys): .env next to this script,
-# or the file named by ANCESTRY_ENV_FILE (e.g. the main checkout's .env when
+# or the file named by OTLET_ENV_FILE (e.g. the main checkout's .env when
 # running from a worktree). Never committed (.gitignore).
-ENV_FILE="${ANCESTRY_ENV_FILE:-.env}"
+ENV_FILE="${OTLET_ENV_FILE:-${ANCESTRY_ENV_FILE:-.env}}"  # ANCESTRY_ENV_FILE: the name before the rename
 if [ -f "$ENV_FILE" ]; then
   set -a
   # shellcheck disable=SC1090

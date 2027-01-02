@@ -1,7 +1,7 @@
 import {
   BULK_MAX_ITEMS,
   getProposedStagedWriteIdsByBatch,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from './registry.js';
 import { executeBulkApproveStagedWrites, parseBulkApproveArgs } from './bulk-approve.js';
@@ -9,9 +9,9 @@ import { executeBulkRejectStagedWrites, parseBulkRejectArgs } from './bulk-rejec
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 
 /**
- * Story 20.3 — bulk approve / reject as MCP tools.
+ * Bulk approve / reject as MCP tools.
  *
- * Wraps the Story 13.6 bulk core (the same code the Review screen's bulk
+ * Wraps the bulk core (the same code the Review screen's bulk
  * actions use) and adds selection by `batch_id`: every still-`proposed`
  * write in the batch, applied in the order it was proposed, so a write that
  * names an entity created earlier in the batch lands after it. Batches

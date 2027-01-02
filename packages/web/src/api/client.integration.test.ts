@@ -7,7 +7,7 @@ import { newRequestId, type RequestId } from './types';
 /**
  * Real-network smoke test for the api/client.
  *
- * The story's AC8 references booting `buildApp` from `@ancestry-manager/server`,
+ * The story's AC8 references booting `buildApp` from `@otlet/server`,
  * but the server package depends on native modules (`better-sqlite3`) that
  * don't load cleanly under jsdom. To keep the spirit of AC8 — "verify the
  * client works against a REAL HTTP server, not just mocked fetch" — we spin up

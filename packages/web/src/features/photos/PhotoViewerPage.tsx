@@ -1,12 +1,16 @@
 import { Box, Button, IconButton, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { getAlbum, getPhoto, photoKeys, updatePhoto, type Region } from '../../api/photos';
 import { useCan } from '../../auth/use-can';
 import { PhotoStage, type Side } from './PhotoStage';
 import { PhotoDetailsPanel } from './PhotoDetailsPanel';
+import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 
 /**
  * Epic 24 — one photo, full page: the picture on a dark stage (flip it with
@@ -71,7 +75,7 @@ export function PhotoViewerPage() {
   };
 
   const d = q.data?.data;
-  return (
+  const viewer = (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 400px' }, minHeight: 'calc(100dvh - 60px)' }} data-testid="photo-viewer">
       <Box sx={{ backgroundColor: '#1d1c1a', color: '#eee', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
@@ -115,9 +119,12 @@ export function PhotoViewerPage() {
       <Box sx={{ borderLeft: '1px solid var(--border-1)', backgroundColor: 'var(--neutral-99)', p: 3, overflowY: 'auto', maxHeight: { lg: 'calc(100dvh - 60px)' } }}>
         {d ? (
           <>
-            <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2, mb: 2 }}>
-              {d.photo.display_name}
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, mb: 2 }}>
+              <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2 }}>
+                {d.photo.display_name}
+              </Typography>
+              <ChangeMark id={d.photo.id} focusable testId="record-change-mark" />
+            </Box>
             <PhotoDetailsPanel detail={d} highlight={highlight} onHighlight={setHighlight} onShowBack={() => (setSideBySide(false), setSide('back'))} />
           </>
         ) : (
@@ -126,6 +133,19 @@ export function PhotoViewerPage() {
       </Box>
     </Box>
   );
+  // Off main, a photo the branch deleted (or main added later) says so instead of "not found".
+  if (q.isError && isNotFoundError(q.error)) {
+    // The viewer's way back stays above the deleted page.
+    const chrome = (
+      <Box sx={{ px: { xs: 1.5, sm: 2 }, pt: 1 }}>
+        <Button component={Link} to={albumId ? `/albums/${albumId}` : '/albums'} startIcon={<Icon name="arrow_back" />} sx={{ textTransform: 'none', minHeight: 44 }} data-testid="photo-missing-back">
+          {album.data?.data.album.title ?? 'Albums'}
+        </Button>
+      </Box>
+    );
+    return <MissingRecord id={photoId} fallback={viewer} chrome={chrome} />;
+  }
+  return viewer;
 }
 
 function ToolButton({ icon, label, onClick, active, disabled, testId }: { icon: string; label: string; onClick: () => void; active?: boolean; disabled?: boolean; testId?: string }) {

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { MaintenancePage } from './MaintenancePage';
+import { StatusCard } from './StatusCard';
 
 /** Stories 26.4b and 32.7 — the Storage maintenance screen. */
 
@@ -92,6 +93,47 @@ describe('MaintenancePage (Stories 26.4b, 32.7)', () => {
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/blobs/'))).toBe(false);
   });
 
+  it('with file storage: the status shows the upload queue, and stuck files by name with the ID behind the copy icon', async () => {
+    const s3Health = {
+      ok: true,
+      version: 'x',
+      blob_store: {
+        configured: true,
+        driver: 's3',
+        outbox: { pending: 12, bytes: 3 * 1024 * 1024, failed: 0, online: true, in_flight: 2, stuck: 1, stuck_reason: 'refused by file storage: x', sent_last_10_min: 40, oldest: new Date(Date.now() - 5 * 60_000).toISOString() },
+      },
+    };
+    const fetchMock = server({
+      extra: (url) => {
+        if (url.includes('/api/health')) return json(s3Health);
+        if (url.includes('/api/blob_queue')) {
+          return json({
+            configured: true,
+            queued: [
+              { sha256: C, size: 2048, state: 'stuck', attempts: 3, last_error: 'refused by file storage: blob store put failed (EntityTooLarge, HTTP 413)', attachment_id: AT, name: 'film-1958.mp4' },
+              { sha256: B, size: 10, state: 'sending', attempts: 0 },
+            ],
+          });
+        }
+        return undefined;
+      },
+    });
+    renderPage();
+    const status = await screen.findByTestId('maintenance-status');
+    await waitFor(() => expect(status).toHaveTextContent('sending now'));
+    expect(status).toHaveTextContent('9waiting to upload');
+    expect(status).toHaveTextContent('2sending now');
+    expect(status).toHaveTextContent('1stuck');
+    expect(status).toHaveTextContent('3.0 MBwaiting in all');
+    expect(status).toHaveTextContent('40sent in the last 10 min');
+    const stuck = await screen.findByTestId('maintenance-stuck');
+    expect(within(stuck).getByText('film-1958.mp4')).toBeInTheDocument();
+    expect(stuck).toHaveTextContent('EntityTooLarge');
+    expect(stuck).not.toHaveTextContent(AT); // the ID sits behind IdCopy only
+    expect(stuck).not.toHaveTextContent(B); // only stuck files are listed
+    expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/blob_queue?names=1')).toBe(true);
+  });
+
   it('all good: the status says so, and unused files are listed by name with their last use', async () => {
     server();
     renderPage();
@@ -138,9 +180,16 @@ describe('MaintenancePage (Stories 26.4b, 32.7)', () => {
   it('off main: says why nothing can be deleted, and offers no ticking', async () => {
     server({ extra: (url) => (url.includes('/api/blobs/unreferenced') ? json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), off_main_branch: 'test' }) : undefined) });
     renderPage();
-    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('working branch “test”');
+    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('checkout is on “test”, not main');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Reattach…' }).length).toBeGreaterThan(0);
+  });
+
+  it('Story 29.10: other branches no longer block deleting (their files count as used)', async () => {
+    server({ extra: (url) => (url.includes('/api/blobs/unreferenced') ? json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), other_branches: 2 }) : undefined) });
+    renderPage();
+    expect((await screen.findAllByRole('checkbox')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('maintenance-off-main')).not.toBeInTheDocument();
   });
 
   it('problems: one card each, by file name and record name, with its fix', async () => {
@@ -264,5 +313,25 @@ describe('deleteUnreferencedBlobsInBatches (Story 26.4b review)', () => {
     expect(r.deleted).toHaveLength(DELETE_BATCH_MAX + 2);
     expect(r.reclaimed_bytes).toBe(DELETE_BATCH_MAX + 2);
     expect(r.report_path).toBe('r1.md, r2.md');
+  });
+  it('the queue figures add up: waiting + sending + stuck = pending; files set aside get a figure of their own', () => {
+    render(
+      <StatusCard
+        problems={0}
+        intactFiles={3}
+        checkedFiles={3}
+        records={3}
+        storedFiles={3}
+        storedBytes={300}
+        queued={10}
+        freeable={0}
+        outbox={{ pending: 10, bytes: 1000, failed: 2, online: true, in_flight: 3, stuck: 1, retrying: 0, sent_last_10_min: 0 }}
+      />,
+    );
+    const status = screen.getByTestId('maintenance-status');
+    expect(status).toHaveTextContent('6waiting to upload');
+    expect(status).toHaveTextContent('3sending now');
+    expect(status).toHaveTextContent('1stuck');
+    expect(status).toHaveTextContent('2set aside (checksum)');
   });
 });

@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { checkPasswordPolicy, hashPassword } from '@ancestry-manager/core';
+import { checkPasswordPolicy, hashPassword } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore, readNewPassword, readPassword, say, type PasswordReader } from './shared.js';
 
@@ -18,7 +18,7 @@ export async function main(argv: readonly string[], opts: { readPassword?: Passw
       checkPasswordPolicy(pw, u.username);
       store.setPassword(u.id, await hashPassword(pw), false);
       const ended = store.deleteSessionsForUser(u.id);
-      // 27.4 review (owner's decision): a reset ends the user's tokens too.
+      // Owner's decision: a reset ends the user's tokens too.
       const revoked = store.revokeAllTokens(u.id);
       store.audit({ action: 'password.reset', actor: 'cli', target: u.id, detail: { tokens_revoked: revoked } });
       say(`password set for "${u.username}"; lock cleared; ${ended} session(s) ended; ${revoked} token(s) revoked`);

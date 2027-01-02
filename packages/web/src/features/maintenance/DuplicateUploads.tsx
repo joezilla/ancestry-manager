@@ -4,7 +4,7 @@ import { EntityLink, Icon } from '../../ui';
 import type { AttachmentInfo, BlobAuditReport } from '../../api/blob-maintenance';
 
 /**
- * Story 32.7 — the same file uploaded more than once (several attachment
+ * The same file uploaded more than once (several attachment
  * records, stored once). Fine as it is; listed with the records involved, by
  * name, so duplicates can be tidied from their records if wanted.
  */

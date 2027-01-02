@@ -1,6 +1,7 @@
 import { Box, Button, ButtonBase, Drawer, Popover, Typography, useMediaQuery, useTheme } from '@mui/material';
 import type { LibrarySource } from '../../api/collections';
-import { ChipGroup, GroupTitle, SheetHandle, YearInput } from '../albums/FilterPopover';
+import { ChipGroup, GroupTitle, YearInput } from '../albums/FilterPopover';
+import { SheetHandle } from '../../ui/PanelRow';
 import { decades, facets, matches, NO_FILTER, pickDecade, sourceCount, type FileKey, type NeedKey, type SourceFilter } from './source-library';
 
 /**
@@ -52,7 +53,7 @@ export function SourceFilterPopover({
                     aria-pressed={on}
                     title={`${b.start}s, ${sourceCount(b.count)}`}
                     onClick={() => onChange({ ...filter, ...pickDecade(filter, b.start) })}
-                    sx={{ flex: '1 1 0', minWidth: 0, height: 72, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', borderRadius: '4px 4px 0 0', '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
+                    sx={{ flex: '1 1 0', minWidth: 0, height: 72, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', borderRadius: '4px 4px 0 0', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
                   >
                     <Box sx={{ width: '100%', height: Math.max(b.count ? 6 : 2, Math.round((b.count / max) * 64)), borderRadius: '4px 4px 0 0', backgroundColor: on ? 'var(--primary-50)' : ranged ? 'var(--neutral-80)' : 'var(--primary-90)' }} />
                   </ButtonBase>

@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Stack,
   TextField,
 } from '@mui/material';
-import { useNavigate } from 'react-router';
+import { AppDialog, DIALOG_FORM_STYLE } from '../../ui/AppDialog';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useCreateSmartGroup } from './use-smart-group-mutations';
 import { useToastStore } from './use-toast-store';
@@ -20,7 +20,7 @@ interface Props {
 }
 
 /**
- * Story 8.2 — "Save as Smart Group" dialog rendered on `/search` results.
+ * "Save as Smart Group" dialog rendered on `/search` results.
  *
  * Pre-fills the active search query into `query.text`. On Save: creates the
  * SG, invalidates the sidebar/list queries, and navigates to the new SG's
@@ -44,7 +44,7 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
       },
       {
         onSuccess: (result) => {
-          // P6 review patch: emit toast through the global store so it
+          // Emit toast through the global store so it
           // survives the navigate-away that follows immediately.
           pushToast('Smart Group saved.');
           onClose();
@@ -57,8 +57,8 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <form onSubmit={handleSubmit}>
+    <AppDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+      <form style={DIALOG_FORM_STYLE} onSubmit={handleSubmit}>
         <DialogTitle>Save as Smart Group</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -104,6 +104,6 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
           </Button>
         </DialogActions>
       </form>
-    </Dialog>
+    </AppDialog>
   );
 }

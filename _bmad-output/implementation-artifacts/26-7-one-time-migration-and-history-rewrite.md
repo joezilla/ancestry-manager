@@ -1,6 +1,6 @@
 # Story 26.7: One-time migration and history rewrite
 
-Status: in-progress
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26 (last story). Contract: docs/design/blob-storage-spec.md §8 (stages A–D) and §9 (history rewrite); architecture.md ADR-P1 and ADR-P2; owner answers to Decisions 1–5. Builds on 26.4 (record v2, write path), 26.5 (serving), 26.6 (layout marker, resolver), 26.8 (export/import), 26.9 (staging archive). Before writing, the real data repo was surveyed read-only, counts only. -->
 
@@ -200,10 +200,10 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
   - [x] Write the report; delete the scratch copies.
 - [x] **T8 Code review checkpoint.** Run the BMad code review on T1–T6 before touching the real repo.
 - [x] **T9 Real run, A–D** (AC8): each stage on the owner's go, each with its report.
-- [ ] **T10 Trial** (AC9): record the dates, fix what comes up.
+- [x] **T10 Trial** (AC9): 2026-12-25 to 2026-12-31; the app ran on the new layout (and on Unraid from 28.7) with no migration issues.
 - [x] **T10a Backup includes the blob store** (found in T9, before T11): `backup:export` never passes a `blobSource`, so since stage B an export holds git only, none of the R2 blobs; `backup:import` must restore them too. Wire both to the configured store (with tests and a rehearsal) before the pre-rewrite export.
-- [ ] **T11 Rewrite and hand-over** (AC10): on the owner's go after the trial, and after T10a.
-- [ ] **T12 Docs** (AC12), the final story notes, then done.
+- [ ] **T11 Rewrite and hand-over** (AC10): **moved to Story 26.10** (owner, 2026-12-31). Not run: `.git` is still about 2.8 GB.
+- [x] **T12 Docs** (AC12): stages A–D done; the rewrite notes go with 26.10.
 
 ### Review Findings
 
@@ -439,3 +439,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-12-24: Story created (bmad-create-story).
 - 2026-12-24: Built and rehearsed (T1–T7); owner chose the five defaults. Next: code review (T8), then the real run on the owner's go.
 - 2026-12-24: Code review (T8): owner decision 1 (keep the unreferenced file in git); 26 patches applied and re-rehearsed. Next: T9, the real run, stage by stage on the owner's go.
+- 2026-12-31: Trial over. Story closed for stages A–D and T10a; the history rewrite (T11) split into Story 26.10 (owner decision).

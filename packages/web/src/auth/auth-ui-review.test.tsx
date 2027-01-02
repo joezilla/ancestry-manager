@@ -11,7 +11,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { buildRouteTree } from '../router';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { apiGet, apiPost } from '../api/client';
 import type { SessionUser } from '../api/auth';
 import { setAuthHooks } from '../api/auth-hooks';
@@ -62,7 +62,7 @@ function renderRoutes(path: string) {
   const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
   render(
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,
@@ -73,7 +73,7 @@ function Wrap({ children }: { children: ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={qc}>
-      <ThemeProvider theme={rootlineTheme}>
+      <ThemeProvider theme={otletTheme}>
         <MemoryRouter>{children}</MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>
@@ -117,6 +117,18 @@ describe('one-time secrets', () => {
     render(<Wrap><TokensPage /></Wrap>);
     expect(await screen.findByText('laptop')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Created' })).toBeTruthy();
+  });
+
+  it('Story 35.9: a workspace user is told their tokens’ changes to main wait for review; others are not', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ tokens: [] })));
+    signedInAs({ ...EDITOR, default_branch: 'work/eddie/main' } as SessionUser);
+    const { unmount } = render(<Wrap><TokensPage /></Wrap>);
+    expect(await screen.findByTestId('tokens-workspace-note')).toHaveTextContent('wait in the review queue');
+    unmount();
+    signedInAs(EDITOR);
+    render(<Wrap><TokensPage /></Wrap>);
+    await screen.findByText('Personal tokens');
+    expect(screen.queryByTestId('tokens-workspace-note')).toBeNull();
   });
 });
 

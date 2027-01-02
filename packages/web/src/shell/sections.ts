@@ -1,6 +1,6 @@
 /**
  * The app shell's sections (APP_SHELL.md "Layout"): the tabs, each owning a
- * route prefix (Rootline 2.0: Tree, Sources, Albums, Quality). Existing pages that predate the shell are filed under the tab
+ * route prefix (Otlet 2.0: Tree, Sources, Albums, Quality). Existing pages that predate the shell are filed under the tab
  * they belong to (PLAN.md §1), so the right tab is highlighted on them.
  */
 export type SectionId = 'tree' | 'sources' | 'albums' | 'timeline' | 'places' | 'quality' | 'collaborators';

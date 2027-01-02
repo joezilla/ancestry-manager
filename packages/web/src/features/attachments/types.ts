@@ -1,11 +1,10 @@
 /**
- * Story 14.1 — Attachment entity types for the web SPA.
+ * Attachment entity types for the web SPA.
  *
  * Mirrors `packages/core/src/types/attachment.ts` (the canonical
  * `AttachmentFrontmatter`). Duplicated here because the web bundle cannot
- * import from `@ancestry-manager/core` at runtime (architecture rule
- * documented across Story 8.4's `features/backlinks/types.ts` and Story 8.5's
- * `features/attachments` precedent).
+ * import from `@otlet/core` at runtime (architecture rule
+ * documented in `features/backlinks/types.ts`).
  *
  * Wire shape uses snake_case (Rule 4 — snake_case at every data boundary).
  * Don't add fields here without matching the server response; `apiGet` does
@@ -28,12 +27,12 @@ export interface AttachmentFrontmatter {
   created_by_kind: 'human' | 'agent';
   created_by_agent: string | null;
 
-  /** Detected AttachmentKind classification (Story 13.3 magic-byte sniff). */
+  /** Detected AttachmentKind classification (magic-byte sniff). */
   kind: AttachmentKind;
   /** Detected MIME (post RFC 6838 parameter strip). */
   mime: string;
   /**
-   * Story 26.4 — where the bytes live: `blob` (the blob store, keyed by
+   * Where the bytes live: `blob` (the blob store, keyed by
    * sha256; no `local_path`) or `git`. Absent on schema_version 1 (git).
    */
   storage?: 'blob' | 'git' | undefined;
@@ -54,7 +53,7 @@ export interface AttachmentFrontmatter {
   width_px?: number;
   /** Pixel height — kind: 'img' | 'video' only. */
   height_px?: number;
-  /** SHA-256 of extracted text (Story 14.3 — unpdf / transcripts). */
+  /** SHA-256 of extracted text (unpdf / transcripts). */
   extracted_text_sha256?: string;
 }
 

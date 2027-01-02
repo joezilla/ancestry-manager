@@ -1,7 +1,7 @@
 /**
  * Migration 2026-05-18: attachments as first-class entities + Artifact `A-` → `AR-` rename.
  *
- * Story 13.2. The first migration in the project's history; establishes the
+ * Attachments as entities. The first migration in the project's history; establishes the
  * forward-only, idempotent, single-commit convention every future migration
  * follows.
  *
@@ -13,7 +13,7 @@
  *      Artifact `attachment_id`, Person `portrait_attachment_id`), create a new
  *      `attachment-records/AT-<ULID>.md` Attachment entity (deduped by SHA-256)
  *      and append a reference to the parent's `attachments[]` array. Legacy
- *      fields stay populated — Story 13.2 does NOT clear them.
+ *      fields stay populated — this migration does NOT clear them.
  *   5. Emit a fidelity report at `reports/migrations/<id>.md`.
  *   6. Single atomic git commit with structured reasoning.
  *
@@ -215,7 +215,7 @@ async function renameArtifacts(
     parsed.frontmatter['updated'] = now;
     parsed.frontmatter['updated_by'] = { kind: 'human' };
 
-    // Story 13.2 review-patch HIGH #4: write-to-tmp + atomic-rename + unlink-old.
+    // Write-to-tmp + atomic-rename + unlink-old.
     // Previous order (writeFile to OLD path then rename to NEW path) created
     // an intermediate state where `A-<ULID>.md` contained `id: AR-<ULID>` —
     // a name/id mismatch reachable on process crash between the two ops.
@@ -234,7 +234,7 @@ async function renameArtifacts(
 /**
  * Phase 3: rewrite `[[artifact:A-<ULID>]]` → `[[artifact:AR-<ULID>]]` in every entity body.
  *
- * Story 13.2 review D6 audit (2026-05-18): no schema in
+ * No schema in
  * `packages/schema/spec/json-schema/` declares a string field whose value
  * carries a bare `A-<ULID>` reference. Artifact-id references in frontmatter
  * always use the typed `artifact_id`/`current_custodian_id`-style fields with
@@ -261,7 +261,7 @@ async function rewriteCitations(
       counts.citations_rewritten += matchCount;
       if (dryRun) continue;
 
-      // Body did change. Per Story 13.2 review D7: bump updated/updated_by so the
+      // Body did change. Bump updated/updated_by so the
       // audit trail reflects the rewrite (a citation change IS a content change).
       const parsed = parseFrontmatter(rewrittenBody);
       parsed.frontmatter['updated'] = now;
@@ -330,7 +330,7 @@ async function createOrReuseAttachment(
       sha256: sha,
       size_bytes: binaryStat.size,
       original_filename: path.basename(binaryRelPath),
-      // Story 14.3 — required on every Attachment. Migration is text-blind
+      // Required on every Attachment. Migration is text-blind
       // (doesn't run unpdf on migrated PDFs); a follow-up batch can re-extract
       // by setting status: 'pending' if PDF text indexing is desired for
       // migrated content. 'not_applicable' is the safe default for everything
@@ -445,7 +445,7 @@ async function migrateEntityKind(opts: MigrateEntityKindOpts): Promise<void> {
     const parsed = parseFrontmatter(raw);
     const fm = parsed.frontmatter;
 
-    // Idempotency check (Story 13.2 review D3): skip if this entity already
+    // Idempotency check: skip if this entity already
     // has any attachments[] entries. Pre-migration entities have no attachments[];
     // post-migration entities have at least one. Using attachments[] presence
     // (rather than schema_version) lets the Artifact rename phase bump
@@ -642,7 +642,7 @@ async function safeHeadSha(dataRepoRoot: string): Promise<string | null> {
   }
 }
 
-/** Story 13.2 review D2: roll the working tree back to pre-migration state. */
+/** Roll the working tree back to pre-migration state. */
 async function rollbackToPreMigration(
   dataRepoRoot: string,
   preMigrationSha: string | null,
@@ -657,8 +657,16 @@ async function rollbackToPreMigration(
   await git(dataRepoRoot, ['clean', '-fd']);
 }
 
+/** Whether this migration has already run on the repo (its fidelity report is there). */
+async function migrationAlreadyRan(dataRepoRoot: string): Promise<boolean> {
+  return stat(path.join(dataRepoRoot, 'reports', 'migrations', `${MIGRATION_ID}.md`)).then(
+    () => true,
+    () => false,
+  );
+}
+
 async function run(opts: MigrationOptions): Promise<MigrationReport> {
-  // Story 26.6: this migration predates the hash-bucket layout and walks the
+  // This migration predates the hash-bucket layout and walks the
   // flat entity folders itself. It only ever applies to a repo from before
   // May 2026, which is flat; on a bucketed repo it refuses rather than seeing
   // nothing and reporting success.
@@ -673,7 +681,7 @@ async function run(opts: MigrationOptions): Promise<MigrationReport> {
   const skipped: MigrationSkip[] = [];
   const errors: string[] = [];
 
-  // Story 13.2 review D2: capture pre-migration HEAD so a mid-sweep failure
+  // Capture pre-migration HEAD so a mid-sweep failure
   // can roll the working tree back to a clean state. Without this, a partial
   // failure leaves uncommitted on-disk changes that contradict the "atomic
   // commit" guarantee.
@@ -683,8 +691,14 @@ async function run(opts: MigrationOptions): Promise<MigrationReport> {
 
   try {
     await ensureSubdirs(opts.dataRepoRoot, dryRun, counts);
-    await renameArtifacts(opts.dataRepoRoot, dryRun, now, counts);
-    await rewriteCitations(opts.dataRepoRoot, dryRun, now, counts);
+    // Once this migration has run (its report is in the
+    // repo), every `A-` artifact is one created after it. Those ids are valid
+    // forever and must never be renamed (NFR13), so a re-run leaves them and
+    // their `[[artifact:A-…]]` citations alone.
+    if (!(await migrationAlreadyRan(opts.dataRepoRoot))) {
+      await renameArtifacts(opts.dataRepoRoot, dryRun, now, counts);
+      await rewriteCitations(opts.dataRepoRoot, dryRun, now, counts);
+    }
     await migrateLegacyFields(opts.dataRepoRoot, dryRun, now, counts, skipped);
   } catch (err) {
     errors.push((err as Error).message);

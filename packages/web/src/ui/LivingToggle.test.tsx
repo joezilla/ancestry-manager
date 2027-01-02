@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { rootlineTheme } from '../theme/rootlineTheme';
+import { otletTheme } from '../theme/otletTheme';
 import { LivingToggle } from './LivingToggle';
 
 function renderWith(ui: React.ReactElement) {
-  return render(<ThemeProvider theme={rootlineTheme}>{ui}</ThemeProvider>);
+  return render(<ThemeProvider theme={otletTheme}>{ui}</ThemeProvider>);
 }
 
 describe('LivingToggle (Story 12.5 AC9)', () => {

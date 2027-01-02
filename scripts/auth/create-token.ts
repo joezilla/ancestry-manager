@@ -1,12 +1,12 @@
 import { pathToFileURL } from 'node:url';
-import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes } from '@ancestry-manager/core';
+import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes } from '@otlet/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore, say } from './shared.js';
 
 const USAGE =
   'usage: auth:create-token --repo <data repo> --username <name> --name <token name> [--scopes read,write,approve] [--expires-days 30|90|365|none]   (prints the token once on stdout)';
 
-/** Story 27.4 — create a personal token from the shell (the headless way to make the first one). */
+/** Create a personal token from the shell (the headless way to make the first one). */
 export async function main(argv: readonly string[]): Promise<void> {
   try {
     const { values } = parseFlags(argv, { values: ['repo', 'username', 'name', 'scopes', 'expires-days'] });

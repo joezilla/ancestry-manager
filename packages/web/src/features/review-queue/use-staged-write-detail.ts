@@ -3,7 +3,7 @@ import { getStagedWrite, type StagedWriteDetailDto } from '../../api/entities';
 import type { ApiResult } from '../../api';
 
 /**
- * Story 7.4 — TanStack Query hook for the single staged-write detail.
+ * TanStack Query hook for the single staged-write detail.
  *
  * Cache key shape `['staged-write', requestId]` is the canonical helper used
  * by approve/reject dialogs to invalidate after a successful mutation. Use

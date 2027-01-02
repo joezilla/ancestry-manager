@@ -23,7 +23,7 @@ import type { EntityType } from '../types/id.js';
 /**
  * Ajv-backed schema validator.
  *
- * Loads every JSON Schema 2020-12 file from @ancestry-manager/schema's
+ * Loads every JSON Schema 2020-12 file from @otlet/schema's
  * spec/json-schema directory at construction time, registers them with Ajv,
  * and exposes per-entity-type validate functions plus a generic validate-by-id.
  *
@@ -32,7 +32,7 @@ import type { EntityType } from '../types/id.js';
  * MUST validate through this layer.
  *
  * Validation errors are returned in Problem-Details-compatible shape; the
- * server layer (Story 1.9) converts them to actual RFC 9457 responses.
+ * server layer converts them to actual RFC 9457 responses.
  */
 
 export interface ValidationError {
@@ -53,16 +53,16 @@ export interface ValidationResult<T = unknown> {
 }
 
 /** Names of every per-entity-type schema we expect to register. */
-const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
+export const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   person: 'person.schema.json',
   source: 'source.schema.json',
   artifact: 'artifact.schema.json',
   place: 'place.schema.json',
   event: 'event.schema.json',
   smart_group: 'smart-group.schema.json',
-  /** Story 13.1: first-class Attachment entity. */
+  /** First-class Attachment entity. */
   attachment: 'attachment.schema.json',
-  /** Story 18.1: saved tree-explorer view. */
+  /** Saved tree-explorer view. */
   saved_view: 'saved-view.schema.json',
   todo: 'todo.schema.json',
   album: 'album.schema.json',
@@ -77,7 +77,7 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
  * root and then to packages/schema/spec/json-schema. Caller may override via
  * the constructor arg.
  */
-function defaultSchemaDir(): string {
+export function defaultSchemaDir(): string {
   // import.meta.url is .../packages/core/dist/schema-validation/validator.js
   // or .../packages/core/src/schema-validation/validator.ts during tsx/vitest.
   // Either way, ../../../schema/spec/json-schema is the right relative path
@@ -125,7 +125,7 @@ export class SchemaValidator {
     if (schemaFiles.length === 0) {
       throw new Error(
         `SchemaValidator: no .schema.json files found in ${this.schemaDir}. ` +
-          'Did @ancestry-manager/schema get published correctly?',
+          'Did @otlet/schema get published correctly?',
       );
     }
 

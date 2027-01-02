@@ -1,4 +1,4 @@
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type TransactionContext } from '@otlet/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -9,7 +9,7 @@ import type {
 import { actingHumanProvenance } from '../auth/acting.js';
 
 /**
- * Story 5.3 — `mark_disambiguation_relation`.
+ * `mark_disambiguation_relation`.
  *
  * Atomic two-Person write that records one of two relations between two
  * Persons sharing a display name:
@@ -31,8 +31,8 @@ import { actingHumanProvenance } from '../auth/acting.js';
  *     write skips the spread/append.
  *   - When the relation is `candidate_same`, an existing entry in
  *     `A.candidate_merge_with[]` for `entity_id_b` is REPLACED with the
- *     new reasoning + recorded_at. This matches Story 5.3 Open Question 3
- *     (replace, with the new reasoning_note recording the change).
+ *     new reasoning + recorded_at. (Replace, with the new
+ *     reasoning_note recording the change.)
  *   - request_id idempotency (Top-10 Rule 8) is handled by the standard
  *     `processed_requests` table — duplicate request_ids are no-ops.
  */

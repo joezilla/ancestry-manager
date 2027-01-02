@@ -176,7 +176,7 @@ describe('GEDCOM round-trip (parse → emit) integration', () => {
     expect(indiCount).toBe(3);
     const sourCount = gedcom7.split('\n').filter((l) => / SOUR$/.test(l)).length;
     // 1 SOUR record at level 0 from imported Source + 1 SOUR line in HEAD (level 1)
-    // for ancestry_manager software — our level-0 count should be exactly 1 SOUR.
+    // for Otlet software — our level-0 count should be exactly 1 SOUR.
     expect(sourCount).toBe(1);
 
     // === Phase 7: each export commit is its own atomic boundary ===

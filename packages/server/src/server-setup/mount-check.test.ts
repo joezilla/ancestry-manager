@@ -4,8 +4,8 @@ import { fuseFolders, mountFor, parseMountInfo } from './mount-check.js';
 /** Story 28.7 — detecting /state or /data on Unraid's FUSE user share. */
 const MOUNTINFO = [
   '612 540 0:200 / / rw,relatime master:300 - overlay overlay rw,lowerdir=/x',
-  '640 612 0:52 /appdata/ancestry-manager/config /config rw,relatime - btrfs /dev/nvme0n1p1 rw',
-  '641 612 0:47 /appdata/ancestry-manager/state /state rw,relatime - fuse.shfs shfs rw,user_id=0',
+  '640 612 0:52 /appdata/otlet/config /config rw,relatime - btrfs /dev/nvme0n1p1 rw',
+  '641 612 0:47 /appdata/otlet/state /state rw,relatime - fuse.shfs shfs rw,user_id=0',
   '642 612 0:47 /media/ancestry\\040data /data rw,relatime - fuse.shfs shfs rw,user_id=0',
   '643 612 0:60 / /blobs rw,relatime - xfs /dev/md1 rw',
 ].join('\n');

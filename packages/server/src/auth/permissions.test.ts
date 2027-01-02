@@ -6,7 +6,7 @@ import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@ancestry-manager/core';
+import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -17,7 +17,7 @@ import { createAuthRuntime, SESSION_COOKIE } from './plugin.js';
 import { resolveAuthMode } from './mode.js';
 import { CAPABILITIES, HTTP_PERMISSIONS, MCP_PERMISSIONS, assertRouteListed, capabilityFor, capabilityForTool } from './permissions.js';
 import { mcpToolGate, principalFromAuthInfo } from '../mcp-tools/register.js';
-import type { Principal } from '@ancestry-manager/core';
+import type { Principal } from '@otlet/core';
 
 /**
  * Story 27.3 — the permission table matches the code exactly (spec §4 rule 3),
@@ -63,7 +63,7 @@ beforeAll(async () => {
   const logger = pino({ level: 'silent' });
   const ctx = { dataRepoRoot: repo, index, validator, eventHub: new StagedWritesEventHub(), batchCommitBuffer: new BatchCommitBuffer(), logger, identity: { name: 'Configured', email: 'configured@example.test' }, port: 0, now: () => new Date().toISOString() } as ServerContext;
   store = AuthStore.openInMemory();
-  const auth = createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger, setupCode: () => null });
+  const auth = createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger, setupCode: () => null });
   const exposure = resolveHttpExposure({});
   const mcpSettings = await McpHttpSettings.load({ dataRepoRoot: repo, exposure, port: 0 });
   const registry = buildDefaultRegistry();
@@ -126,10 +126,10 @@ describe('MCP gate', () => {
   it('local (stdio, 11.4 token) may call every tool, as before', () => {
     for (const t of toolNames) expect(mcpToolGate(principalFromAuthInfo(undefined), t), t).toBeNull();
   });
-  it('leaves unknown tools to the dispatcher; refuses missing capabilities and invalid principals', () => {
-    expect(mcpToolGate({ kind: 'local' }, 'not_a_tool')).toBeNull(); // dispatcher answers "unknown MCP tool"
-    expect(mcpToolGate({ kind: 'local' }, 'constructor')).toBeNull();
-    expect(mcpToolGate({ kind: 'local' }, '__proto__')).toBeNull();
+  it('refuses unknown tools (deny by default, Story 35.3), missing capabilities and invalid principals', () => {
+    expect(mcpToolGate({ kind: 'local' }, 'not_a_tool')).toBe('not allowed: unknown tool');
+    expect(mcpToolGate({ kind: 'local' }, 'constructor')).toBe('not allowed: unknown tool');
+    expect(mcpToolGate({ kind: 'local' }, '__proto__')).toBe('not allowed: unknown tool');
     expect(mcpToolGate(undefined, 'search')).toMatch(/invalid credentials/);
     expect(principalFromAuthInfo({ extra: { principal: { kind: 'user', username: 'u', role: 'admin' } } })).toBeUndefined();
     expect(principalFromAuthInfo({ extra: { principal: { kind: 'token', username: 'u', role: 'editor', scopes: 'read' } } })).toBeUndefined();
@@ -167,7 +167,7 @@ describe('buildApp refuses an unlisted route (both modes)', () => {
       const a = await buildApp({
         ctx,
         registry: buildDefaultRegistry(),
-        ...(authOn ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger: pino({ level: 'silent' }), setupCode: () => null }) } : {}),
+        ...(authOn ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ OTLET_AUTH: 'on' }), logger: pino({ level: 'silent' }), setupCode: () => null }) } : {}),
       });
       expect(() => a.get('/api/zz_not_in_the_table', async () => ({}))).toThrow(/has no entry in HTTP_PERMISSIONS/);
       await a.close();
@@ -184,7 +184,7 @@ describe('unknown API paths need a login (27.3 review)', () => {
 
 describe('matrix (spec §4): one route per capability', () => {
   type Who = 'owner' | 'editor' | 'viewer' | 'anon';
-  const cases: Array<{ cap: string; method: 'GET' | 'POST' | 'PUT' | 'HEAD'; url: string; payload?: unknown; allowed: Who[] }> = [
+  const cases: Array<{ cap: string; method: 'GET' | 'POST' | 'PUT' | 'HEAD' | 'DELETE'; url: string; payload?: unknown; allowed: Who[] }> = [
     { cap: 'public', method: 'GET', url: '/api/health', allowed: ['owner', 'editor', 'viewer', 'anon'] },
     { cap: 'read', method: 'GET', url: '/api/stats', allowed: ['owner', 'editor', 'viewer'] },
     { cap: 'read (POST)', method: 'POST', url: '/api/search', payload: { q: 'x' }, allowed: ['owner', 'editor', 'viewer'] },
@@ -198,6 +198,10 @@ describe('matrix (spec §4): one route per capability', () => {
     { cap: 'settings (PUT)', method: 'PUT', url: '/api/settings/mcp', payload: {}, allowed: ['owner'] },
     { cap: 'users', method: 'GET', url: '/api/users', allowed: ['owner'] },
     { cap: 'self', method: 'POST', url: '/api/auth/password', payload: { current_password: 'wrong wrong wrong', new_password: 'x' }, allowed: ['owner', 'editor', 'viewer'] },
+    // Story 29.2 review (AC28): snapshots — anyone who reads lists them, a viewer can't take one, only the owner deletes.
+    { cap: 'read (snapshots)', method: 'GET', url: '/api/snapshots', allowed: ['owner', 'editor', 'viewer'] },
+    { cap: 'write (snapshots)', method: 'POST', url: '/api/snapshots', payload: { title: '!!!', reasoning: 'x' }, allowed: ['owner', 'editor'] },
+    { cap: 'settings (snapshots)', method: 'DELETE', url: '/api/snapshots/gibt-es-nicht', allowed: ['owner'] },
   ];
   for (const c of cases) {
     for (const who of ['owner', 'editor', 'viewer', 'anon'] as const) {

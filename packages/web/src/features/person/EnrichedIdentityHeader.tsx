@@ -1,7 +1,9 @@
 import { PersonRecordPill } from '../quality/PersonRecordPill';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { PersonTagsEditor } from './PersonTagsEditor';
 import { useState } from 'react';
-import { Link as RouterLink, useInRouterContext } from 'react-router';
+import { useInRouterContext } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
 import { useLineagePath } from './use-lineage-path';
 import { extractYear } from './extract-year';
@@ -21,33 +23,32 @@ import { PhotoUploadModal } from './modals';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.1 — Identity header for the Person page.
+ * Identity header for the Person page.
  *
  * Layout (per design/design_handoff_rootline_person_profile/profile-v2.html):
  *   ┌─ portrait (140×140 circular, initials placeholder) ── name + kicker + vitals ──┐
  *   └────── camera-icon overlap (disabled until 12.7) ──────── share/print/more ─ Edit ─┘
  *
  * Photo upload (camera-icon overlap) is rendered as a disabled MUI IconButton
- * with a tooltip. Story 12.7 wires the modal.
+ * with a tooltip; the parent wires the modal.
  */
 
 interface EnrichedIdentityHeaderProps {
   person: PersonFrontmatter | undefined;
   isLoading: boolean;
   onEditProfile: () => void;
-  // Story 12.1 P-AC2 (review): documented in AC2 as the photo-upload
-  // callback. Camera-icon overlap is currently disabled; Story 12.7
-  // wires the modal and starts passing this prop. Optional and unused
+  // The photo-upload callback. Camera-icon overlap is currently
+  // disabled; a parent that wires the modal passes this prop. Optional and unused
   // in 12.1.
   onOpenPhotoUpload?: undefined;
 }
 
-// Story 12.2 (review): pickPreferred consolidated to conclusion-helpers.
+// pickPreferred consolidated to conclusion-helpers.
 
 function asDateValue(value: Conclusion['value']): DateValue | null {
   if (!value || typeof value !== 'object') return null;
   if ('precision' in value) return value as DateValue;
-  // Story 12.1 P-DATA1 (post-review): GEDCOM-imported `{date, place_ref,
+  // GEDCOM-imported `{date, place_ref,
   // place_text}` shape — synthesize an `exact` DateValue from the date
   // string so downstream `formatPreciseDate` and `computeAge` work.
   const v = value as Record<string, unknown>;
@@ -61,7 +62,7 @@ function asDateValue(value: Conclusion['value']): DateValue | null {
   return null;
 }
 
-// Story 12.2: BORN_FACTS / DIED_FACTS / pickPreferredAcrossFacts now
+// BORN_FACTS / DIED_FACTS / pickPreferredAcrossFacts now
 // imported from conclusion-helpers (was inlined in 12.1 P-DATA2).
 
 function readPlaceRef(value: Conclusion['value']): string | undefined {
@@ -88,7 +89,7 @@ function initials(displayName: string | undefined | null): string {
  * Split a display name into "given" and "surname" so we can italicize the
  * surname per the design (`<em style="color: var(--primary-30)">`).
  *
- * Story 12.1 P4 (review): handles two canonical forms:
+ * Handles two canonical forms:
  *   "First [Middle…] Last"           → surname = last whitespace token
  *   "Last, First [Middle…] [Suffix]" → surname = text left of first comma
  *
@@ -113,7 +114,7 @@ export function splitName(displayName: string): { given: string; surname: string
 /**
  * Find a maiden-name Conclusion (for the `(née …)` annotation).
  *
- * Story 12.1 P12 (review): only matches the structured `{form: 'maiden',
+ * Only matches the structured `{form: 'maiden',
  * name}` object form. The prior string-regex fallback (`(née …)` anywhere
  * in the string) had no length cap and treated arbitrary parenthesized
  * text as a maiden name, which was a layout/safety risk on user-controlled
@@ -142,7 +143,7 @@ export function EnrichedIdentityHeader({
 }: EnrichedIdentityHeaderProps) {
   const focalId = person?.id;
   const { label: kickerLabel } = useLineagePath(focalId);
-  // Story 12.7 — PhotoUploadModal trigger.
+  // PhotoUploadModal trigger.
   const [photoOpen, setPhotoOpen] = useState(false);
 
   if (isLoading || !person) {
@@ -160,12 +161,12 @@ export function EnrichedIdentityHeader({
   const { display_name, conclusions } = person;
   const { given, surname } = splitName(display_name);
   const maiden = findMaidenName(conclusions);
-  // Story 12.7 portrait-fix — render the uploaded portrait when set.
+  // Portrait-fix — render the uploaded portrait when set.
   // `portrait_attachment_id` is stored as a basename only; prefix with
   // `attachments/img/` to form the path the /api/attachment endpoint
   // expects. MUI Avatar auto-falls-back to the initials child when src
   // is undefined OR fails to load.
-  // Story 26.4b — same precedence as the tree (server `tree/derive.ts`): the
+  // Same precedence as the tree (server `tree/derive.ts`): the
   // legacy filename portrait (by path), else the first gallery entry with role
   // `portrait` (by id: works for blob records, which have no path).
   // Same filename rule as the server (`tree/derive.ts` SAFE_BASENAME): a name
@@ -181,7 +182,7 @@ export function EnrichedIdentityHeader({
         : { attachment_id: person.attachments?.find((a) => a.role === 'portrait')?.attachment_id },
     ) ?? undefined;
 
-  // Story 12.1 P-DATA2 (post-review): accept both schema-doc convention
+  // Accept both schema-doc convention
   // ('born'/'died') and GEDCOM-importer convention ('birth'/'death').
   const bornC = pickPreferredAcrossFacts(conclusions, BORN_FACTS);
   const diedC = pickPreferredAcrossFacts(conclusions, DIED_FACTS);
@@ -189,7 +190,7 @@ export function EnrichedIdentityHeader({
   const diedDV = diedC ? asDateValue(diedC.value) : null;
   const bornYear = bornC ? extractYear(bornC.value) : null;
   const diedYear = diedC ? extractYear(diedC.value) : null;
-  // Story 12.1 P2 (review): use shared full-Date computeAge — was off by
+  // Use shared full-Date computeAge — was off by
   // one year for ~half of all real birthdays under prior year-only impl.
   const age = computeAge(bornDV, diedDV);
   const status = lifeStatus({ bornDV, diedDV, hasDeathRecord: !!diedC, living: (person as { living?: boolean }).living });
@@ -197,8 +198,8 @@ export function EnrichedIdentityHeader({
   // Place reference can live in either:
   //   - qualifiers.place_id (DateValue/structured shape)
   //   - value.place_ref (GEDCOM-imported {date, place_ref, place_text} shape)
-  // Story 12.1 P-DATA3 (post-review): read both and prefer qualifiers.
-  // Story 12.1 P-LOW4 (review): typeof guard prevents `[object Object]`
+  // Read both and prefer qualifiers.
+  // Typeof guard prevents `[object Object]`
   // from leaking into PlacePill's `to=/places/...`.
   const bornPlaceQ = (bornC?.qualifiers as Record<string, unknown> | undefined)?.['place_id'];
   const bornPlaceId =
@@ -215,7 +216,7 @@ export function EnrichedIdentityHeader({
       data-testid="enriched-identity-header"
       sx={{
         display: 'flex',
-        // Rootline 2.0, Story 32.5: portrait above the name on phones; from sm the portrait
+        // Otlet 2.0: portrait above the name on phones; from sm the portrait
         // and name share a row and the actions wrap onto their own line until lg.
         flexDirection: { xs: 'column', sm: 'row' },
         flexWrap: 'wrap',
@@ -302,11 +303,12 @@ export function EnrichedIdentityHeader({
             </Box>
           )}
         </Typography>
-        {/* Story 12.1 P-AC2 (review): per AC2, maiden-name + favorite
+        {/* Maiden-name + favorite
             star sit BELOW the name on their own line, not nested inside
             the h1 (the prior layout) and not in the right-side action
             cluster (where the star previously lived). */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mt: 0.5 }}>
+            <ChangeMark id={person.id} focusable testId="record-change-mark" />
             {maiden && (
               <Typography
                 component="span"
@@ -385,7 +387,7 @@ export function EnrichedIdentityHeader({
         </Box>
       </Box>
 
-      {/* Rootline 2.0: the actions wrap on phones (docs/ui/ui-rules.md §4); the "coming soon"
+      {/* Otlet 2.0: the actions wrap on phones (docs/ui/ui-rules.md §4); the "coming soon"
           Share, Print and More buttons are gone (no controls that do nothing, §1.5). */}
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', flexShrink: { xs: 1, lg: 0 }, width: { xs: '100%', lg: 'auto' } }}>
         {/* Tag pill: shows the count and opens the tag editor (was display-only). */}

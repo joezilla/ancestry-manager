@@ -9,7 +9,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ProblemDetailsDisplay, Icon } from '../../ui';
 import { SearchResultItem } from '../search/SearchResultItem';
 import { useSearchQuery } from '../search/use-search-query';
@@ -19,7 +20,7 @@ import { DeleteSmartGroupConfirm } from './DeleteSmartGroupConfirm';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 8.2 — `/smart-groups/:id` route content.
+ * `/smart-groups/:id` route content.
  *
  * Loads the Smart Group definition, then runs its `query.text` through the
  * existing 8.1 search infrastructure (`useSearchQuery` → `<SearchResultItem>`).

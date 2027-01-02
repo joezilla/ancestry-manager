@@ -1,3 +1,4 @@
+import { MAIN_BRANCH, viewedBranch } from '../../branch/branch-store';
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -8,7 +9,7 @@ import {
 import { useLiveUpdates } from '../../live/LiveUpdatesProvider';
 
 /**
- * Story 7.6 — Hook that subscribes to `/api/staged-writes/stream` for the
+ * Hook that subscribes to `/api/staged-writes/stream` for the
  * lifetime of the calling component and invalidates the relevant TanStack
  * Query caches on each delivered event.
  *
@@ -17,7 +18,7 @@ import { useLiveUpdates } from '../../live/LiveUpdatesProvider';
  * stream. Multiple browser tabs each open their own stream (acceptable for
  * v0.5 single-user MVP).
  *
- * Cache invalidation policy (AC11):
+ * Cache invalidation policy:
  *   - `staged`           → invalidate `['review-queue']` (table) + the
  *                          batch-header keys + `['review-queue-spotcheck']`
  *   - `batch_started`    → invalidate the batch-header keys + review-queue
@@ -49,12 +50,14 @@ export function useStagedWritesStream(opts: UseStagedWritesStreamTestOptions = {
   // does not tear down and re-open the SSE stream.
   const optsRef = useRef(opts);
 
-  // Story 21.3: share the app-wide live connection when the provider is
+  // Share the app-wide live connection when the provider is
   // mounted; open a private stream otherwise (tests, isolated renders).
   const live = useLiveUpdates();
 
   useEffect(() => {
     const onEvent = (event: StagedWriteEvent) => {
+        // Only the viewed branch's events (the shared stream filters already).
+        if ((event.branch ?? MAIN_BRANCH) !== viewedBranch()) return;
         switch (event.type) {
           case 'staged':
             void queryClient.invalidateQueries({ queryKey: ['review-queue'] });
@@ -64,7 +67,7 @@ export function useStagedWritesStream(opts: UseStagedWritesStreamTestOptions = {
             // stale sample when new writes arrive.
             void queryClient.invalidateQueries({ queryKey: ['review-queue-spotcheck'] });
             // BatchHeader uses its own ['batch-header-list', batchId, ...]
-            // query keys (Story 7.5 P-WEB-15). Invalidate the prefix so a
+            // query keys. Invalidate the prefix so a
             // newly-opened batch surfaces on the header chip.
             void queryClient.invalidateQueries({ queryKey: ['batch-header-list'] });
             void queryClient.invalidateQueries({ queryKey: ['batch-header-counts'] });

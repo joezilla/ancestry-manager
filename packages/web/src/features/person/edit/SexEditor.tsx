@@ -3,7 +3,7 @@ import { Icon, SuretyControl } from '../../../ui';
 import type { Surety } from '../types';
 
 /**
- * Story 12.5 AC3 — `<SexEditor>`: 4-tile sex chooser + as-recorded
+ * `<SexEditor>`: 4-tile sex chooser + as-recorded
  * TextField + SuretyControl.
  *
  * Per the design package's PersonProfileEdit.jsx SexEditor (lines
@@ -12,7 +12,7 @@ import type { Surety } from '../types';
  * Save semantics:
  *   - `sex` change fires `update_person_metadata({frontmatter: {sex}})`.
  *   - non-empty `as_recorded` fires `create_conclusion({fact:'sex_as_recorded', value, ...})`
- *     (NEW fact-name convention introduced in Story 12.5).
+ *     (NEW fact-name convention introduced).
  *
  * Renders directly without the ConclusionCard wrapper (Sex is a
  * frontmatter field, not a Conclusion).
@@ -118,7 +118,7 @@ export function SexEditor({ state, onChange, disabled = false }: SexEditorProps)
         <Typography variant="caption" sx={{ color: 'var(--fg-2)', minWidth: 60 }}>
           Surety:
         </Typography>
-        {/* Review patch (H8) — surety applies to the as_recorded
+        {/* Surety applies to the as_recorded
             Conclusion specifically. When the as_recorded field is empty,
             there's no target Conclusion to attach the surety to, so the
             control is disabled with a hint. */}

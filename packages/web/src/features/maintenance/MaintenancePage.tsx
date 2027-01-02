@@ -3,7 +3,8 @@ import { Alert, Box, Button, Skeleton, Stack, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EntityLink, Icon, ProblemDetailsDisplay } from '../../ui';
 import { formatRelativeTime } from '../../ui/format-relative-time';
-import { getHealth } from '../../api/health';
+import { getBlobQueue, getHealth } from '../../api/health';
+import { useOutboxStatus } from '../../shell/UploadQueueChip';
 import {
   blobMaintenanceKeys,
   deleteUnreferencedBlobsInBatches,
@@ -22,7 +23,7 @@ import { UnusedFileDialog } from './UnusedFileDialog';
 import { formatBytes } from './format';
 
 /**
- * Story 26.4b — Storage maintenance. Story 32.7 reworked it overview first:
+ * Storage maintenance, overview first:
  * a status card (all good, or how many files need attention), then one card
  * per problem with its fix, then the unused files (each viewable and
  * reattachable; only ticked ones are deleted), then files uploaded more than
@@ -74,9 +75,20 @@ function StoreMaintenance() {
       void queryClient.invalidateQueries({ queryKey: ['blob-maintenance'] });
     },
   });
-  // Story 32.8 — where this copy stands against GitHub (asks GitHub; shared with the header cue).
+  // Where this copy stands against GitHub (asks GitHub; shared with the header cue).
   const syncStatus = useQuery({ queryKey: [...dataSyncKey, 'checked'], queryFn: ({ signal }) => getSyncStatus(true, { signal }), staleTime: 60_000, retry: false });
   const syncNow = useSyncNow();
+  // The upload queue (S3): figures from health, stuck files by name only when there are any.
+  const outbox = useOutboxStatus();
+  const stuckCount = outbox?.stuck ?? 0;
+  const stuckList = useQuery({
+    // Keyed by the count, so the list follows the figure when files get stuck or go through.
+    queryKey: ['blob-queue', 'names', stuckCount],
+    queryFn: async () => (await getBlobQueue({ names: true })).data ?? null,
+    enabled: stuckCount > 0,
+    staleTime: 5_000,
+    retry: false,
+  });
   const refresh = () => {
     setResult(null);
     setAttached(null);
@@ -117,6 +129,8 @@ function StoreMaintenance() {
         storedBytes={a.totals.stored_bytes}
         queued={a.totals.queued}
         freeable={freeable}
+        outbox={outbox}
+        stuckFiles={stuckCount > 0 ? (stuckList.data?.stuck ?? (stuckList.data?.queued ?? []).filter((q) => q.state === 'stuck')) : []}
       />
 
       <NeedsAttention problems={problems} attachments={names} onFixed={refresh} />

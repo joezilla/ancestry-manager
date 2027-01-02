@@ -9,7 +9,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { ProblemDetailsDisplay, IdCopy, operationLabel, unknownLabel } from '../../ui';
 import { ApiError } from '../../api';
 import type { RequestId } from '../../api';
@@ -25,7 +26,7 @@ import { useCan } from '../../auth/use-can';
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
- * Story 7.4 — single staged-write detail view (AC1, AC5, AC14).
+ * Single staged-write detail view.
  *
  * Composition order:
  *   1. <StagedWriteProvenancePanel>
@@ -68,13 +69,13 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
   const location = useLocation();
   const returnSearchRef = useRef<string>(location.search);
 
-  const canApprove = useCan('approve'); // Story 27.7
+  const canApprove = useCan('approve');
 
   const [approveOpen, setApproveOpen] = useState(false);
   const [editApproveOpen, setEditApproveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
 
-  // Story 7.4 Task 13 — keyboard shortcuts (a/r/e). Scoped to the document
+  // Keyboard shortcuts (a/r/e). Scoped to the document
   // but no-op when an interactive editing element has focus or any dialog
   // is open. Matches lowercased key so Shift+A is treated the same as 'a'.
   // Gating on `detail?.status === 'proposed'` (and NOT on `isSuccess`) keeps
@@ -99,7 +100,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
       if (isEditableTarget(e.target)) return;
       if (approveOpen || editApproveOpen || rejectOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (!canApprove) return; // Story 27.7: no approve/reject/edit shortcuts without `approve`
+      if (!canApprove) return; // No approve/reject/edit shortcuts without `approve`
       const key = e.key.toLowerCase();
       if (key === 'a') {
         e.preventDefault();
@@ -150,7 +151,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
   }
 
   if (detailQuery.isError) {
-    // AC14: 5xx renders a "Try again" button that re-runs the query;
+    // 5xx renders a "Try again" button that re-runs the query;
     // 404 (the not-found 4xx case) just gets a back link, since retrying
     // a deleted resource is pointless.
     const status = detailQuery.error instanceof ApiError ? detailQuery.error.problem.status : undefined;
@@ -190,7 +191,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
 
   return (
     <Box>
-      {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the change and its target by name; IDs behind the tag icons. */}
+      {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the change and its target by name; IDs behind the tag icons. */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
         <Typography variant="h4" component="h1" sx={{ m: 0 }}>
           {operationLabel(detail.operation)}

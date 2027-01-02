@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BlobGcGate, BlobGcGateTimeoutError } from './blob-gc-gate.js';
 
 /** Story 26.4b review — the upload/GC gate: writer preference and the bounded exclusive wait. */
@@ -14,7 +14,8 @@ describe('BlobGcGate', () => {
     const reader2 = g.shared(async () => {
       order.push('reader2');
     });
-    await new Promise((r) => setTimeout(r, 10));
+    // Story 35.15 — the writer is queued behind the reader (was: a 10 ms sleep).
+    await vi.waitFor(() => expect(g.state.writersWaiting).toBe(1));
     expect(order).toEqual([]);
     releaseReader();
     await Promise.all([reader, writer, reader2]);

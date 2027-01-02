@@ -1,11 +1,12 @@
 import Database from 'better-sqlite3';
+import { git } from '../git/exec.js';
 import { chmod, copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { lockHolderAlive, parseServerLock, serverLockContent } from './server-lock.js';
 import { STATE_OWNER_FILE, isInsideOrEqual, realpathDeepSync, serverLockPath, stateDir } from './paths.js';
 
 /**
- * Story 28.2 — move a state folder to a new place (`pnpm state:move`,
+ * Move a state folder to a new place (`pnpm state:move`,
  * server-deployment-spec §5). The old folder is renamed, never deleted, so a
  * mistake is recoverable; the owner deletes it.
  *
@@ -13,7 +14,7 @@ import { STATE_OWNER_FILE, isInsideOrEqual, realpathDeepSync, serverLockPath, st
  *   (the WAL is folded in, the copy is consistent) and checked with
  *   `integrity_check`; other files are copied with their mode, checked by size.
  * - The repo's server lock is held for the whole move, so a server can't
- *   start halfway (28.2 review).
+ *   start halfway.
  * - On failure, what this run created in the target is removed again; the old
  *   folder is untouched.
  */
@@ -87,9 +88,9 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
   const env = args.env ?? process.env;
   const from = stateDir(args.dataRepoRoot, env);
   if (!path.isAbsolute(args.to)) throw new StateMoveError('--to must be an absolute path');
-  // The target must satisfy the same rules as ANCESTRY_STATE_DIR (without recording an owner yet).
+  // The target must satisfy the same rules as OTLET_STATE_DIR (without recording an owner yet).
   const to = path.resolve(args.to);
-  stateDir(args.dataRepoRoot, { ANCESTRY_STATE_DIR: path.join(to, '.probe-not-created') });
+  stateDir(args.dataRepoRoot, { OTLET_STATE_DIR: path.join(to, '.probe-not-created') });
   const fromReal = realpathDeepSync(from);
   const toReal = realpathDeepSync(to);
   if (isInsideOrEqual(toReal, fromReal) || isInsideOrEqual(fromReal, toReal)) {
@@ -108,6 +109,7 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
   let databases = 0;
   let files = 0;
   let bytes = 0;
+  const trees: string[] = []; // clean branch worktrees left behind (removed once the copy is done)
   try {
     await mkdir(to, { recursive: true, mode: 0o700 });
     await chmod(to, fromStat.mode & 0o777);
@@ -119,6 +121,14 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
         if (rel === '') {
           if (name === 'server.lock' || name === STATE_OWNER_FILE) continue; // per repo / re-recorded on first use
           created.push(d);
+        }
+        // A branch worktree is a checkout, not state: it is not
+        // copied (reopened from git on next use); one with uncommitted changes stops the move.
+        if (name === 'tree' && /^worktrees[\\/][0-9a-f]{12}$/.test(rel)) {
+          const dirty = (await git(s, ['status', '--porcelain', '--untracked-files=all']).catch(() => '')).trim();
+          if (dirty) throw new StateMoveError(`a branch folder (${r}) has uncommitted changes; commit or discard them first (nothing was changed)`);
+          trees.push(s);
+          continue;
         }
         const st = await lstat(s);
         if (st.isSymbolicLink()) throw new StateMoveError(`the state folder holds a symbolic link (${r}); move it by hand`);
@@ -166,6 +176,11 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
     throw new StateMoveError(`the copy failed (${code ?? (err as Error).message}); nothing was changed in the old folder`);
   }
 
+  // Unregister the old worktrees now, so a branch can reopen
+  // at the new folder even if the old one can't be renamed below (git refuses a
+  // branch that is still checked out somewhere else).
+  for (const t of trees) await git(args.dataRepoRoot, ['worktree', 'remove', '--force', t]).catch(() => undefined);
+
   const stamp = (args.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
   const aside = `${from}.moved-${stamp}`;
   let movedAside: string | null = aside;
@@ -176,6 +191,8 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
     movedAside = null;
     warning = `the copy is complete, but the old folder could not be renamed (${(err as NodeJS.ErrnoException).code ?? 'error'}); rename or remove ${from} by hand before starting the server`;
   }
+  // The old worktrees moved aside with the folder: forget them in git.
+  await git(args.dataRepoRoot, ['worktree', 'prune']).catch(() => undefined);
   await release();
   return { from, to, movedAside, databases, files, bytes, ...(warning ? { warning } : {}) };
 }

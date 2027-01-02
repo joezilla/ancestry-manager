@@ -173,7 +173,10 @@ function ScoreHeader({ s, onRag }: { s: QualitySummary; onRag: (rag: Rag) => voi
 
 function AreaCards({ s, selected, onSelect }: { s: QualitySummary; selected: Area | null; onSelect: (a: Area) => void }) {
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0, 1fr))' }, gap: 2, mt: 2 }}>
+    // At 360 px the longest label ("Inconsistencies") widened a plain 1fr column past the
+    // screen. ui-rules §4.4: below sm the cards stack (one column); two from sm, four from md. Columns
+    // may shrink below their content (minmax(0, 1fr)), so a label never pushes the page sideways.
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }, gap: { xs: 1.5, sm: 2 }, mt: 2 }}>
       {AREA_ORDER.map((a) => {
         const v = s.areas[a];
         const rag = ragOf(v.score);
@@ -189,8 +192,9 @@ function AreaCards({ s, selected, onSelect }: { s: QualitySummary; selected: Are
             data-testid={`area-${a}`}
             sx={{
               display: 'block',
+              minWidth: 0,
               textAlign: 'left',
-              p: 2,
+              p: { xs: 1.5, sm: 2 },
               borderRadius: 'var(--radius-lg)',
               border: `1px solid ${on ? 'var(--primary-40)' : 'var(--border-1)'}`,
               boxShadow: on ? '0 0 0 1px var(--primary-40)' : 'none',
@@ -200,7 +204,7 @@ function AreaCards({ s, selected, onSelect }: { s: QualitySummary; selected: Are
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'var(--fg-2)' }}>
               <Icon name={AREA_ICON[a]} style={{ fontSize: 18 }} />
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              <Typography variant="body2" sx={{ fontWeight: 500, minWidth: 0 }}>
                 {v.label}
               </Typography>
             </Box>

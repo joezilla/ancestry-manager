@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 /**
- * Story 6.3 — selection state for the inbox bulk-tag UI.
+ * Selection state for the inbox bulk-tag UI.
  *
  * State: `Set<string>` of selected item ids. Plus a ref tracking the last
  * toggled id so shift-click range select can compute the contiguous run.
@@ -12,7 +12,7 @@ import { useCallback, useRef, useState } from 'react';
  * every id in the contiguous range [min, max] to the selection (it does not
  * toggle / deselect). Matches OS file-manager shift-click convention.
  * Deselection happens via single click on a row or "Clear selection".
- * P9 review patch: prior JSDoc described an older toggling behavior that
+ * Prior JSDoc described an older toggling behavior that
  * never matched the implementation.
  */
 
@@ -61,7 +61,7 @@ export function useInboxSelection(): InboxSelectionApi {
       const lo = Math.min(fromIdx, toIdx);
       const hi = Math.max(fromIdx, toIdx);
       lastToggledRef.current = toId;
-      // Per AC2: shift-range SELECTS the contiguous range (it doesn't toggle
+      // Shift-range SELECTS the contiguous range (it doesn't toggle
       // / deselect). Matches OS file-manager convention. Deselection happens
       // via single click or "Clear selection".
       setSelected((prev) => {

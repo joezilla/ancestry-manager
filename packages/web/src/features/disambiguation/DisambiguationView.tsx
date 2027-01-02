@@ -1,18 +1,13 @@
 import { useState } from 'react';
 import {
   Box,
-  Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Skeleton,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
+import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { useQuery } from '@tanstack/react-query';
 import {
   EntityLink,
@@ -28,14 +23,14 @@ import { useMarkDisambiguationRelation } from './use-mark-disambiguation-relatio
 import { Can } from '../../auth/Can';
 
 /**
- * Story 5.3 — Disambiguation view.
+ * Disambiguation view.
  *
  * Renders all Persons whose `slugifyDisplayName(display_name) === slug`
  * (server-side slug filter). Lets the user mark any pair as either
  * "different" (suppress merge-suggester) or "candidate same" (queue for
  * merge consideration with a reasoning note).
  *
- * Edge cases (per AC8):
+ * Edge cases:
  *   - 0 matches: "No people with this name found."
  *   - 1 match: "No conflicts for {display_name}."
  *   - ≥2 matches: full table + action buttons per pair.
@@ -83,47 +78,22 @@ function CandidateReasoningDialog({
   readonly onConfirm: (reasoning: string) => void;
   readonly isSubmitting: boolean;
 }) {
-  const [reasoning, setReasoning] = useState('');
-  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      if (reasoning.trim().length > 0) onConfirm(reasoning);
-    }
-  }
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
-      <DialogTitle>Mark as candidate same person</DialogTitle>
-      <DialogContent dividers>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Record a reasoning note explaining why these two might be the same person.
-          Both Persons keep their stable IDs and survive any later merge decision.
-        </Typography>
-        <TextField
-          label="Reasoning"
-          value={reasoning}
-          onChange={(e) => setReasoning(e.target.value)}
-          multiline
-          minRows={3}
-          fullWidth
-          autoFocus
-          helperText="e.g., Same dates and birthplace — likely the same person."
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={isSubmitting}>
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          onClick={() => onConfirm(reasoning)}
-          disabled={isSubmitting || reasoning.trim().length === 0}
-          aria-label="confirm candidate same"
-        >
-          Mark as candidate (⌘↵)
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      title="Mark as candidate same person"
+      reason={{ required: true, label: 'Reasoning', helperText: 'e.g., Same dates and birthplace — likely the same person.', maxLength: 10_000 }}
+      confirmLabel="Mark as candidate (⌘↵)"
+      confirmAriaLabel="confirm candidate same"
+      busy={isSubmitting}
+      onClose={onClose}
+      onConfirm={(reasoning) => onConfirm(reasoning)}
+    >
+      <Typography variant="body2" color="text.secondary">
+        Record a reasoning note explaining why these two might be the same person.
+        Both Persons keep their stable IDs and survive any later merge decision.
+      </Typography>
+    </ConfirmDialog>
   );
 }
 

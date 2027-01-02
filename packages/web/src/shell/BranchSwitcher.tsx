@@ -1,19 +1,24 @@
 import { Divider, ListSubheader, Menu, MenuItem } from '@mui/material';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { MAIN_BRANCH, getBranches, switchBranch, type BranchInfo } from '../api/branches';
-import { ApiError } from '../api/types';
-import { branchesKey } from '../features/settings/BranchPanel';
-import { useToastStore } from '../features/smart-groups';
+import { useNavigate } from '../ui/useAppNavigate';
+import { MAIN_BRANCH, branchesKey, getBranches, type BranchInfo } from '../api/branches';
+import { useViewedBranch } from '../branch/branch-store';
+import { useMyWorkspace } from '../auth/use-can';
+import { UNTITLED_WORKSPACE } from '../branch/branch-words';
+import { useGoToBranch } from '../branch/use-branch-navigation';
+import { isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../api/snapshots';
+import { Icon } from '../ui';
 
 /** The branch's line in the menu: main holds the research; others say how far they've moved from it. */
-function branchMeta(b: BranchInfo): string {
-  if (b.name === MAIN_BRANCH) return 'your research';
+function branchMeta(b: BranchInfo, workspace: string | null = null): string {
+  if (b.name === MAIN_BRANCH) return workspace ? 'read only for you' : 'your research';
+  // The signed-in user's workspace.
+  if (workspace !== null && b.name === workspace) return 'where your changes go';
   return b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'}` : 'no changes';
 }
 
-/** The data repo's branches (local mode only): null while unknown, on the Docker server (409) or when not allowed (403). */
+/** The archive's branches: null while unknown or when not allowed (403). */
 export function useBranches() {
   const q = useQuery({
     queryKey: branchesKey,
@@ -21,16 +26,30 @@ export function useBranches() {
     retry: false,
     staleTime: 30_000,
   });
-  return q.isError ? null : (q.data?.data ?? null);
+  return q.isError || !Array.isArray(q.data?.data?.branches) ? null : q.data!.data;
 }
 
 /**
- * Rootline 2.0, Story 32.2 — the header slot after the logo (it replaces the
- * "Family research" stub): which branch of the data repo the app works on,
- * and a quick switch. Creating and discarding branches stay in Settings
- * (Story 31.2). Amber while not on main, so experiments are never mistaken
- * for the research.
+ * Otlet 2.0; the header slot after the logo: the
+ * branch this tab is viewing, and a quick switch. Picking a branch opens the
+ * same page on it (?branch=, push); nothing changes on the server. Creating
+ * and discarding branches, and snapshots, live on the History screen
+ * (/history). Amber while not on main, so
+ * experiments are never mistaken for the research.
  */
+/**
+ * Whether the switcher shows: more than one branch, any snapshot,
+ * or a branch other than main viewed. While it is hidden, the user menu offers
+ * "Branches and snapshots" instead (one way in at a time, ui-rules §1.2).
+ */
+export function useSwitcherShown(): boolean {
+  const s = useBranches();
+  const snapshots = useSnapshots();
+  const current = useViewedBranch();
+  if (!Array.isArray(s?.branches)) return false;
+  return s.branches.length > 1 || !!snapshots?.length || current !== MAIN_BRANCH;
+}
+
 export function BranchSwitcher({
   variant = 'header',
   onNavigate,
@@ -39,36 +58,43 @@ export function BranchSwitcher({
   onNavigate?: () => void;
 }) {
   const s = useBranches();
-  const qc = useQueryClient();
+  const snapshots = useSnapshots();
+  const shown = useSwitcherShown();
   const navigate = useNavigate();
+  const goTo = useGoToBranch();
+  const current = useViewedBranch();
+  // A user with a workspace views it by default; main is read only for them
+  // (from the session, also while the workspace is being opened or couldn't be).
+  const workspace = useMyWorkspace();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [busy, setBusy] = useState(false);
-  if (!s?.current) return null;
-  const current = s.current;
+  if (!shown || !Array.isArray(s?.branches)) return null;
   const onMain = current === MAIN_BRANCH;
+  const onSnapshot = isSnapshotName(current);
   const info = s.branches.find((b) => b.name === current);
+  const snap = onSnapshot ? snapshots?.find((x) => x.name === current) : undefined;
 
-  const pick = async (name: string) => {
+  const pick = (name: string) => {
     setAnchor(null);
-    if (name === current) return;
-    setBusy(true);
-    try {
-      await switchBranch(name);
-      // Every page shows the other branch's records: drop all cached data and refetch what is on screen.
-      await qc.resetQueries();
-    } catch (e) {
-      const detail = e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message;
-      useToastStore
-        .getState()
-        .push(`Couldn’t switch to ${name}: ${detail || 'the server refused'}`);
-    } finally {
-      setBusy(false);
-    }
+    onNavigate?.();
+    if (name !== current) goTo(name);
   };
+  // The five newest, and the one viewed if it is older.
+  const listed = (snapshots ?? []).filter((x, i) => i < 5 || x.name === current);
+  const onWorkspace = workspace !== null && current === workspace;
+  // Someone else's workspace by its title (names first; the name stays in History).
+  const otherWorkspace = !onWorkspace && info?.kind === 'work';
+  const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : onWorkspace ? 'Your workspace' : otherWorkspace ? info?.title || UNTITLED_WORKSPACE : current;
 
   const label = onMain
-    ? `Branch main (your research). Switch branch`
-    : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch`;
+    ? `Branch main (${workspace ? 'read only for you' : 'your research'}). Switch branch or snapshot`
+    : onWorkspace
+      ? `Your workspace, ${info ? branchMeta(info) : 'where your changes go'}: reviewed before it reaches main. Switch branch or snapshot`
+    : onSnapshot
+      ? `Snapshot ${shownName}${snap && snapshotDate(snap.created_at) ? ` of ${snapshotDate(snap.created_at)}` : ''}: read only. Switch branch or snapshot`
+      : otherWorkspace
+        ? `Workspace ${shownName}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`
+      : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`;
+  const rowLabel = (b: BranchInfo) => (workspace !== null && b.name === workspace ? 'Your workspace' : b.kind === 'work' ? b.title || UNTITLED_WORKSPACE : b.name);
   return (
     <>
       <button
@@ -77,26 +103,30 @@ export function BranchSwitcher({
         aria-label={label}
         title={
           onMain
-            ? 'Working on main, your research'
-            : `Working on branch ${current}: changes here don’t affect main`
+            ? 'Viewing main, your research'
+            : onWorkspace
+              ? 'Viewing your workspace: the owner reviews it before it reaches main'
+              : onSnapshot
+              ? `Viewing snapshot ${shownName}: read only`
+              : otherWorkspace
+                ? `Viewing the workspace ${shownName}: changes here don’t affect main`
+              : `Viewing branch ${current}: changes here don’t affect main`
         }
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
-        disabled={busy}
         data-testid="branch-switcher"
         onClick={(e) => setAnchor(e.currentTarget)}
       >
-        <span className="material-symbols-rounded" aria-hidden="true">
-          call_split
-        </span>
+        <Icon name={onSnapshot ? 'history' : info?.kind === 'hypo' ? 'lightbulb' : info?.kind === 'work' || onWorkspace ? 'person' : 'call_split'} />
         <span className="sh-branch-l">
           {variant === 'drawer' ? (
             <>
-              Branch <b>{current}</b>
-              {info && !onMain ? ` · ${branchMeta(info)}` : ''}
+              {onSnapshot ? 'Snapshot ' : onWorkspace ? '' : otherWorkspace ? 'Workspace ' : 'Branch '}
+              <b>{shownName}</b>
+              {onSnapshot && snap && snapshotDate(snap.created_at) ? ` · ${snapshotDate(snap.created_at)}` : info && !onMain ? ` · ${branchMeta(info)}` : ''}
             </>
           ) : (
-            current
+            shownName
           )}
         </span>
         <span className="material-symbols-rounded" aria-hidden="true">
@@ -107,24 +137,41 @@ export function BranchSwitcher({
         anchorEl={anchor}
         open={anchor !== null}
         onClose={() => setAnchor(null)}
-        slotProps={{ list: { 'aria-label': 'Data repo branch' } }}
+        slotProps={{ list: { 'aria-label': 'Branch or snapshot' } }}
       >
-        <ListSubheader className="sh-menu-h">Data repo branch</ListSubheader>
+        <ListSubheader className="sh-menu-h">Branch</ListSubheader>
         {s.branches.map((b) => (
           <MenuItem
             key={b.name}
             role="menuitemradio"
             aria-checked={b.name === current}
             selected={b.name === current}
-            onClick={() => void pick(b.name)}
+            onClick={() => pick(b.name)}
           >
             <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
               {b.name === current ? 'radio_button_checked' : 'radio_button_unchecked'}
             </span>
             <span style={{ flex: 1, fontWeight: b.name === current ? 600 : undefined }}>
-              {b.name}
+              {rowLabel(b)}
             </span>
-            <span className="sh-branch-meta">{branchMeta(b)}</span>
+            <span className="sh-branch-meta">{branchMeta(b, workspace)}</span>
+          </MenuItem>
+        ))}
+        {listed.length > 0 && <ListSubheader className="sh-menu-h">Snapshot</ListSubheader>}
+        {listed.map((x) => (
+          <MenuItem
+            key={x.name}
+            role="menuitemradio"
+            aria-checked={x.name === current}
+            selected={x.name === current}
+            onClick={() => pick(x.name)}
+            data-testid={`switcher-snapshot-${x.slug}`}
+          >
+            <Icon name={x.name === current ? 'radio_button_checked' : 'radio_button_unchecked'} className="sh-menu-i" />
+            <span className="sh-menu-snap" style={{ flex: 1, fontWeight: x.name === current ? 600 : undefined }}>
+              {x.title}
+            </span>
+            <span className="sh-branch-meta">{snapshotDate(x.created_at) || 'no date'}</span>
           </MenuItem>
         ))}
         <Divider />
@@ -132,13 +179,11 @@ export function BranchSwitcher({
           onClick={() => {
             setAnchor(null);
             onNavigate?.();
-            navigate('/settings');
+            navigate('/history');
           }}
         >
-          <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-            settings
-          </span>
-          New branch or discard changes…
+          <Icon name="history" className="sh-menu-i" />
+          Branches and snapshots…
         </MenuItem>
       </Menu>
     </>

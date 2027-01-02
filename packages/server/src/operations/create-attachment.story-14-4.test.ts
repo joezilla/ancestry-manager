@@ -21,7 +21,7 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { createAttachmentOperation } from './create-attachment.js';
 import type { ServerContext } from '../context.js';
 
@@ -47,7 +47,7 @@ describe('create_attachment.apply — Story 14.4 ffprobe-gated metadata', () => 
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-attachment-14-4-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -119,6 +119,8 @@ describe('create_attachment.apply — Story 14.4 ffprobe-gated metadata', () => 
     await createAttachmentOperation.apply(fakeTx(captured) as any, payload, ctx);
 
     expect(vi.mocked(extractAvMetadata)).toHaveBeenCalledTimes(1);
+    // Story 35.19: the binary the startup probe found is the one run.
+    expect(vi.mocked(extractAvMetadata).mock.calls[0]![1]).toMatchObject({ ffprobePath: '/fake/ffprobe' });
     expect(captured).toHaveLength(1);
     const fm = captured[0]!.frontmatter;
     expect(fm['duration_seconds']).toBe(180.5);

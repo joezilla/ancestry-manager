@@ -567,7 +567,7 @@ Information architecture (full route map):
 **v1.5 identity components:**
 - `<UserMenu>`: header, right side, **only in auth mode**: display name, role, tokens, log out, log out everywhere.
 - `<LivingPlaceholder>`: in the share view only, a living person shown as "Living" in muted text with no dates, photo, facts or links to evidence. Relations stay so the tree keeps its shape. Tree node, person-page header and relation-list variants.
-- `<ShareLinkDialog>`: scope (this person / this branch with ancestor and descendant generation steppers / a saved view), label, expiry (required, default 30 days), and a copy-link field after creation.
+- `<ShareLinkDialog>`: scope (this person / this family line with ancestor and descendant generation steppers / a saved view), label, expiry (required, default 30 days), and a copy-link field after creation.
 - A plain "You don't have access to this" state for 403, and the login screen for 401.
 
 **Accessibility:** the share-link view (`/s/:token`) must pass WCAG 2.2 AA from v1.5, since its users are relatives on unknown devices.
@@ -1170,7 +1170,7 @@ Forbidden: confetti, bouncing checkmarks, toast spam, modal alerts for non-block
 - **One menu per destination.** Every page is reachable from exactly one place: a section tab, a section's sub-navigation, a header action, or the avatar menu. The avatar menu holds what has no other home: account, data (export, storage maintenance), app (settings, users), dark mode, About. Nothing is listed twice.
 - **The header never overflows.** No header item may push another off screen or overlap it. Items that don't fit collapse, in this order: tab icons, the search box (becomes an icon that opens the `⌘K` dialog), then the tabs and actions (move into the menu drawer).
 - **Menu drawer below `md` (900 px).** A menu button at the left opens a drawer with the sections, each section's sub-navigation, and the header actions that no longer fit. The header keeps: menu button, logo mark, search icon, review bell, avatar.
-- **Branch switcher.** The slot after the logo shows the data repo branch in use and switches branches from a small menu (local mode). Creating and resetting branches stays in Settings. In server mode it is hidden. When the branch isn't `main`, the switcher is tinted amber; the banner on content pages stays.
+- **Branch switcher.** The slot after the logo shows the data repo branch in use and switches branches from a small menu (local mode). Creating and resetting branches stays in Settings. In server mode it is hidden. When the branch isn't `main`, the switcher is tinted amber; the banner on content pages stays. *From Story 29.4 (ADR-P6):* the switcher chooses the branch this browser views (the `branch` URL parameter) instead of switching the checkout, and it appears in server mode too; see §11.10.
 - **Back button.** Browser Back returns to the previous person, tab, view, collection or photo set, per §11.9. Scroll position is preserved where the browser does it.
 - **Tabs.** Section sub-navigation and the person page tabs are links (each tab has a URL). Tabs scroll sideways when they don't fit; they never wrap or clip.
 - **Drawers** are *transient*: they slide in, are dismissed, and never serve as the canonical view for a primary entity.
@@ -1250,6 +1250,19 @@ Superseded by §11.9 (2026-12-30).
 - **Section tabs** return to the last URL visited in that section (as today); that is a push.
 
 ---
+
+### 11.10 Branches, snapshots and merges (ADR-P6, Epic 29)
+
+Words: "branch", "main", "snapshot", "Merge into main", "Discard branch", "Update from main". A family branch in the tree or a share link is a "family line". An agent's branch is labelled by its principal ("Claude's branch: Smith import"). Screens are designed in their stories, mockups first.
+
+- **Viewing a branch:** the switcher sets `branch` in the URL (omitted for main, `useUrlState`, push). Internal links keep it. Every content page shows the amber `BranchBanner` with the branch title and, on a snapshot, "Read only: snapshot of <date>". Writes on a snapshot are not offered (no dead controls).
+- **Branches list** (Settings → Branches, and the switcher's "All branches"): title, kind, who opened it, ahead of main, review requested. Actions: Open, Request review, Discard branch (reasoning required).
+- **Snapshots list** (`SnapshotList`): title, date, who, reasoning; Open (read only), Compare with main. Delete is owner-only and confirmed.
+- **Entity diff** (`EntityDiff`, generalised from `ProposedDiff`): two columns by field (before, after), names first with `IdCopy`, body as hunks; wide content scrolls inside its frame; on phones the columns stack.
+- **Review queue:** branches waiting for review appear next to proposals (`BranchReviewItem`): title, counts by type, then entities with approve or reject and conflicts inline (`MergeConflictField`: pick main, branch or edit). Same keys (j/k, a/r) and reasoning dialog. "Merge into main" applies the approved entities as one commit. *As built (29.7):* a section "Branches waiting for review" above the proposals; the item is its own route (`/review-queue/branch?name=`), records stacked with the focused one open (diff, then conflicts), edit offered for text only, `Shift+A` approves all (opens the merge dialog); see git-refs-spec §11 "As built (29.7)".
+
+- **Hypotheses** *(as built, 29.8)*: History's panel has a *Hypotheses* group (`lightbulb` tiles; open ones, then abandoned ones in `--fg-3`) with *New hypothesis* ("What do you want to try?", "What would show it?"). The hypothesis page: the statement as the lead paragraph, *Promote into main…* (the merge dialog: "Why does it hold?", *Keep the hypothesis open* off), *Abandon hypothesis…* (reason required), *Compare a person* (a person picker opening the two-column compare, *Main* / *Hypothesis*), what it changed. An abandoned hypothesis has its own page (`?abandoned=`): why it was ruled out, when, by whom, compare a person against its last state. The banner names a branch by its title and offers *Compare with main* on record pages of every branch.
+- **Workspaces** *(as built, 29.9)*: the owner turns a workspace on per editor (*Users and activity*, a *Workspace* switch with a helper line). That editor then views *Your workspace* by default (switcher: `person` icon, "where your changes go"; main "read only for you"); the banner says "Viewing your workspace. Your changes stay here until they are reviewed and merged into main.", and on main "Main is read only for you; your changes go to your workspace." with *Go to your workspace*. History lists workspaces in their own *Workspaces* group (`person` tiles, shown only when one exists); the owner merges one like any branch, its own user sees no merge.
 
 ## 12. Responsive Design & Accessibility
 

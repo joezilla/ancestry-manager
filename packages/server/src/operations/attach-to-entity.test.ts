@@ -21,7 +21,7 @@ import {
   gitInit,
   initializeDataRepo,
   upsertEntity,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { attachToEntityOperation } from './attach-to-entity.js';
 import type { ServerContext } from '../context.js';
 
@@ -76,9 +76,9 @@ describe('attach_to_entity.parseArgs — happy path + required fields', () => {
     if (isProblem(r)) expect(r.detail).toContain('attachment_id');
   });
 
-  it('rejects the legacy A- Artifact ID (Story 13.2 migrated these to AR-)', () => {
+  it('Story 35.5: accepts the legacy A- Artifact ID (artifacts created before 35.5 keep it)', () => {
     const r = parseArgs(validArgs({ target_entity: 'A-01HX5K3J9P0E2VKQ8M2NWNZA2A' }));
-    expect(isProblem(r)).toBe(true);
+    expect(isProblem(r)).toBe(false);
   });
 
   it('rejects unknown ID prefix', () => {
@@ -238,7 +238,7 @@ describe('attach_to_entity.validateAsync — Story 13.5 AC #5 existence check', 
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-to-entity-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -568,7 +568,7 @@ describe('attach_to_entity.apply — Story 13.5 AC #8 frontmatter[] mutation', (
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-attach-apply-'));
     await initializeDataRepo(dataRoot);
     await gitInit(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();
@@ -660,6 +660,40 @@ ${Object.entries(extra).map(([k, v]) => `${k}: ${v}\n`).join('')}${attachmentsLi
     expect(fm['updated_by']).toEqual({ kind: 'human' });
     // Body unchanged.
     expect(captured[0]!.body).toBe('\n');
+  });
+
+  it('Story 35.5: attaches a file to an artifact whose id has the legacy A- prefix', async () => {
+    const legacyId = 'A-01HX5K3J9P0E2VKQ8M2NWNZA2A';
+    await mkdir(path.join(dataRoot, 'artifacts'), { recursive: true });
+    await writeFile(
+      path.join(dataRoot, 'artifacts', `${legacyId}.md`),
+      `---\nid: ${legacyId}\ntype: artifact\nschema_version: 1\ndisplay_name: Reppot pocket watch\nvisibility: private\ncreated: 2026-05-19T00:00:00.000Z\nupdated: 2026-05-19T00:00:00.000Z\ncreated_by:\n  kind: human\nupdated_by:\n  kind: human\ntags: []\n---\n\n`,
+      'utf8',
+    );
+    seedAttachmentInIndex(ctx, VALID_AT_ID);
+    const captured: Array<{ type: string; frontmatter: Record<string, unknown> }> = [];
+    const fakeTx = {
+      writeEntity: (type: string, file: { frontmatter: Record<string, unknown>; body: string }) => {
+        captured.push({ type, frontmatter: file.frontmatter });
+      },
+      deleteEntity: () => {},
+      writeFile: () => {},
+      upsertStagedWrite: () => {},
+      deleteStagedWrite: () => {},
+    };
+    const payload = {
+      target_entity: legacyId,
+      attachment_id: VALID_AT_ID,
+      role: 'supporting_scan' as const,
+      created_by: { kind: 'human' as const },
+      created_at: '2026-05-19T12:00:00.000Z',
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await attachToEntityOperation.apply(fakeTx as any, payload, ctx);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]!.type).toBe('artifact');
+    expect(captured[0]!.frontmatter['id']).toBe(legacyId);
+    expect(captured[0]!.frontmatter['attachments']).toEqual([{ attachment_id: VALID_AT_ID, role: 'supporting_scan' }]);
   });
 
   it('appends to a Person that already has attachments[]', async () => {

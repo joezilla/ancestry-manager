@@ -9,7 +9,7 @@ import {
   SchemaValidator,
   StagedWritesEventHub,
   initializeDataRepo,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { resumePendingExtractions } from './extraction-resume.js';
 
@@ -28,7 +28,7 @@ describe('resumePendingExtractions (Story 14.3)', () => {
   beforeEach(async () => {
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-14-3-resume-'));
     await initializeDataRepo(dataRoot);
-    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const dbPath = path.join(dataRoot, '.otlet-state', 'index.db');
     const index = await IndexDatabase.open(dbPath);
     const validator = new SchemaValidator();
     await validator.init();

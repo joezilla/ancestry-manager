@@ -348,6 +348,39 @@ describe('SchemaValidator', () => {
     });
   });
 
+  describe('Story 35.5 — artifact ids with either prefix', () => {
+    const AR = 'AR-01HX5K3J9P0E2VKQ8M2NWNZA0X';
+    const A = 'A-01HX5K3J9P0E2VKQ8M2NWNZA0Y';
+    it('an Artifact validates with an AR- or a legacy A- id', () => {
+      for (const id of [AR, A]) {
+        const fm = { ...newFrontmatterBase({ id, type: 'artifact', schemaVersion: 1, now: NOW, by: { kind: 'human' } }), display_name: 'Reppot pocket watch' };
+        expect(validator.validate('artifact', fm).ok).toBe(true);
+      }
+    });
+    it('a to-do may be about, and refer to, an artifact with either prefix', () => {
+      for (const id of [AR, A]) {
+        const fm = {
+          ...newFrontmatterBase({ id: 'TD-01HX5K3J9P0E2VKQ8M2NWNZA0X', type: 'todo', schemaVersion: 1, now: NOW, by: { kind: 'human' } }),
+          title: 'Find the maker',
+          subject: id,
+          kind: 'question',
+          status: 'open',
+          refs: [id],
+        };
+        expect(validator.validate('todo', fm).ok, JSON.stringify(validator.validate('todo', fm))).toBe(true);
+      }
+    });
+    it('evidence may have an artifact with either prefix as a subject', () => {
+      for (const id of [AR, A]) {
+        const fm = {
+          ...validSourceFrontmatter(),
+          evidence: [{ id: 'EV-01HX5K3J9P0E2VKQ8M2NWNZA0X', statement: 'The watch is pictured', surety: 'medium', subject_refs: [id], created: NOW, created_by: { kind: 'human' } }],
+        };
+        expect(validator.validate('source', fm).ok, JSON.stringify(validator.validate('source', fm))).toBe(true);
+      }
+    });
+  });
+
   /**
    * Story 13.1 — Attachment entity validation, one positive fixture per kind.
    * Mirrors the canonical 7-kind set from packages/core/src/attachments/rules.ts.

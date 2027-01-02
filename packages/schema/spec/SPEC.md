@@ -1,11 +1,11 @@
-# ancestry_manager — Native Schema Specification
+# Otlet — Native Schema Specification
 
 **Version:** 1
 **Status:** Draft (v0.1 deliverable)
 **Date:** 2026-05-10
 **License:** Apache 2.0 (see root `LICENSE`)
 
-This document specifies the **native canonical schema** of the `ancestry_manager` archive: the on-disk representation of every entity, the cross-references between them, and the invariants the system maintains. It is paired with machine-readable JSON Schema 2020-12 files in `json-schema/`.
+This document specifies the **native canonical schema** of the Otlet archive: the on-disk representation of every entity, the cross-references between them, and the invariants the system maintains. It is paired with machine-readable JSON Schema 2020-12 files in `json-schema/`.
 
 The schema is a **superset of GEDCOM 7**: every concept GEDCOM 7 expresses can be represented here, plus first-class Artifacts with custody chains, a three-layer evidence model (Source → Evidence → Conclusion) that preserves disagreement rather than collapsing it, statement-level provenance with surety on every claim, AI-peer provenance fields treated identically to human provenance, and per-entity visibility classifications. GEDCOM 5.5.1 import and GEDCOM 7 export are documented-lossy paths to and from this canonical model; the model itself is the source of truth.
 
@@ -17,7 +17,7 @@ This specification is sufficient — together with its JSON Schema files — for
 
 The schema is governed by five irreducible principles, restated here from the product brief because they constrain every design choice below:
 
-1. **The research artifact must outlive the tool.** Plain-text markdown + stable opaque IDs + git. Readable in any text editor without `ancestry_manager` installed (NFR8). Recoverable from a fresh clone of the git repo alone (NFR10).
+1. **The research artifact must outlive the tool.** Plain-text markdown + stable opaque IDs + git. Readable in any text editor without Otlet installed (NFR8). Recoverable from a fresh clone of the git repo alone (NFR10).
 2. **A claim and its source are separate things.** Three-layer evidence model — Source → Evidence → Conclusion — never collapsed. Conflicting claims preserved with reasoning notes, not chosen away.
 3. **Friction at capture causes permanent loss.** Sources may exist with only a tag (no transcription, no Person assignment) and remain fully valid records.
 4. **Objects exist outside any tool.** Artifacts are first-class entities with permanent accession IDs and full custody chains.
@@ -34,7 +34,7 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 ├── people/              (P-<ULID>.md)
 ├── sources/             (S-<ULID>.md)
 ├── places/              (PL-<ULID>.md)
-├── artifacts/           (AR-<ULID>.md; A-<ULID>.md before Story 13.2's migration)
+├── artifacts/           (AR-<ULID>.md; older artifacts may be A-<ULID>.md, still valid)
 ├── events/              (E-<ULID>.md)
 ├── smart-groups/        (SG-<ULID>.md)
 ├── attachment-records/  (AT-<ULID>.md)
@@ -49,13 +49,13 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 │   └── doc/
 ├── reports/        (generated artifacts — GEDCOM fidelity reports, backup-restore tests)
 ├── .ancestry-layout.json          (entity folder layout; absent = flat — see below)
-└── .ancestry-manager-state/       (derived index — gitignored; rebuildable)
+└── .otlet-state/       (derived index — gitignored; rebuildable)
     └── index.db
 ```
 
-The app's runtime settings file, `.ancestry-manager.toml`, lives in the **app** folder (where the server is started), not in the data repo.
+The app's runtime settings file, `.otlet.toml`, lives in the **app** folder (where the server is started), not in the data repo.
 
-`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
+`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.otlet-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
 
 ### 2.0 `staging/`: open proposals only (Story 26.9)
 
@@ -101,7 +101,7 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 | **Person** | `P-` | `people/` | `person.schema.json` | A human; the primary unit of genealogy. |
 | **Source** | `S-` | `sources/` | `source.schema.json` | A photographed or scanned document, or a digital citation. First-class. |
 | **Place** | `PL-` | `places/` | `place.schema.json` | A location with temporal validity (names + borders change over history). |
-| **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. Story 13.2 migrates this prefix to `AR-`. |
+| **Artifact** | `AR-` (legacy `A-`) | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. New artifacts get `AR-` (Story 35.5). Story 13.2's migration renamed the artifacts that existed then from `A-` to `AR-`, but artifacts created between Story 13.2 and Story 35.5 carry `A-`: ids are stable forever, so `A-` stays a valid artifact prefix in every reference and those files are never renamed. `pnpm artifacts:prefix-check --repo <data repo>` counts both (read-only). |
 | **Event** | `E-` | `events/` | `event.schema.json` | A discrete historical occurrence (marriage, baptism, census enumeration, etc.). Optional pattern — many workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. |
 | **Attachment** | `AT-` | `attachment-records/` | `attachment.schema.json` | A file attachment (image / PDF / audio / video / transcript / GEDCOM / binary). First-class entity referenced by Source / Artifact / Person / Event via the `attachments[]` array. Binary lives at `attachments/<kind>/<basename>` (schema_version 1, or 2 with `storage: git`) or in the blob store keyed by `sha256` (schema_version 2, `storage: blob`, Story 26.4); the entity record lives at `attachment-records/AT-<ULID>.md` (or `attachment-records/<c>/AT-<ULID>.md` in the bucketed layout, §2.1). Story 13.1. |
 | **SavedView** | `TV-` | `saved-views/` | `saved-view.schema.json` | A saved tree-explorer research view (metadata-only): its `name`, and a `view` recording *what* is shown — center Person, visible Persons, parent-set choices, sideways-nudged cards, zoom — never computed coordinates. Research notes are the markdown body. Story 18.1. |
@@ -221,7 +221,7 @@ Cross-references within markdown bodies and within structured text fields use wi
 | `[[person:P-01HX...]]` | A Person detail page. Renders as the person's display name. |
 | `[[source:S-01HX...]]` | A Source detail page. |
 | `[[place:PL-01HX...]]` | A Place detail page. |
-| `[[artifact:A-01HX...]]` | An Artifact detail page. |
+| `[[artifact:AR-01HX...]]` | An Artifact detail page (an older `[[artifact:A-01HX...]]` works the same). |
 | `[[event:E-01HX...]]` | An Event detail page. |
 | `[[source:S-01HX...|the 1900 census]]` | Display alias. The text after `|` is the rendered display; the ID after `:` is the link target. |
 
@@ -427,7 +427,7 @@ The native schema is a **superset of GEDCOM 7**. Interchange relationships:
 
 This specification is published under the Apache License 2.0 — the same license as the application code. It is intended as a reference implementation for an interop standard for personal genealogy archives — not as a closed source moat.
 
-The schema package is published to npm as `@ancestry-manager/schema` and pinned to the v1.0.0 release.
+The schema package is published to npm as `@otlet/schema` and pinned to the v1.0.0 release.
 
 External implementations are welcome and encouraged. Compatible implementations should:
 

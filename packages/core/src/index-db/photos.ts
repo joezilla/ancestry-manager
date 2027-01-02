@@ -1,6 +1,6 @@
 import type { IndexDatabase } from './database.js';
 
-/** Story 24.1 — read helpers over the derived album/photo tables. */
+/** Read helpers over the derived album/photo tables. */
 
 export interface AlbumTreeRow {
   album_id: string;
@@ -34,10 +34,6 @@ export function listAlbumTree(idx: IndexDatabase): AlbumTreeRow[] {
     .all() as AlbumTreeRow[];
 }
 
-export function getAlbumRow(idx: IndexDatabase, albumId: string): AlbumTreeRow | undefined {
-  return listAlbumTree(idx).find((a) => a.album_id === albumId);
-}
-
 /** Photos of one album in display order. */
 export function albumPhotos(idx: IndexDatabase, albumId: string): PhotoRow[] {
   return idx.db
@@ -46,10 +42,6 @@ export function albumPhotos(idx: IndexDatabase, albumId: string): PhotoRow[] {
        WHERE i.album_id = ? ORDER BY i.position`,
     )
     .all(albumId) as PhotoRow[];
-}
-
-export function getPhotoRow(idx: IndexDatabase, photoId: string): PhotoRow | undefined {
-  return idx.db.prepare('SELECT * FROM photos WHERE photo_id = ?').get(photoId) as PhotoRow | undefined;
 }
 
 /** Albums a photo is in. */

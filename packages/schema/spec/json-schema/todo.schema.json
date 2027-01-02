@@ -13,7 +13,7 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "One line: what is missing or wrong." },
         "subject": {
           "type": "string",
-          "pattern": "^(P|S|AR|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "pattern": "^(P|S|AR|A|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$",
           "description": "The record the to-do is about (usually a Person)."
         },
         "kind": {
@@ -29,7 +29,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^(P|S|AR|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$"
+            "pattern": "^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$"
           },
           "description": "What the to-do points at: records, or parts of them (P-…#CO-… a fact, S-…#EV-… an evidence item, P-…#REL-… a relation)."
         },

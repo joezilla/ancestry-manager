@@ -13,7 +13,7 @@ import { stateDir } from '../config/paths.js';
  * matches the atomic-commit pattern (we want index updates to happen *with*
  * the file write, not after an async promise).
  *
- * The index lives at `.ancestry-manager-state/index.db` inside the data repo
+ * The index lives at `.otlet-state/index.db` inside the data repo
  * and is gitignored. Loss of the file is recoverable — rebuild from canonical
  * markdown files (rebuild.ts).
  */
@@ -43,7 +43,7 @@ export class IndexDatabase {
     const schemaSql = await loadSchema();
     db.exec(schemaSql);
     applyAdditiveMigrations(db);
-    // Story 25.1 — time every statement in perf mode (ANCESTRY_PERF=1).
+    // Time every statement in perf mode (OTLET_PERF=1).
     if (perfEnabled()) installStatementTiming(db);
 
     return new IndexDatabase(db);
@@ -58,6 +58,36 @@ export class IndexDatabase {
     applyAdditiveMigrations(db);
     if (perfEnabled()) installStatementTiming(db);
     return new IndexDatabase(db);
+  }
+
+  /**
+   * Tests only: an in-memory copy of an image taken with {@link snapshot}, so
+   * a test starts from a seeded index without replaying the writes that made
+   * it. The schema and additive migrations run on the copy as on every open
+   * (idempotent), so an image from an older schema still gets today's tables.
+   */
+  static async openInMemoryFrom(image: Buffer): Promise<IndexDatabase> {
+    const db = new Database(image);
+    try {
+      db.pragma('foreign_keys = ON');
+      db.exec(await loadSchema());
+      applyAdditiveMigrations(db);
+    } catch (err) {
+      db.close();
+      throw err;
+    }
+    if (perfEnabled()) installStatementTiming(db);
+    return new IndexDatabase(db);
+  }
+
+  /**
+   * Tests only: the whole in-memory database as one image (see
+   * {@link openInMemoryFrom}). A file-backed index is refused: its image
+   * would carry the WAL mode an in-memory copy cannot open.
+   */
+  snapshot(): Buffer {
+    if (!this.db.memory) throw new Error('IndexDatabase.snapshot: only an in-memory index can be copied');
+    return this.db.serialize();
   }
 
   close(): void {
@@ -79,7 +109,7 @@ export class IndexDatabase {
  * Canonical location of the derived index inside a data repo.
  */
 /**
- * Story 26.8 review — the `.gitignore` inside `.ancestry-manager-state/`: the
+ * The `.gitignore` inside `.otlet-state/`: the
  * folder holds the derived index and local settings and is never committed.
  * Written by the server (settings) and by a restore (backup import).
  */
@@ -105,13 +135,13 @@ function applyAdditiveMigrations(db: DatabaseType): void {
     .all()
     .map((r) => r.name);
 
-  // Story 3.1: surface Source.source_type as a denormalized column for list-
+  // Surface Source.source_type as a denormalized column for list-
   // page rendering without re-reading every markdown file.
   if (!entityCols.includes('source_type')) {
     db.exec('ALTER TABLE entities ADD COLUMN source_type TEXT');
   }
 
-  // Story 7.3: denormalized `surety` column on staged_writes for the
+  // Denormalized `surety` column on staged_writes for the
   // review-queue filter (AC2/AC6). Populated from `payload.surety` at
   // stage time when the op carries one (create_evidence, update_conclusion).
   // NULL for ops without surety (create_source, update_*_metadata, etc.).
@@ -122,7 +152,7 @@ function applyAdditiveMigrations(db: DatabaseType): void {
   if (!stagedCols.includes('surety')) {
     db.exec('ALTER TABLE staged_writes ADD COLUMN surety TEXT');
   }
-  // Story 7.3: ALWAYS ensure the partial index exists (idempotent via IF NOT
+  // ALWAYS ensure the partial index exists (idempotent via IF NOT
   // EXISTS). Schema.sql can't declare this — it would reference the
   // `surety` column BEFORE the ALTER TABLE migration has had a chance to
   // add it on pre-7.3 DBs. Run unconditionally here after the column
@@ -131,7 +161,7 @@ function applyAdditiveMigrations(db: DatabaseType): void {
     'CREATE INDEX IF NOT EXISTS idx_staged_writes_surety ON staged_writes (surety) WHERE surety IS NOT NULL',
   );
 
-  // Story 14.3: ensure the `attachment_text` FTS5 virtual table exists on
+  // Ensure the `attachment_text` FTS5 virtual table exists on
   // pre-14.3 DBs. CREATE VIRTUAL TABLE IF NOT EXISTS is idempotent — safe on
   // fresh DBs (schema.sql already declared it) and pre-14.3 DBs alike. Same
   // `porter unicode61` tokenizer as `entity_fts` for cross-table query
@@ -146,7 +176,26 @@ function applyAdditiveMigrations(db: DatabaseType): void {
      )`,
   );
 
-  // Story 14.6: idempotent `entity_attachment_refs` table + index on
+  // Which attachments should have text (schema.sql declares it;
+  // repeated here only for symmetry with the FTS table above).
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS attachment_text_sources (
+       attachment_id TEXT PRIMARY KEY,
+       extracted_text_sha256 TEXT NOT NULL,
+       restore_failed TEXT,
+       restore_attempts INTEGER NOT NULL DEFAULT 0
+     )`,
+  );
+  // Attempts of passing failures (a table created before the review lacks it).
+  const textSourceCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(attachment_text_sources)')
+    .all()
+    .map((c) => c.name);
+  if (!textSourceCols.includes('restore_attempts')) {
+    db.exec('ALTER TABLE attachment_text_sources ADD COLUMN restore_attempts INTEGER NOT NULL DEFAULT 0');
+  }
+
+  // Idempotent `entity_attachment_refs` table + index on
   // pre-14.6 DBs. Mirrors the attachment_text migration above.
   db.exec(
     `CREATE TABLE IF NOT EXISTS entity_attachment_refs (
@@ -160,13 +209,23 @@ function applyAdditiveMigrations(db: DatabaseType): void {
     'CREATE INDEX IF NOT EXISTS idx_entity_attachment_refs_att ON entity_attachment_refs (attachment_id)',
   );
 
-  // Story 23.4: to-dos remember which quality check raised them.
+  // To-dos remember which quality check raised them.
   const todoCols = db
     .prepare<[], { name: string }>('PRAGMA table_info(todos)')
     .all()
     .map((r) => r.name);
   if (todoCols.length > 0 && !todoCols.includes('check_id')) {
     db.exec('ALTER TABLE todos ADD COLUMN check_id TEXT');
+  }
+
+  // The retry ledger records the branch each request ran on
+  // (one ledger, in main's index, for every branch).
+  const processedCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(processed_requests)')
+    .all()
+    .map((r) => r.name);
+  if (processedCols.length > 0 && !processedCols.includes('branch')) {
+    db.exec("ALTER TABLE processed_requests ADD COLUMN branch TEXT NOT NULL DEFAULT 'main'");
   }
 }
 
@@ -183,7 +242,7 @@ async function loadSchema(): Promise<string> {
 }
 
 /**
- * Story 25.1 — wrap `db.prepare` so every statement's `run` / `get` / `all` /
+ * Wrap `db.prepare` so every statement's `run` / `get` / `all` /
  * `iterate` emits a `sql` perf event under a fingerprint of its SQL text.
  * Bound parameter values never reach the event. Return values, thrown errors
  * and synchronous semantics are unchanged; chaining (`pluck()`, `raw()`,

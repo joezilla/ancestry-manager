@@ -1,5 +1,5 @@
 /**
- * Story 14.3 — `completeAttachmentExtraction`: direct (non-staged) operation
+ * `completeAttachmentExtraction`: direct (non-staged) operation
  * that updates an Attachment entity with extraction results.
  *
  * Two callers:
@@ -18,7 +18,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readEntity, withTransaction } from '@ancestry-manager/core';
+import { readEntity, withTransaction } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import type { ExtractError} from './extract-pdf-text.js';
 import { type PdfExtractResult } from './extract-pdf-text.js';
@@ -63,7 +63,7 @@ export async function completeAttachmentExtraction(
     delete nextFm.extraction_error;
   } else if (error !== null) {
     nextFm.extraction_error = error.message; // "<CODE>: <message>"
-    // Story 14.3 review P14 — preserve any prior successful extraction
+    // Preserve any prior successful extraction
     // metadata on transient failure. If a previously succeeded extraction
     // is followed by e.g. a flaky binary read, we don't want to silently
     // delete the user's search hits. The frontmatter's
@@ -71,7 +71,7 @@ export async function completeAttachmentExtraction(
     // + extraction_error records what went wrong this round.
   }
 
-  // Story 14.3 review P16 — derive a STABLE requestId from attachment_id +
+  // Derive a STABLE requestId from attachment_id +
   // status + (text-sha if any) + error-code so the idempotency table catches
   // crash-resume cycles re-completing the same logical extraction. A fresh
   // `newRequestId()` would bypass idempotency entirely and bloat git history.

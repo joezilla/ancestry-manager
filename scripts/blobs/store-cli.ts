@@ -1,11 +1,11 @@
 /**
- * Story 26.4 — shared setup for the blob maintenance commands: the data repo
+ * Shared setup for the blob maintenance commands: the data repo
  * (`--repo`), the configured store (environment or `[blob_store]` in the
- * app's `.ancestry-manager.toml`), the server lock and the upstream check.
+ * app's `.otlet.toml`), the server lock and the upstream check.
  */
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, remoteTipsForGc, remoteTipsUnreadMessage, upstreamStatus, type ConfiguredBlobStore, type RemoteTips } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -29,7 +29,7 @@ export async function openStoreForRepo(repoFlag: string | undefined): Promise<{ 
   const repo = path.resolve(expandHome(repoFlag));
   await assertDataRepo(repo);
   const configured = await openConfiguredBlobStore({ config: await loadBlobStoreConfigFromSettings(process.env, APP_ROOT), dataRepoRoot: repo });
-  if (!configured) throw new UsageError('no blob store is configured (set ANCESTRY_BLOB_DRIVER or [blob_store]); binaries are in git, nothing to do');
+  if (!configured) throw new UsageError('no blob store is configured (set OTLET_BLOB_DRIVER or [blob_store]); binaries are in git, nothing to do');
   return { repo, configured };
 }
 
@@ -54,7 +54,7 @@ export async function serverRunning(repo: string): Promise<boolean> {
  * Same protocol as the server's own lock: a dead PID's lock is stale.
  */
 export async function holdServerLock(repo: string): Promise<() => Promise<void>> {
-  // Story 26.7: a fresh clone has no state folder yet; create it ignoring
+  // A fresh clone has no state folder yet; create it ignoring
   // itself, as the server does.
   const state = path.dirname(lockPath(repo));
   await mkdir(state, { recursive: true });
@@ -84,8 +84,13 @@ export async function holdServerLock(repo: string): Promise<() => Promise<void>>
  * upstream, so at least everything pushed is known here. No upstream: warn.
  * (The check itself lives in core, shared with the web maintenance screen.)
  */
-export async function assertLevelWithUpstream(repo: string): Promise<void> {
-  // Story 31.2: another branch hides the records used only on main.
+/**
+ * Level with the upstream, or throw. Answers the remote's branch
+ * and tag tips (their files count as used; release the private refs after the
+ * delete); refuses when some can't be read.
+ */
+export async function assertLevelWithUpstream(repo: string): Promise<RemoteTips> {
+  // Another branch hides the records used only on main.
   const offMain = await notOnMainReason(repo);
   if (offMain) throw new UsageError(offMain);
   let status;
@@ -98,8 +103,20 @@ export async function assertLevelWithUpstream(repo: string): Promise<void> {
   if (status.upstream === null) {
     if (status.remotes) throw new UsageError(noUpstreamMessage(status.reason));
     say('this data repo has no remotes: the clean-up assumes this is the only clone that uses this blob store');
-    return;
+    return { tips: [], unread: 0, remote: null, release: async () => undefined };
   }
   if (!status.level) throw new UsageError(notLevelMessage(status));
   say(`level with ${status.upstream}. Note: proposals and queued uploads that exist only in other clones are invisible here`);
+  let tips: RemoteTips;
+  try {
+    tips = await remoteTipsForGc(repo);
+  } catch (err) {
+    throw new UsageError(`could not list or fetch the remote's branches and tags (${(err as Error).message.split('\n')[0]}); nothing was deleted`);
+  }
+  if (tips.unread > 0) {
+    await tips.release();
+    throw new UsageError(remoteTipsUnreadMessage(tips.unread, tips.remote));
+  }
+  say(`read ${tips.tips.length} branch and tag tip(s) on the remote: files used there count as used`);
+  return tips;
 }

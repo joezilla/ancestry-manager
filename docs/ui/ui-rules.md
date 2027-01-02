@@ -1,6 +1,6 @@
 # UI rules
 
-The short, checkable rules for every screen in the web app (Rootline 2.0 onwards). The reasoning and the details are in the UX spec (`_bmad-output/planning-artifacts/ux-design-specification.md` §11.4, §11.8, §11.9, §12). When the two disagree, this file wins until the spec is fixed.
+The short, checkable rules for every screen in the web app (Otlet 2.0 onwards). The reasoning and the details are in the UX spec (`_bmad-output/planning-artifacts/ux-design-specification.md` §11.4, §11.8, §11.9, §12). When the two disagree, this file wins until the spec is fixed.
 
 Every BMAD story, dev and code-review run loads this file. A change that breaks a rule needs a written reason in its story.
 
@@ -8,10 +8,10 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 
 1. There is one header and no app-wide sidebar. A screen may have its own left column or toolbar.
 2. Every destination appears in exactly one menu: a section tab, a section's sub-navigation, a header action, or the avatar menu. Don't add a second way in.
-3. The avatar menu holds only account, data (export, storage maintenance), app (settings, users), dark mode and About.
+3. The avatar menu holds only account, data (export, storage maintenance), app (settings, users, and *Branches and snapshots* while the branch switcher is hidden, see 6), the display switches (Dark mode, Show branch markers) and About. The two switches are settings, not destinations, and also sit at the end of the phone menu drawer.
 4. The header never overflows or overlaps. As width shrinks, items collapse in this order: tab icons, then the search box (becomes an icon that opens `⌘K`), then tabs and actions (move into the menu drawer, below `md`, 900 px).
 5. No controls that do nothing. A feature that isn't built yet has no button, tab or menu entry (e.g. Places stays out of the menus until its overview page exists).
-6. The branch switcher sits after the logo (local mode only).
+6. The branch switcher sits after the logo (local and server mode; anyone who can read). It sets the viewed branch (`?branch=`, push). It also lists snapshots (the five newest, read only; Story 29.2) and shows whenever there is more than one branch, any snapshot, or a branch other than main is viewed. Its last item, *Branches and snapshots…*, opens `/history`. While the switcher is hidden (main is the only branch, no snapshot exists and main is viewed), the avatar menu's App group lists *Branches and snapshots* instead, so `/history` always has exactly one way in (rule 2); the two never show at the same time.
 
 ## 2. URL state
 
@@ -38,7 +38,7 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 1. Every page works from 360 px wide. The page itself never scrolls sideways; wide content (tree canvas, diffs, tables at `sm`+) scrolls inside its own frame.
 2. Breakpoints are MUI's only: `sm` 600, `md` 900, `lg` 1200, `xl` 1536. Use `theme.breakpoints` in `sx` or `useMediaQuery`. In plain CSS use `599.98px`, `899.98px` and `1199.98px`.
 3. Below `md`: the menu drawer replaces the tabs, and screen left columns become sheets or stack above the content.
-4. Below `sm`: tables become two-line row lists (name first, then secondary facts, then `IdCopy`), dialogs go full screen, and two-column cards stack.
+4. Below `sm`: tables become two-line row lists (name first, then secondary facts, then `IdCopy`), dialogs go full screen (use `AppDialog` from `ui/AppDialog.tsx`, never MUI's `Dialog` directly; lint enforces this), and two-column cards stack.
 5. Touch targets are at least 40 × 40 px below `md`. Anything that works on hover also works on tap or focus.
 6. Fixed and sticky bars span the width on phones and respect the safe area (`env(safe-area-inset-*)`). Sticky offsets are measured inside the scrolling page (usually `top: 0`), not from the header.
 7. Heights use `dvh`, not `vh`.
@@ -55,6 +55,6 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 
 | Rule | Checked by |
 |---|---|
-| `EntityLink` without `displayName`; `useSearchParams` outside `useUrlState`; `@mui/icons-material` | ESLint (`eslint.config.js`), as errors |
+| `EntityLink` without `displayName`; `useSearchParams` outside `useUrlState`; `@mui/icons-material`; MUI `Dialog` or `Modal` outside `AppDialog` (deep paths and namespace imports included) | ESLint (`eslint.config.js`), as errors |
 | No sideways overflow, every menu destination reachable, Back cases | Playwright viewport checks (`packages/web/e2e/`), in CI |
 | Everything else | `bmad-code-review` (this file is a persistent fact) and the `web-design-guidelines` skill on UI stories |

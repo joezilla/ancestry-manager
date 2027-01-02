@@ -3,7 +3,7 @@ import {
   newEvidenceId,
   readEntity,
   type TransactionContext,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -16,11 +16,11 @@ import { actingHumanProvenance } from '../auth/acting.js';
 const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as const;
 type SuretyLevel = (typeof SURETY_VALUES)[number];
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
-const SUBJECT_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+const SUBJECT_ID_PATTERN = /^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const EVIDENCE_ID_PATTERN = /^EV-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_ATTACHMENT_IDS = 50;
-// Story 6.4 review P7: server-side cap on the Evidence statement field.
+// Server-side cap on the Evidence statement field.
 // The SPA's PromoteToEvidenceDialog enforces 1000 via maxLength on the
 // TextField, but non-SPA callers (MCP, curl, future tooling) have no
 // client-side bound and could land arbitrarily large strings on disk.
@@ -34,14 +34,14 @@ export interface CreateEvidenceArgs {
   surety?: SuretyLevel;            // default 'medium' for AI-originated
   reasoning_note?: string;
   /**
-   * Story 3.3 — Optional client-minted `EV-<ULID>` so the SPA's two-step
+   * Optional client-minted `EV-<ULID>` so the SPA's two-step
    * claim-attachment flow can share one evidence_id across the
    * `create_evidence` write and the subsequent `update_source_regions`
    * write. When omitted, the server mints a fresh id (back-compat with the
    * v0.1 MCP/AI callers).
    */
   evidence_id?: string;
-  /** Story 20.5 — Attachments of the Source this Evidence was read from. */
+  /** Attachments of the Source this Evidence was read from. */
   attachment_ids?: string[];
 }
 
@@ -193,7 +193,7 @@ export const createEvidenceOperation: OperationDefinition<
   buildPayload(args, ectx: OperationExecutionCtx): CreateEvidencePayload {
     return {
       target_source_id: args.target_source_id,
-      // Story 3.3: prefer the client-minted id when present (two-step flow);
+      // Prefer the client-minted id when present (two-step flow);
       // otherwise mint a fresh one server-side (v0.1 / MCP back-compat).
       evidence_id: args.evidence_id ?? newEvidenceId(),
       statement: args.statement,
@@ -248,7 +248,7 @@ export const createEvidenceOperation: OperationDefinition<
     ctx: ServerContext,
   ): Promise<void> {
     const source = await readEntity(ctx.dataRepoRoot, 'source', payload.target_source_id);
-    // Story 20.5: by approval time every cited attachment must be on the
+    // By approval time every cited attachment must be on the
     // Source (a same-batch attach_to_entity applies first: proposal order).
     if (payload.attachment_ids) {
       const attached = attachmentIdsOf(source.frontmatter);
@@ -262,7 +262,7 @@ export const createEvidenceOperation: OperationDefinition<
     const existing = Array.isArray(source.frontmatter.evidence)
       ? (source.frontmatter.evidence as unknown[])
       : [];
-    // Story 3.3 P3: defense against an EV id collision when a client-minted
+    // Defense against an EV id collision when a client-minted
     // id reuses one that already exists on the Source (theoretical with
     // ULIDs, but cheap to detect; safer than silent overwrite).
     for (const ex of existing) {
@@ -299,7 +299,7 @@ export const createEvidenceOperation: OperationDefinition<
   },
 };
 
-/** Story 20.5 — the AT- ids in a Source's `attachments[]`. */
+/** The AT- ids in a Source's `attachments[]`. */
 export function attachmentIdsOf(frontmatter: Record<string, unknown>): Set<string> {
   const refs = Array.isArray(frontmatter.attachments) ? (frontmatter.attachments as unknown[]) : [];
   const out = new Set<string>();

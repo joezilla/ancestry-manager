@@ -15,7 +15,7 @@ import {
   findUnreferencedBlobs,
   git,
   type BlobStore,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 
 /**
@@ -202,6 +202,164 @@ describe('blob audit and GC (Story 26.4)', () => {
     // Once the deletion is older than the grace period, the blob may go.
     const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
     expect(later.deletable.map((x) => x.sha256)).toEqual([sha(b)]);
+  });
+
+  it('Story 29.4 review: a blob used only in a discarded/ or merged/ tag tip is never unreferenced', async () => {
+    const b = PNG(21);
+    const id = await record(b, 'tagged.png');
+    await git(h.ctx.dataRepoRoot, ['tag', 'discarded/test/2026-12-31T00-00-00-000Z']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    await git(h.ctx.dataRepoRoot, ['tag', '-d', 'discarded/test/2026-12-31T00-00-00-000Z']);
+    const untagged = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(untagged.deletable.map((x) => x.sha256)).toContain(sha(b));
+  });
+
+  it('Story 29.2: a blob used only in a snapshot is never unreferenced', async () => {
+    const b = PNG(22);
+    const id = await record(b, 'snapshot.png');
+    await git(h.ctx.dataRepoRoot, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'tag', '-a', 'snap/vorher', '-m', 'Vorher']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    await git(h.ctx.dataRepoRoot, ['tag', '-d', 'snap/vorher']);
+    const untagged = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(untagged.deletable.map((x) => x.sha256)).toContain(sha(b));
+  });
+
+  it('Story 29.10: a blob used only at a branch tip is never unreferenced', async () => {
+    const b = PNG(24);
+    const id = await record(b, 'branch.png');
+    await git(h.ctx.dataRepoRoot, ['branch', 'anna-keller-letters']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    await git(h.ctx.dataRepoRoot, ['branch', '-D', 'anna-keller-letters']);
+    const gone = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(gone.deletable.map((x) => x.sha256)).toContain(sha(b));
+  });
+
+  it('Story 29.8: a blob used only on a hypothesis, then only in its abandoned tag, is never unreferenced', async () => {
+    const b = PNG(25);
+    const id = await record(b, 'hypothesis.png');
+    await git(h.ctx.dataRepoRoot, ['branch', 'hypo/bremen-hartmut']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const onBranch = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(onBranch.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    // abandoned: the tip lives on as discarded/hypo/… only
+    await git(h.ctx.dataRepoRoot, ['tag', 'discarded/hypo/bremen-hartmut/2027-01-01T00-00-00-000Z', 'hypo/bremen-hartmut']);
+    await git(h.ctx.dataRepoRoot, ['branch', '-D', 'hypo/bremen-hartmut']);
+    const abandoned = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(abandoned.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
+  it('Story 29.9: a blob used only on a workspace (work/<user>/main) is never unreferenced', async () => {
+    const b = PNG(26);
+    const id = await record(b, 'workspace.png');
+    await git(h.ctx.dataRepoRoot, ['branch', 'work/anna/main']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const onWorkspace = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(onWorkspace.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
+  it('storage review: with the checkout on another branch, a blob used only on main is never unreferenced', async () => {
+    const root = h.ctx.dataRepoRoot;
+    const b = PNG(41);
+    const id = await record(b, 'main-only.png');
+    await git(root, ['checkout', '-q', '-b', 'side']);
+    await unlink(path.join(root, 'attachment-records', `${id}.md`));
+    await git(root, ['add', '-A', 'attachment-records']);
+    await git(root, ['commit', '-q', '-m', 'test: delete on side']);
+    await age(b, 30);
+    const r = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(r.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
+  it('storage review: a branch tip that git cannot read fails the audit instead of being skipped', async () => {
+    const root = h.ctx.dataRepoRoot;
+    const b = PNG(42);
+    await record(b, 'branch-only.png');
+    await git(root, ['branch', 'broken-tip']);
+    // Point the branch at a commit whose tree object is missing.
+    const tree = (await git(root, ['rev-parse', 'broken-tip^{tree}'])).trim();
+    const commit = (await git(root, ['commit-tree', tree, '-m', 'test: dangling'])).trim();
+    await git(root, ['update-ref', 'refs/heads/broken-tip', commit]);
+    const gitDir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trim();
+    // Remove the loose commit object so the tip names a commit git can't read.
+    await unlink(path.join(gitDir, 'objects', commit.slice(0, 2), commit.slice(2)));
+    await expect(findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY })).rejects.toThrow();
+  });
+
+  it('Story 29.10: an uncommitted record in an open branch worktree keeps its blob', async () => {
+    const root = h.ctx.dataRepoRoot;
+    const wt = await mkdtemp(path.join(tmpdir(), 'ancestry-audit-wt-'));
+    await rm(wt, { recursive: true, force: true });
+    await record(PNG(27), 'first.png'); // a first commit (the harness starts with none)
+    await git(root, ['worktree', 'add', '-q', '-b', 'lindqvist', wt]); // before the record exists
+    try {
+      const b = PNG(25);
+      const id = await record(b, 'worktree.png');
+      const file = path.join(root, 'attachment-records', `${id}.md`);
+      const { mkdir } = await import('node:fs/promises');
+      await mkdir(path.join(wt, 'attachment-records'), { recursive: true });
+      await writeFile(path.join(wt, 'attachment-records', `${id}.md`), await readFile(file, 'utf8')); // not committed there
+      await unlink(file);
+      await git(root, ['add', '-A', 'attachment-records']);
+      await git(root, ['commit', '-q', '-m', 'test: delete a record']);
+      await age(b, 30);
+      const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+      expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+      await git(root, ['worktree', 'remove', '--force', wt]);
+      await git(root, ['branch', '-D', 'lindqvist']);
+      const gone = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+      expect(gone.deletable.map((x) => x.sha256)).toContain(sha(b));
+    } finally {
+      await rm(wt, { recursive: true, force: true });
+    }
+  });
+
+  it('Story 29.10: a proposal at a branch tip keeps its blob after main decided it', async () => {
+    const b = PNG(26);
+    const requestId = await stage(await upload(b, 'proposed.png'));
+    await git(h.ctx.dataRepoRoot, ['branch', 'with-proposal']);
+    const rej = await h.call('reject_staged_write', { staged_request_id: requestId, human_reasoning: 'not this one' });
+    expect(rej.ok, JSON.stringify(rej.body)).toBe(true);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    await git(h.ctx.dataRepoRoot, ['branch', '-D', 'with-proposal']);
+    const gone = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(gone.deletable.map((x) => x.sha256)).toContain(sha(b));
+  });
+
+  it('review 29.2: a snap/ tag that names no commit is skipped; the audit still keeps the other snapshots’ files', async () => {
+    const b = PNG(23);
+    const id = await record(b, 'odd.png');
+    await git(h.ctx.dataRepoRoot, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'tag', '-a', 'snap/vorher', '-m', 'Vorher']);
+    const blob = (await git(h.ctx.dataRepoRoot, ['hash-object', '-w', '--stdin'], { input: 'kein Commit\n' })).trim();
+    await git(h.ctx.dataRepoRoot, ['tag', 'snap/odd', blob]);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
   });
 
   it('grace protects a deduplicated re-upload of an old blob (the window before create_attachment)', async () => {

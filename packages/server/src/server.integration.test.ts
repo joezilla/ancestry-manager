@@ -13,7 +13,8 @@ import {
   list,
   newRequestId,
   parseStagingFile,
-} from '@ancestry-manager/core';
+} from '@otlet/core';
+import { buildInfo } from './build-info.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
@@ -106,7 +107,14 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 59 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit, collections)', async () => {
+  it('introduces itself as otlet with the app version, and its instructions say Otlet', () => {
+    const info = client.getServerVersion();
+    expect(info?.name).toBe('otlet');
+    expect(info?.version).toBe(buildInfo().version);
+    expect(client.getInstructions()).toMatch(/^Otlet: a personal genealogy archive/);
+  });
+
+  it('lists exactly the expected tools via MCP tools/list (the full surface is pinned in mcp-tools/__snapshots__/tools-list.json)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -143,6 +151,18 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'list_albums', // Epic 24
         'list_collections', // collections
         'list_batches', // Story 7.1 — read tool (no _provenance)
+        'list_branches', // Story 29.4
+        'diff_entity', // Story 29.3
+        'get_branch_changes', // Story 29.3
+        'list_snapshots', // Story 29.2
+        'create_snapshot', // Story 29.2
+        'open_branch', // Story 29.5
+        'request_branch_review', // Story 29.5
+        'discard_branch', // Story 29.5
+        'merge_branch', // Story 29.6
+        'update_branch_from_main', // Story 29.6
+        'undo_merge', // Story 29.6
+        'list_merges', // Story 29.6
         'list_staged_writes',
         'list_todos', // Story 22.1
         'mark_disambiguation_relation', // Story 5.3
@@ -259,7 +279,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // 21.6 update_person_attachments; 21.7 delete_conclusion; 22.1 to-dos;
     // 23 get_tree_quality; 24 albums and photos; 26.4 audit_blobs and
     // find_unreferenced_attachments; collections: 4 writes, 3 reads).
-    expect(mcpTools.tools).toHaveLength(59);
+    expect(mcpTools.tools).toHaveLength(71); // 29.6: merge_branch, update_branch_from_main, undo_merge, list_merges; 29.5: open_branch, request_branch_review, discard_branch; 29.4: list_branches; 29.3: diff_entity, get_branch_changes; 29.2: list_snapshots, create_snapshot
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {
@@ -920,7 +940,7 @@ describe('stdio MCP transport hygiene: logs must NOT write to stdout', () => {
     const child = spawn('node', [serverEntry], {
       env: {
         ...process.env,
-        ANCESTRY_DATA_REPO_ROOT: dataRoot,
+        OTLET_DATA_REPO_ROOT: dataRoot,
         // PORT=0 → OS-assigned ephemeral port; no collision with parallel runs.
         PORT: '0',
       },
