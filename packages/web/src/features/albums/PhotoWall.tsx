@@ -1,12 +1,12 @@
 import { Box, Button, Checkbox, Tooltip, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from '../../ui/Link';
 import { Icon, formatDateText } from '../../ui';
 import { imageRefUrl, type LibraryPhoto } from '../../api/photos';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import { aspect } from './library';
-import { CHANGE_MARK_STYLES, useChangeMarker } from '../../ui/ChangeMark';
+import { CHANGE_MARK_STYLES, phraseInLabel, useChangeMarker } from '../../ui/ChangeMark';
 import type { ChangeStatus } from '../../api/diff';
 
 /**
@@ -85,6 +85,8 @@ export function PhotoWall({
                 aspectRatio: String(r),
                 minWidth: 0,
                 overflow: 'hidden',
+                // The badges read the tile's width (a narrow portrait tile shows icons only).
+                containerType: 'inline-size',
                 backgroundColor: 'var(--surface-variant)',
                 opacity: dragId === p.id ? 0.4 : 1,
                 outline: isSel ? '3px solid var(--primary-50)' : 'none',
@@ -93,14 +95,14 @@ export function PhotoWall({
                 '@media (hover: none)': { '& .tile-check': { opacity: 1 } },
               }}
             >
-              <Link to={hrefOf(p)} aria-label={`Open ${p.display_name}`} style={{ position: 'absolute', inset: 0, display: 'block' }}>
+              <TileLink id={p.id} to={hrefOf(p)} name={p.display_name} force={forceMarks}>
                 <UploadPendingBadge sha256={p.front.sha256} overlay />
                 {imageRefUrl(p.front) ? (
                   <AttachmentThumb attachmentId={p.front.attachment_id} alt={p.display_name} fallback={<Fallback />} sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                 ) : (
                   <Fallback />
                 )}
-              </Link>
+              </TileLink>
               {selected && onToggle && (
                 <Checkbox
                   className="tile-check"
@@ -111,7 +113,8 @@ export function PhotoWall({
                   sx={{ position: 'absolute', top: 6, left: 6, opacity: selecting ? 1 : 0, p: 0.5, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--surface)', '&:hover': { backgroundColor: 'var(--surface)' } }}
                 />
               )}
-              <Box sx={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 0.5, pointerEvents: 'none' }}>
+              {/* Kept clear of the check box (top left): on a narrow tile the badges wrap, and never spill over it. */}
+              <Box sx={{ position: 'absolute', top: 6, right: 6, left: selected && onToggle ? 40 : 6, display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5, overflow: 'hidden', pointerEvents: 'none' }}>
                 <ChangeBadge id={p.id} force={forceMarks} />
                 {coverId === p.id && <Badge icon="star" title="Album cover" />}
                 {p.has_back && <Badge icon="flip" title={p.has_back_text ? 'Back scanned and transcribed' : 'Back scanned, not transcribed'} warn={!p.has_back_text} />}
@@ -145,6 +148,16 @@ export function PhotoWall({
   );
 }
 
+/** The tile's link, named with its branch marker's phrase ("Open Harbour, new on this branch"), so the keyboard hears it. */
+function TileLink({ id, to, name, force = false, children }: { id: string; to: string; name: string; force?: boolean; children: ReactNode }) {
+  const marker = useChangeMarker(id, undefined, { force });
+  return (
+    <Link to={to} aria-label={`Open ${name}${marker ? `, ${phraseInLabel(marker.phrase)}` : ''}`} style={{ position: 'absolute', inset: 0, display: 'block' }}>
+      {children}
+    </Link>
+  );
+}
+
 function Fallback() {
   return (
     <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'var(--fg-3)' }}>
@@ -167,7 +180,8 @@ function Badge({ icon, title, text, warn }: { icon: string; title: string; text?
 /**
  * A tile's branch marker, first in the badge row: the Badge look (24 px,
  * surface ground) in the kind's ink, with its filled icon and word; on phones
- * the icon alone, named by the phrase ("New on this branch").
+ * the icon alone, named by the phrase ("New on this branch"). Not a tab stop:
+ * the tile's link carries the phrase in its name.
  */
 export function ChangeBadge({ id, kind, force = false }: { id: string; kind?: ChangeStatus; force?: boolean }) {
   const marker = useChangeMarker(id, kind, { force });
@@ -183,7 +197,7 @@ export function ChangeBadge({ id, kind, force = false }: { id: string; kind?: Ch
         sx={{ pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: 0.25, px: 0.625, height: 24, borderRadius: 999, backgroundColor: 'var(--surface)', color: `var(${s.ink})`, fontSize: 11, fontWeight: 600 }}
       >
         <Icon name={s.icon} filled style={{ fontSize: 15, color: 'inherit' }} />
-        <Box component="span" aria-hidden sx={{ display: { xs: 'none', sm: 'inline' }, pr: 0.25 }}>
+        <Box component="span" aria-hidden sx={{ display: { xs: 'none', sm: 'inline' }, pr: 0.25, '@container (max-width: 159px)': { display: 'none' } }}>
           {s.word}
         </Box>
       </Box>

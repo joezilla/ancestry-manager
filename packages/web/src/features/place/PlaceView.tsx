@@ -1,6 +1,6 @@
 import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 import { useState } from 'react';
-import { ChangeMark } from '../../ui/ChangeMark';
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -160,6 +160,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdatePlaceMetadata();
   const canWrite = useCan('write');
+  const marked = useChangeMarker(frontmatter.id) !== null;
 
   async function handleSave(patch: PlaceMetadataPatch): Promise<void> {
     if (isLocalSaving) return;
@@ -202,13 +203,15 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
 
   return (
     <Box>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
-        <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)' }}>
-          {frontmatter.display_name}
-        </Typography>
-        <IdCopy id={frontmatter.id} size="medium" />
-        <ChangeMark id={frontmatter.id} testId="record-change-mark" />
-        <Box sx={{ flexGrow: 1 }} />
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
+        {/* Title, IdCopy and marker together, so on a phone a long name wraps inside and the actions go under. */}
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: marked ? 'wrap' : 'nowrap', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)', overflowWrap: 'anywhere', minWidth: 0 }}>
+            {frontmatter.display_name}
+          </Typography>
+          <IdCopy id={frontmatter.id} size="medium" />
+          <ChangeMark id={frontmatter.id} focusable testId="record-change-mark" />
+        </Box>
         {pendingRequestId && (
           <PendingReviewChip
             requestId={pendingRequestId}

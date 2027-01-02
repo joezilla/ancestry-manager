@@ -1,6 +1,6 @@
 # Story 36.2: Markers in place
 
-Status: review
+Status: done
 
 ## Story
 
@@ -79,6 +79,7 @@ so that I can see the branch's work without opening History.
   - [x] `EnrichedIdentityHeader`, `SourceView`, `SourceReader`, `ArtifactView`, `PlaceView`, `PhotoViewerPage`, `TitleBar` (album and collection pages)
   - [x] `BranchBanner`: "See what changed" for modified; "Only on this branch…" for added
 - [x] Tests: unit (ChangeMark variants, tree card classes/labels, banner words, list/wall/search rendering, off/main), Playwright incl. phone-360; screenshots 1280 / 360, light / dark
+- [x] Review follow-ups (2027-01-02, see Review Findings): 19 patches applied, 10 deferred
 
 ## Dev Notes
 
@@ -213,6 +214,30 @@ Claude Opus 5.5 (claude-opus-5-5)
   changed on this branch: 2 fields" sentence is not built: it needs a per-record diff read); table lists put the chip after
   the name (no status column); ⌘K marks are icon-only at all widths.
 
+- Code review 2027-01-02 (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 19 patches applied, 10 deferred,
+  5 dismissed (see Review Findings). Decisions taken in the fixes:
+  - **Banner button, no jump**: on a branch the record's button waits for the status map (or its failure) and then
+    appears once with its final label ("See what changed", "Compare with main", or none for a new record); the actions
+    sit at the right, so "Back to main" never moves. Nothing is reserved on main or with the map in.
+  - **Failed map**: retried twice at once (1 s apart), then quietly every minute; meanwhile the banner's count line says
+    "This branch’s changes couldn’t be loaded, so new and changed records may not be marked." with Try again (compact
+    strip: a "Try again" button named with the same sentence). An older map stays in use while a refresh fails.
+  - **Keyboard**: record-page title chips and a search hit with no page (an event) are tab stops (`focusable`); marks
+    inside rows are not (the phrase is in the row's name) and open no tooltip on a tap (`inRow`); table chips stay
+    plain (the word shows, the phrase is in hidden text; a tab stop per row was judged too many). The photo-wall badge
+    is not a tab stop: the tile link's name ends with the phrase ("Open Harbour, 1902, new on this branch").
+  - **Tree**: cards are `CardButton`s reading `useTreeMarker` (the quick view reads the same hook), so a new status map
+    re-renders only the card buttons, not the explorer and its layout. The outline sits an even 9 px from the card's
+    edge on every side (each side adds back its own border), 4 px clear of the focus ring; two marked neighbours keep
+    8 px between outlines. No `title` (the phrase is in the name).
+  - Title rows wrap only while a mark shows (IdCopy stays by a long title otherwise); the place header groups title,
+    IdCopy and mark so it wraps at 360 px.
+- Review verification: `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings
+  in scripts); `CI=1 npx vitest --run --maxWorkers=3`: 516 files passed, 3 skipped; 4929 tests passed, 1 expected fail,
+  43 skipped; Playwright (`E2E_PORT=3994`, all projects): 403 passed, 6 skipped, 0 failed (5.8 min). Screenshots looked at: tree outlines (new dashed,
+  changed solid; focused and not) at 1280 and 360, light and dark; the photo wall on an 86 px portrait tile in select mode
+  (light and dark, 1280 and 360): badges icon-only and clear of the check box.
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/36-2-markers-in-place.md` (new)
@@ -229,7 +254,45 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/web/src/features/search/SearchResultItem.tsx`, `packages/web/src/shell/ShellSearch.tsx`, `packages/web/src/shell/shell-app.css`
 - `packages/web/src/features/settings/BranchBanner.tsx`, `packages/web/src/branch/branch-status.test.tsx`
 - `packages/web/e2e/branch-markers-in-place.spec.ts` (new)
+- Review: `packages/web/src/api/snapshots.ts`, `packages/web/src/api/snapshots.test.tsx`, `packages/web/src/branch/branch-status.tsx`
 
 ### Change Log
 
 - 2027-01-02: Story 36.2 built (tree outlines and quick-view chip, list/wall/search/title markers, banner wording on record pages, reachable icon-only marks).
+- 2027-01-02: Code review (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 19 patches applied, 10 deferred, 5 dismissed (see Review Findings).
+
+### Review Findings
+
+Code review 2027-01-02 of commit 9ca49b8 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; 44 raw findings, 34 after
+dedupe). The owner pre-approved applying all patches. 19 patch, 10 defer, 5 dismiss.
+
+- [x] [Review][Patch] The Sources reader's banner spoke of the collection in the path, not the `?read=S-…` source; `/collections?read=…` had no record at all (edge 1, audit 2) [snapshots.ts, BranchBanner.tsx] — `comparableIdOfLocation(pathname, search)`: a comparable `read=` wins over the path. Banner and reader chip agree; unit + e2e.
+- [x] [Review][Patch] The photo-wall badge could cover the select check box on a narrow tile and take its clicks; not reachable by keyboard (edge 2, edge 7b, audit 1) [PhotoWall.tsx] — the badge row starts 40 px in while selecting, wraps, clips (`overflow: hidden`); the word hides on tiles under 160 px (container query) as well as below 600 px; the tile link's name ends with the phrase. Screenshot of an 86 px portrait tile in select mode.
+- [x] [Review][Patch] `focusable` had no caller; standalone marks had no keyboard path (blind 9, edge 7a, audit 1) [ChangeMark.tsx, record headers, SearchResultItem.tsx] — `focusable` works for the chip too; record-page title chips and page-less search hits are tab stops (tooltip on focus; e2e on the source page).
+- [x] [Review][Patch] The tree re-derived the marker apart from the shared hook, and the whole explorer re-rendered on each status change (blind 1, blind 2, audit 9) [TreeExplorer.tsx, parts.tsx] — `useTreeMarker` (on `useChangeMarker`, deleted left out) feeds both the card and the quick view; a `CardButton` per card reads it, so the explorer no longer subscribes to the map.
+- [x] [Review][Patch] Outline geometry: uneven gap (the 3 px left border), 0–1 px from the focus ring on the left (blind 4, edge 3, audit 5) [tree-v4-kit.css] — per-side insets add back each border: an even 9 px gap, 4 px clear of the ring; e2e checks the four gaps are equal and ≥ 3 px outside the ring; screenshots at 1280/360, light/dark, focused and not; no clipping, no overlap with the partner card.
+- [x] [Review][Patch] The card's `title` repeated the aria-label (blind 3, edge 14) [TreeExplorer.tsx] — removed; unit + e2e assert no `title`.
+- [x] [Review][Patch] `PlaceView` header did not wrap at 360 px (blind 7) [PlaceView.tsx] — title, IdCopy and mark grouped (`overflowWrap: anywhere`), the Stack uses `useFlexGap`.
+- [x] [Review][Patch] Title rows wrapped on main / markers off, moving IdCopy under long titles (edge 4) [TitleBar.tsx, SourceView.tsx, SourceReader.tsx, ArtifactView.tsx, PlaceView.tsx] — `flexWrap` only while a mark shows; unit test.
+- [x] [Review][Patch] A failed status map read as "nothing changed" (edge 5) [branch-status.tsx, BranchBanner.tsx] — `failed` + `reload` in the context; retry 2× then every minute; banner note with Try again; unit test.
+- [x] [Review][Patch] The banner button flipped "Compare with main" → "See what changed" after load (edge 6) [BranchBanner.tsx] — the record's button waits for the map (or its failure) and appears once; unit test. Table rows may still grow when a chip arrives on a phone: accepted (nothing reserved, AC 6).
+- [x] [Review][Patch] A new record's banner still offered "Compare with main" (blind 11, edge 12) [BranchBanner.tsx] — no compare button for a record added on the branch (from the map, markers on or off); unit + e2e.
+- [x] [Review][Patch] "See what changed" was not clearly the main action (audit 4) [BranchBanner.tsx] — outlined button, first and bold.
+- [x] [Review][Patch] Album / collection panel rows lost the marker when `name` was set (blind 8, edge 16 part) [AlbumsPanel.tsx, SourcesPanel.tsx] — the "All in this …" row is the record itself: marked.
+- [x] [Review][Patch] ⌘K "Recently edited" mark sat beside the type word, not at the right (blind 6) [ShellSearch.tsx, shell-app.css] — in `.sh-opt-mark`, kept at the right edge after the type word; e2e checks the right edge.
+- [x] [Review][Patch] Two ChangeMark instances (two tooltips) per search and library row (blind 10) [SearchResultItem.tsx, CollectionsPage.tsx] — one mark per row, chosen by breakpoint (`YearList`'s `phone`, `useMediaQuery` in the search item); unit + e2e count one.
+- [x] [Review][Patch] A tap on a mark inside a navigating row opened the tooltip and the row (blind 5, edge 10) [ChangeMark.tsx, PanelRow.tsx, SourceRow, SearchResultItem.tsx, ShellSearch.tsx] — `inRow`: no touch tooltip (the phrase is in the row's name); unit test.
+- [x] [Review][Patch] Test gaps: the 184 px check proved nothing; no tables, SourceRow, ⌘K quick link, non-person page or deleted record coverage; wall not at 360 (audit 10) [e2e, markers-in-place.test.tsx, branch-status.test.tsx] — e2e: card boxes (new person + partner) identical with markers on and off; Sources table; one mark per SourceRow; reader, collection and source pages; a deleted album on the branch (no row, no deleted mark); wall `@narrow` (icon only, link name). Unit: People / Sources / Artifacts tables, SourceRow both layouts, search hit both widths and page-less, wall select mode, title wrap, tap in row, banner reader / wait / failure.
+- [x] [Review][Patch] Mixed-case username: the banner could say "a workspace" while the new line said "in your workspace" (edge 11) [BranchBanner.tsx] — compared lower-cased.
+- [x] [Review][Patch] Screenshots claimed but not verifiable (audit 11) — looked at again after the fixes and recorded in Completion Notes.
+- [x] [Review][Defer] The mockup's "was changed on this branch: 2 fields" banner sentence (audit 3) — deferred: **owner decision** (needs a per-record diff read; build it in 36.3 or later, or accept dropping it).
+- [x] [Review][Defer] Event and attachment changes don't roll up to their person / source (edge 8) — deferred: needs a parent map on the server (events and attachments are their own files).
+- [x] [Review][Defer] An attachment search hit is marked for the attachment but opens its parent (edge 9) — deferred with the roll-up: the mark describes the hit as listed.
+- [x] [Review][Defer] Printed chips lose "on this branch" (edge 17) — deferred: no print styles in the app yet.
+- [x] [Review][Defer] At 40 % tree zoom the dashes blur and only colour separates new from changed (edge 15) — deferred: needs a zoom-aware outline (e.g. a thicker dash or a corner glyph below a zoom threshold) and a design decision.
+- [x] [Review][Defer] Folder rows don't count new or changed children ("· 2 new", edge 16 rest) — deferred to 36.3's library rows.
+- [x] [Review][Defer] Markers go stale after your own write while live updates are down (edge 18) — deferred: invalidate the status map from write mutations (a cross-cutting change).
+- [x] [Review][Defer] Words change from "on this branch" to "on this hypothesis" once the branch list loads (edge 13) — deferred: needs the branch kind from the status answer or a loading hold.
+- [x] [Review][Defer] Epic wording vs story: table chips after the name (epic: first in a status area) and ⌘K icon-only at every width (audit 6, 7) — deferred: owner to confirm the story's written reasons; then the epic text follows.
+- [x] [Review][Defer] Screens left unmarked without a written reason: attachment search results, the tree's search list, family / relation panels, people lists on sources (audit 14) — deferred: later surfaces, one story.
+- Dismissed (5): no "·" between the phone chip and the line (audit 8; the chip's ground separates them); the new spec file name (audit 10; a new file by design, same coverage); quick-view full phrase vs the approval note (audit 12; matches AC 2 and the mockup); smart groups and History titles now carry marks (audit 13; benign, same component); person header chip on the née row (audit 15; matches the Dev Notes and mockup).

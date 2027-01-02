@@ -308,7 +308,7 @@ export function EnrichedIdentityHeader({
             the h1 (the prior layout) and not in the right-side action
             cluster (where the star previously lived). */}
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mt: 0.5 }}>
-            <ChangeMark id={person.id} testId="record-change-mark" />
+            <ChangeMark id={person.id} focusable testId="record-change-mark" />
             {maiden && (
               <Typography
                 component="span"

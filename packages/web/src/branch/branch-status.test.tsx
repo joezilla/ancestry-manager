@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import type { BranchChanges } from '../api/diff';
 import type { BranchList } from '../api/branches';
@@ -260,7 +260,9 @@ describe('the banner count line', () => {
     a.unmount();
     const b = show(<BranchBanner />, `/people/${P1}?branch=${encodeURIComponent(BRANCH)}`);
     expect(await screen.findByTestId('banner-only-here')).toHaveTextContent('Only on this hypothesis. It reaches main when the hypothesis is promoted.');
-    expect(screen.getByRole('button', { name: 'Compare with main' })).toBeInTheDocument();
+    // Nothing on main to compare a new record with.
+    expect(screen.queryByRole('button', { name: 'Compare with main' })).toBeNull();
+    expect(screen.queryByTestId('banner-compare')).toBeNull();
     b.unmount();
     usePreferences.setState({ showBranchMarkers: false });
     show(<BranchBanner />, `/people/${P2}?branch=${encodeURIComponent(BRANCH)}`);
@@ -268,4 +270,52 @@ describe('the banner count line', () => {
     expect(screen.getByRole('button', { name: 'Compare with main' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'See what changed' })).toBeNull();
   });
+  it('the Sources reader: the banner follows the ?read= source, not the collection in the path', async () => {
+    const CL = 'CL-01AAAAAAAAAAAAAAAAAAAAAA05';
+    const S = 'S-01AAAAAAAAAAAAAAAAAAAAAA06';
+    useBranchStore.setState({ viewed: BRANCH });
+    mockFetch({
+      'GET /api/branches/changes': () => reply(changes({ [CL]: 'modified', [S]: 'added' })),
+      'GET /api/branches': () => reply(branches()),
+      'GET /api/snapshots': () => reply({ snapshots: [] }),
+    });
+    const a = show(<BranchBanner />, `/collections/${CL}?read=${S}&branch=${encodeURIComponent(BRANCH)}`);
+    expect(await screen.findByTestId('banner-only-here')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See what changed' })).toBeNull();
+    a.unmount();
+    show(<BranchBanner />, `/collections?read=${S}&branch=${encodeURIComponent(BRANCH)}`);
+    expect(await screen.findByTestId('banner-only-here')).toBeInTheDocument();
+  });
+  it('the record button waits for the map, so its label never flips from “Compare with main” to “See what changed”', async () => {
+    useBranchStore.setState({ viewed: BRANCH });
+    let answer: (() => void) | null = null;
+    mockFetch({
+      'GET /api/branches/changes': () => new Promise((resolve) => (answer = () => resolve(reply(changes({ [P2]: 'modified' }))))),
+      'GET /api/branches': () => reply(branches()),
+      'GET /api/snapshots': () => reply({ snapshots: [] }),
+    });
+    show(<BranchBanner />, `/people/${P2}?branch=${encodeURIComponent(BRANCH)}`);
+    await screen.findByText(/Reppot’s father/);
+    expect(screen.queryByTestId('banner-compare')).toBeNull();
+    await waitFor(() => expect(answer).not.toBeNull());
+    act(() => answer!());
+    expect(await screen.findByRole('button', { name: 'See what changed' })).toBeInTheDocument();
+  });
+  it('a map that fails to load says so (after quiet retries), with Try again; the record can still be compared', async () => {
+    useBranchStore.setState({ viewed: BRANCH });
+    let fail = true;
+    mockFetch({
+      'GET /api/branches/changes': () => (fail ? reply({ title: 'boom' }, 500) : reply(changes({ [P2]: 'modified' }))),
+      'GET /api/branches': () => reply(branches()),
+      'GET /api/snapshots': () => reply({ snapshots: [] }),
+    });
+    show(<BranchBanner />, `/people/${P2}?branch=${encodeURIComponent(BRANCH)}`);
+    const note = await screen.findByTestId('branch-changes-failed', {}, { timeout: 6000 });
+    expect(note).toHaveTextContent('couldn’t be loaded');
+    expect(screen.getByRole('button', { name: 'Compare with main' })).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(within(note).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'See what changed' })).toBeInTheDocument();
+    expect(screen.queryByTestId('branch-changes-failed')).toBeNull();
+  }, 10_000);
 });

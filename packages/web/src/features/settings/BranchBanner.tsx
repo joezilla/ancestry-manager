@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
-import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../../api/snapshots';
+import { comparableIdOfLocation, isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../../api/snapshots';
 import { Icon, IdCopy } from '../../ui';
 import { CompareDialog } from '../../ui/CompareDialog';
 import { useBranches } from '../../shell/BranchSwitcher';
@@ -11,7 +11,7 @@ import { isHypothesis, isWorkspace, type ChangePlace, UNTITLED_BRANCH, UNTITLED_
 import { useMyWorkspace, workspaceUserOf } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { reopenWorkspace, useWorkspaceStatus } from '../../branch/workspace-default';
-import { useBranchStatus } from '../../branch/branch-status';
+import { useBranchStatus, useChangeStatus } from '../../branch/branch-status';
 import { useChangeMarker } from '../../ui/ChangeMark';
 import { Link } from '../../ui/Link';
 import type { ChangeStatus } from '../../api/diff';
@@ -49,10 +49,12 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   useEffect(() => {
     if (myWorkspaceGone) void reopenWorkspace();
   }, [myWorkspaceGone]);
-  // What the viewed branch did to the record on this page (null on main, a snapshot, or with the markers off).
-  const pageRecord = comparableIdOfPath(location.pathname);
+  // The record on screen (the Sources reader's ?read= source over the path's collection).
+  const pageRecord = comparableIdOfLocation(location.pathname, location.search);
+  // What the viewed branch did to it: the marker (null on main, a snapshot, or with the markers off) and the fact.
   const recordMark = useChangeMarker(pageRecord);
-  const { place } = useBranchStatus();
+  const recordStatus = useChangeStatus(pageRecord);
+  const { place, active: statusActive, loaded: statusLoaded, failed: statusFailed } = useBranchStatus();
   if (branch === MAIN_BRANCH) {
     if (!mine) return null;
     // The workspace couldn't be opened: main stays (read only), with why and a retry.
@@ -96,13 +98,19 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const info = !onSnapshot ? branches?.branches.find((b) => b.name === branch) : undefined;
   const hypothesis = !onSnapshot && isHypothesis(info ?? { name: branch });
   const workspace = !onSnapshot && !hypothesis && isWorkspace(info ?? { name: branch });
-  const yourWorkspace = workspace && workspaceUserOf(branch) === me;
+  const yourWorkspace = workspace && !!me && workspaceUserOf(branch) === me.toLowerCase();
   const branchGone = !onSnapshot && branches !== null && !info;
   const branchTitle = info?.title || (hypothesis ? UNTITLED_HYPOTHESIS : workspace ? UNTITLED_WORKSPACE : UNTITLED_BRANCH);
-  const recordId = !gone && !branchGone ? comparableIdOfPath(location.pathname) : null;
+  const recordId = !gone && !branchGone ? pageRecord : null;
   const mark = recordId && !compact ? recordMark : null;
   // A changed record: comparing is the point of the visit, so the banner's main action says so.
   const seeChanges = mark?.status === 'modified';
+  // The record's button waits for the status map (or its failure), so it appears once with its
+  // final label instead of turning from "Compare with main" into "See what changed" under the
+  // pointer; the actions sit at the right, so Back to main never moves. A record new on the
+  // branch has nothing on main to compare with: no button.
+  const compareReady = !statusActive || statusLoaded || statusFailed;
+  const canCompare = !!recordId && compareReady && recordStatus !== 'added';
   const nameCopy = <IdCopy id={branch} />;
   // What the branch did, counted from its status map (not on a snapshot, nor a branch that is gone).
   // The tree's thin strip keeps its height: one short link among the actions, not a second line.
@@ -124,9 +132,9 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
         action={
           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'nowrap' }}>
             {compact && counts}
-            {recordId &&
+            {canCompare &&
               (seeChanges ? (
-                <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }} onClick={() => setComparing(recordId)} data-testid="banner-compare">
+                <Button color="inherit" variant="outlined" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }} onClick={() => setComparing(recordId)} data-testid="banner-compare">
                   See what changed
                 </Button>
               ) : (
@@ -223,15 +231,35 @@ const COUNT_ORDER: readonly { kind: ChangeStatus; word: string }[] = [
  * History's page for the branch, filtered to that kind (push). Shown while the
  * markers preference is off too. Nothing until the map is in. `compact` (the
  * tree's strip): one "12 changed" link to the branch's History page, among the
- * banner's actions, and nothing while the branch has no changes.
+ * banner's actions, and nothing while the branch has no changes. A map that
+ * could not be read says so (markers may be missing), with Try again; it is
+ * also retried quietly.
  */
 function ChangeCounts({ branch, compact = false }: { branch: string; compact?: boolean }) {
-  const { active, loaded, status } = useBranchStatus();
+  const { active, loaded, failed, reload, status } = useBranchStatus();
   const n = useMemo(() => {
     const out: Record<ChangeStatus, number> = { added: 0, modified: 0, deleted: 0 };
     for (const k of Object.values(status)) out[k]++;
     return out;
   }, [status]);
+  if (active && failed) {
+    const why = 'This branch’s changes couldn’t be loaded, so new and changed records may not be marked.';
+    if (compact) {
+      return (
+        <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', minHeight: 40 }} onClick={reload} aria-label={`${why} Try again`} data-testid="branch-changes-failed">
+          Try again
+        </Button>
+      );
+    }
+    return (
+      <Box component="span" sx={{ display: 'block', mt: 0.25 }} data-testid="branch-changes-failed">
+        {why}{' '}
+        <Button color="inherit" size="small" sx={{ minHeight: 40, p: 0, minWidth: 0, fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: 2, verticalAlign: 'baseline' }} onClick={reload}>
+          Try again
+        </Button>
+      </Box>
+    );
+  }
   if (!active || !loaded) return null;
   const total = n.added + n.modified + n.deleted;
   const parts = COUNT_ORDER.filter((c) => n[c.kind] > 0);

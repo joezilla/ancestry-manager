@@ -123,7 +123,7 @@ export function PhotoViewerPage() {
               <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2 }}>
                 {d.photo.display_name}
               </Typography>
-              <ChangeMark id={d.photo.id} testId="record-change-mark" />
+              <ChangeMark id={d.photo.id} focusable testId="record-change-mark" />
             </Box>
             <PhotoDetailsPanel detail={d} highlight={highlight} onHighlight={setHighlight} onShowBack={() => (setSideBySide(false), setSide('back'))} />
           </>

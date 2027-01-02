@@ -830,7 +830,7 @@ function YearList({ hits, job, phone, forceMarks = false, after }: { hits: Libra
             </Typography>
           </Box>
           {g.items.map((s) => (
-            <SourceRow key={s.id} s={s} job={job} forceMark={forceMarks} onOpen={() => url.set({ read: s.id }, 'push')} />
+            <SourceRow key={s.id} s={s} job={job} phone={phone} forceMark={forceMarks} onOpen={() => url.set({ read: s.id }, 'push')} />
           ))}
         </Box>
       ))}
@@ -849,7 +849,7 @@ function YearList({ hits, job, phone, forceMarks = false, after }: { hits: Libra
   );
 }
 
-function SourceRow({ s, job, onOpen, forceMark = false }: { s: LibrarySource; job: string | null; onOpen: () => void; forceMark?: boolean }) {
+export function SourceRow({ s, job, phone, onOpen, forceMark = false }: { s: LibrarySource; job: string | null; phone: boolean; onOpen: () => void; forceMark?: boolean }) {
   const who = s.people.filter((p) => p.role !== 'mentioned').map((p) => p.name ?? 'Unknown person');
   const line = s.excerpt ?? (s.scan ? 'No transcript yet' : who.length ? who.join(', ') : kindLabel(s.source_type));
   const todo = NEEDS.text.test(s) && job !== 'text';
@@ -868,18 +868,14 @@ function SourceRow({ s, job, onOpen, forceMark = false }: { s: LibrarySource; jo
         </Box>
         <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 14, lineHeight: 1.5, color: s.excerpt ? 'var(--fg-2)' : 'var(--fg-3)' }}>
           {/* Phones: the status area's flag is hidden, so the branch marker starts this line. */}
-          <Box component="span" sx={{ display: { xs: 'inline-flex', sm: 'none' }, '&:empty': { display: 'none' } }}>
-            <ChangeMark id={s.id} force={forceMark} testId={`change-mark-line-${s.id}`} />
-          </Box>
+          {phone && <ChangeMark id={s.id} force={forceMark} inRow testId={`change-mark-line-${s.id}`} />}
           <Box component="span" sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {line}
           </Box>
         </Box>
       </Box>
       <Box component="span" sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 24 }}>
-        <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' }, '&:empty': { display: 'none' } }}>
-          <ChangeMark id={s.id} force={forceMark} />
-        </Box>
+        {!phone && <ChangeMark id={s.id} force={forceMark} inRow />}
         {todo && (
           <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, fontSize: 12, fontWeight: 500, color: 'var(--secondary-60)' }}>
             Needs transcript

@@ -89,7 +89,7 @@ export function SourcesPanel({
           onNavigate?.(more);
         }}
         testId={name ? `collection-row-all-${c.id}` : `collection-row-${c.id}`}
-        mark={name ? undefined : c.id}
+        mark={c.id}
       />
     );
   };

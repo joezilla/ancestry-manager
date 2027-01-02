@@ -1,6 +1,6 @@
 import { MissingRecord } from '../../branch/MissingRecord';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChangeMark } from '../../ui/ChangeMark';
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -212,11 +212,13 @@ function SourceAttachmentList({
 
 function SourceHeading({ source }: HeadingProps) {
   const title = source.title?.trim() ? source.title : 'Untitled Source';
+  // Wraps only with a marker, so a long title keeps its IdCopy beside it otherwise.
+  const marked = useChangeMarker(source.id) !== null;
   return (
     <>
       {/* Page title in the display serif (design system: page titles). */}
       {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the ID behind the tag icon next to the title. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: marked ? 'wrap' : 'nowrap', gap: 0.5 }}>
         <Typography
           variant="h4"
           component="h1"
@@ -225,7 +227,7 @@ function SourceHeading({ source }: HeadingProps) {
           {title}
         </Typography>
         <IdCopy id={source.id} size="medium" />
-        <ChangeMark id={source.id} testId="record-change-mark" />
+        <ChangeMark id={source.id} focusable testId="record-change-mark" />
       </Box>
     </>
   );

@@ -15,7 +15,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { ChangeMark } from '../../ui/ChangeMark';
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import { AppDialog } from '../../ui/AppDialog';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -55,6 +55,7 @@ export function SourceReader({
 }) {
   const qc = useQueryClient();
   const canWrite = useCan('write');
+  const marked = useChangeMarker(source.id) !== null;
   const at = list.findIndex((s) => s.id === source.id);
   const prev = at > 0 ? list[at - 1] : undefined;
   const next = at >= 0 ? list[at + 1] : undefined;
@@ -156,12 +157,12 @@ export function SourceReader({
         </Alert>
       )}
       <Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: marked ? 'wrap' : 'nowrap', gap: 0.5, minWidth: 0 }}>
           <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.12, letterSpacing: '-0.01em', overflowWrap: 'anywhere', minWidth: 0 }}>
             {source.title ?? 'Untitled source'}
           </Typography>
           <IdCopy id={source.id} />
-          <ChangeMark id={source.id} testId="record-change-mark" />
+          <ChangeMark id={source.id} focusable testId="record-change-mark" />
         </Box>
         <Typography variant="body2" sx={{ mt: 0.75, color: 'var(--fg-3)' }} data-testid="reader-meta">
           {meta}

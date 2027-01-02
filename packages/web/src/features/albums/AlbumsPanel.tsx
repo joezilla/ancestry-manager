@@ -115,7 +115,7 @@ export function AlbumsPanel({
           onNavigate?.(more);
         }}
         testId={name ? `album-row-all-${a.album_id}` : `album-row-${a.album_id}`}
-        mark={name ? undefined : a.album_id}
+        mark={a.album_id}
         drag={
           canWrite && !name
             ? {
