@@ -56,7 +56,7 @@ the researcher which tool is missing and don't improvise with other tools.
   and you cannot settle it from evidence, flag it: check `list_todos` for the record first, then
   `add_todo` (kind `missing`, `inconsistent`, `duplicate`, `unsourced` or `question`). Close it with
   `update_todo` (status done and a resolution) once it is fixed.
-- **Show your reasoning.** Every write has a reasoning or note field; use it to name the source and
+- **Show your reasoning.** In a write's reasoning or note field (or your report) name the source and
   the inference, the way you would explain it to a colleague.
 
 ## Writing
@@ -106,6 +106,9 @@ researcher asks.
 
 Other skills in this plugin build on this method:
 
+- `document-to-evidence`: a document from upload to transcription, evidence and citation on a fact.
+- `photos-and-collections`: photo backs, people in photos, albums, collections, document dates,
+  writers and recipients.
 - `person-review`: review and clean up one person, fact by fact, with to-dos for missing records.
 - `tree-maintenance`: the quality worklist across the tree, duplicates, placeholders, what can be deleted.
 - `branches-and-review`: branches, snapshots, the review queue, and approving or merging when asked.

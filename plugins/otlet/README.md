@@ -15,6 +15,8 @@ Skills that build on that method:
 
 | Skill | Use it to |
 |---|---|
+| `document-to-evidence` | Take a scan or PDF from upload to transcription, translation, evidence and a citation on the fact |
+| `photos-and-collections` | Transcribe photo backs, tag people in photos, arrange albums, build collections of letters, record document dates, writers and recipients |
 | `person-review` | Review and clean up one person: unsourced facts, scans and evidence not on their fact, duplicate or empty facts, date conflicts, broken links, and to-dos for missing birth, marriage and death records |
 | `tree-maintenance` | Work through the tree's quality list: what to fix first, one problem across many people, likely duplicate people, placeholders, and what can be deleted (and by whom) |
 | `branches-and-review` | Keep experiments and bulk work on a branch, take snapshots, see what waits for review, and approve, reject or merge when you ask |
@@ -76,13 +78,25 @@ Then run `/reload-plugins` (or restart Claude Code) and check `/mcp`: the server
 - "What should I fix first in my tree?"
 - "Review Anna Reppot: what is unsourced or missing?"
 - "Add what this baptism record says to Karl Reppot, then show me what you proposed."
+- "Here is the baptism record for Anna Reppot: add it, with a transcription and translation."
+- "Transcribe the backs of the photos in the Reppot album; the scans are in this folder."
+- "Make a collection of Karl Reppot's letters to Anna and date them."
 - "Approve the batch you just made." (Claude approves only when you ask like this.)
 - "Clean up Karl Reppot's facts and open to-dos for the records he's missing."
 - "Which likely duplicates are on my own line?"
 - "Try the Reppot letters import on a branch and ask me to review it."
 
-You can also call a skill directly: `/otlet:otlet-research`, `/otlet:person-review`,
-`/otlet:tree-maintenance`, `/otlet:branches-and-review`.
+A new document or photo takes two rounds: Claude first proposes the file and the source (or the
+photo's files) and stops; once you approve them, it proposes the transcription, evidence and facts.
+"Add it" asks Claude to propose, not to approve: nothing changes in the archive until you approve,
+in the app or by asking Claude.
+
+Claude can only see the images and PDFs you give it (a file on your computer, or pasted into the
+chat); it uploads small files itself, while big scans are best uploaded in the app first.
+
+You can also call a skill directly: `/otlet:otlet-research`, `/otlet:document-to-evidence`,
+`/otlet:photos-and-collections`, `/otlet:person-review`, `/otlet:tree-maintenance`,
+`/otlet:branches-and-review`.
 
 ## Tool names
 

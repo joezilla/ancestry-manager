@@ -362,3 +362,92 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
     expect(wrong, `use "otlet/<skill folder>@${version}"`).toEqual([]);
   });
 });
+
+/**
+ * Story 33.2: the records skills (documents, photos, collections). Every
+ * template id in a skill folder names an existing skill and the plugin version
+ * (a skill's own provenance block names that skill), the skills name the tools
+ * of their workflow, so the guard above is not vacuous for them, and the two
+ * records skills don't share trigger phrases.
+ */
+describe('the records skills (Story 33.2)', () => {
+  const skillsDir = join(PLUGIN, 'skills');
+  const app = readJson(join(REPO, 'package.json'));
+  /** Skill folders: directories with a SKILL.md (a stray folder without one is left to the 33.1 check). */
+  const skillFolders = () => readdirSync(skillsDir).filter((d) => lstatSync(join(skillsDir, d)).isDirectory() && existsSync(join(skillsDir, d, 'SKILL.md')));
+  const toolsIn = (skill: string) =>
+    new Set(walk(join(skillsDir, skill)).filter((p) => p.endsWith('.md')).flatMap((p) => extractToolMentions(readText(p)).tools));
+
+  it('document-to-evidence names the upload-to-citation tools', () => {
+    const names = toolsIn('document-to-evidence');
+    for (const t of [
+      'upload_attachment', 'create_attachment', 'attach_to_entity', 'update_attachment_transcription', 'update_attachment_translation',
+      'create_source', 'create_evidence', 'create_conclusion', 'update_conclusion', 'update_source_metadata',
+    ]) {
+      expect(names.has(t), t).toBe(true);
+    }
+  });
+
+  it('photos-and-collections names the photo, album and collection tools', () => {
+    const names = toolsIn('photos-and-collections');
+    for (const t of [
+      'find_photos', 'get_photo', 'update_photo', 'create_photo', 'list_albums', 'get_album', 'create_album', 'update_album_items',
+      'list_collections', 'get_collection', 'create_collection', 'update_collection_items', 'update_source_metadata', 'update_source_people', 'get_source_people',
+    ]) {
+      expect(names.has(t), t).toBe(true);
+    }
+  });
+
+  it('every otlet/<skill>@<version> in a skill folder names an existing skill and the plugin version', () => {
+    const skills = skillFolders();
+    const wrong: string[] = [];
+    for (const s of skills) {
+      for (const file of walk(join(skillsDir, s)).filter((p) => p.endsWith('.md'))) {
+        const text = readText(file);
+        // Any template id, in a provenance block or in prose; placeholders (`otlet/<skill>@<version>`) are skipped.
+        for (const m of text.matchAll(/\botlet\/([a-z0-9-]+)@([0-9][^\s"'`),\]]*)/g)) {
+          const [token, name, version] = [m[0], m[1]!, m[2]!.replace(/\.$/, '')];
+          if (!skills.includes(name)) wrong.push(`${rel(file)}: ${token} (no skill ${name})`);
+          if (version !== String(app.version)) wrong.push(`${rel(file)}: ${token} (plugin version is ${String(app.version)})`);
+        }
+        // A skill's own provenance block names that skill, never another one.
+        for (const m of text.matchAll(/"prompt_template_id":\s*"([^"]+)"/g)) {
+          if (m[1] !== `otlet/${s}@${String(app.version)}`) wrong.push(`${rel(file)}: provenance ${m[1]} (expected otlet/${s}@${String(app.version)})`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    for (const s of ['document-to-evidence', 'photos-and-collections']) {
+      const text = walk(join(skillsDir, s)).filter((p) => p.endsWith('.md')).map(readText).join('\n');
+      expect(text, `${s} gives its prompt_template_id`).toContain(`"prompt_template_id": "otlet/${s}@${String(app.version)}"`);
+    }
+  });
+
+  it('the records skills trigger on different phrases, and point back to otlet-research', () => {
+    const records = ['document-to-evidence', 'photos-and-collections'];
+    const useSentence = (s: string) => {
+      const description = String(skillFrontmatter(readText(join(skillsDir, s, 'SKILL.md'))).description);
+      const m = /\bUse (?:when|for|whenever)\b([^.]*)\./.exec(description);
+      expect(m, `${s}: its description says when to use it ("Use when …" / "Use for …")`).not.toBeNull();
+      return m![1]!.toLowerCase();
+    };
+    const triggers = (sentence: string) =>
+      sentence
+        .split(/,|;|\bor\b|\band\b/)
+        .map((t) => t.trim())
+        .filter((t) => t.length > 3);
+    const [a, b] = records.map(useSentence) as [string, string];
+    const contains = (sentence: string, phrase: string) =>
+      new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(sentence);
+    const shared = [
+      ...triggers(a).filter((t) => contains(b, t)).map((t) => `${records[0]} → ${records[1]}: "${t}"`),
+      ...triggers(b).filter((t) => contains(a, t)).map((t) => `${records[1]} → ${records[0]}: "${t}"`),
+    ];
+    expect(triggers(a).length).toBeGreaterThanOrEqual(3);
+    expect(triggers(b).length).toBeGreaterThanOrEqual(3);
+    expect(shared, 'a trigger phrase in both records skills makes Claude pick between them at random').toEqual([]);
+    for (const s of records) {
+      expect(readText(join(skillsDir, s, 'SKILL.md')), `${s} links the method skill`).toContain('otlet-research');
+    }
+  });
+});

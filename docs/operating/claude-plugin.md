@@ -12,6 +12,8 @@ What it contains:
 | MCP server `otlet` (`plugins/otlet/.mcp.json`) | Streamable HTTP to `<server address>/mcp`, with `Authorization: Bearer <token>` |
 | Options (`plugin.json` `userConfig`) | `url` (server address) and `token` (macOS keychain, otherwise Claude Code's credentials file) |
 | Skill `otlet-research` | The research method: evidence and conclusions, surety, provenance, `_request_id`, batches, to-dos, branches, approving only when asked |
+| Skill `document-to-evidence` | One document from upload to attachment, transcription and translation, source, evidence and the citation on a fact, in the order the server accepts |
+| Skill `photos-and-collections` | Photo backs, people and events in photos, new photos, albums, collections of sources, document dates, and writer, recipient and mentioned |
 | Skill `person-review` | One person, fact by fact: the audit from `get_tree_quality` and the person record, fixes staged in batches, to-dos for missing birth, marriage and death records |
 | Skill `tree-maintenance` | The quality worklist across the tree, duplicates and placeholders, what can be deleted over MCP and what only in the app |
 | Skill `branches-and-review` | Knowing the branch, snapshots, the review queue, branches for bulk work, approving, rejecting and merging only when asked |
@@ -134,9 +136,11 @@ Claude stops and asks you to update it instead of retrying.
 ## For maintainers
 
 - The plugin version must equal the app version in the root `package.json`, in both
-  `plugins/otlet/.claude-plugin/plugin.json` and the marketplace entry, and in each skill's
-  `prompt_template_id` (`otlet/<skill>@<version>`: `otlet-research` in `references/writing.md`, the
-  others in their `SKILL.md`). Bump them together; the drift guard fails otherwise.
+  `plugins/otlet/.claude-plugin/plugin.json` and the marketplace entry, and in the skill's
+  `prompt_template_id` (`otlet/<skill>@<version>`, in each skill's references, e.g.
+  `otlet/otlet-research@<version>` in `references/writing.md`; the guard checks every
+  `otlet/<skill>@<version>` in a skill folder, prose included). Bump them together; the drift guard
+  fails otherwise.
 - **Update delivery:** Claude Code offers an update only when the plugin's `version` changes; pushing
   commits with the same version changes nothing for installed users. So a plugin-only fix between
   releases needs a patch bump (app and plugin together, e.g. 3.0.0 → 3.0.1) to reach anyone.
